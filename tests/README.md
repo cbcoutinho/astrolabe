@@ -26,8 +26,8 @@ Numbers measured 2026-11-28 on `main`.
 
 Every e2e spec runs in three Nextcloud versions, and stack startup alone takes
 minutes (the `webServer` timeout in `playwright.config.ts` is 15 min for cold
-runners). One more e2e test costs CI several orders of magnitude more than one
-more unit test, and it adds a flake surface. That ratio drives the rule below.
+runners). Counting its share of that startup, one more e2e test costs CI orders
+of magnitude more than one more unit test, and it adds a flake surface. That ratio drives the rule below.
 
 ## Where does a new test belong?
 
@@ -196,10 +196,10 @@ agent-conversation expiry):
    invariant, not with individual `get`s.
 3. Use an explicit integer clock that a `tick` operation advances. Never sleep.
    Code that calls `time()` directly (`ScratchImageStore`,
-   `BackgroundSyncCredentialStorage`) first needs the clock injected (not done
-   yet)
-   (`OCP\AppFramework\Utility\ITimeFactory`, as the background jobs already
-   do), or the cutoff logic extracted into a pure function that takes `$now`.
+   `BackgroundSyncCredentialStorage`) needs the clock injected first, which is
+   not done yet: use `OCP\AppFramework\Utility\ITimeFactory`, as the
+   background jobs do, or extract the cutoff logic into a pure function that
+   takes `$now`.
    Use tiny max-ages so `mtime === cutoff` actually happens.
 4. Draw users from a small set (`elements('alice', 'bob')`) so operations
    collide on the same key.
@@ -224,7 +224,8 @@ python3 -c 'import xml.etree.ElementTree as E; t=E.parse("/tmp/unit.xml"); \
    for c in sorted(t.iter("testcase"), key=lambda c: -float(c.get("time")))[:15]]'
 
 # Run one property more often while developing it
-vendor/bin/phpunit -c tests/unit/phpunit.xml --filter testName   # with #[ErisRepeat(repeat: 1000)] temporarily
+# (temporarily add #[\Eris\Attributes\ErisRepeat(repeat: 1000)] to the test)
+vendor/bin/phpunit -c tests/unit/phpunit.xml --filter testName
 ```
 
 ### CI

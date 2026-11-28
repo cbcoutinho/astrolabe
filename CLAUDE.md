@@ -111,8 +111,9 @@ Notes webhook filter. Mocked controller/service tests stay example-based.
 - **Never discard an input with a bare early `return`** in `then`: Eris counts
   it as a passing example. Prefer, in order: a generator that only produces
   what the test covers; `->when(...)` for a condition across several drawn
-  values (Eris then fails the test if fewer than 50% of examples are evaluated,
-  see `#[ErisRatio]`); `Generators::suchThat` for a condition on one
+  values (Eris then fails the test if fewer than 50% of examples are evaluated;
+  the threshold is the `Eris\Attributes\ErisRatio` attribute in
+  `vendor/giorgiosironi/eris/src/Attributes/`); `Generators::suchThat` for a condition on one
   generator. A `return` is fine only to end a branch whose outcome was already
   asserted, such as a `catch` of the documented exception, after
   `$this->addToAssertionCount(1)`.
