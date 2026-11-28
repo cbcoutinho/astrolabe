@@ -79,6 +79,7 @@ final class McpAppReferenceProviderTest extends TestCase {
 			Generators::elements('astrolabe/', 'astrolabe', 'files/', 'astrolabe2/'),
 			Generators::map(static fn (string $d): string => "1$d", PropertyGenerators::text(['0', '7', '9'])),
 			Generators::elements('none', 'junk-suffix', 'junk-prefix', 'empty', 'array', 'missing'),
+			// `%0A` as a suffix is the trailing-newline case PCRE's `$` would let through.
 			Generators::elements('a', '-', ' ', '%0A', '.', '+', '%20', '0x'),
 		)->then(function (string $base, string $app, string $digits, string $idBreaker, string $junk): void {
 			$query = match ($idBreaker) {

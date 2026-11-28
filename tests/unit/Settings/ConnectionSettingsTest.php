@@ -74,6 +74,7 @@ final class ConnectionSettingsTest extends TestCase {
 		$url = Generators::map(
 			static fn (array $t): string => "{$t[0]}://{$t[1]}{$t[2]}{$t[3]}",
 			Generators::tuple(
+				// The scheme check lowercases on purpose: `HTTPS://` is a valid URL.
 				Generators::elements('https', 'http', 'HTTPS'),
 				$host,
 				Generators::elements('', ':1', ':8000', ':65535'),
