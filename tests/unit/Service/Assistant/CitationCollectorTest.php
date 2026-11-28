@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace OCA\Astrolabe\Tests\Unit\Service\Assistant;
 
+use Eris\Generators;
 use Eris\TestTrait;
 use OCA\Astrolabe\Service\Assistant\CitationCollector;
 use OCA\Astrolabe\Tests\Unit\PropertyGenerators;
@@ -220,27 +221,42 @@ final class CitationCollectorTest extends TestCase {
 	}
 
 	/**
-	 * @dataProvider unusableOutput
+	 * For any text at all, collecting never throws and cites nothing it cannot
+	 * read. Random text never forms a valid result document; the structured
+	 * side is the next property.
 	 */
-	public function testToleratesToolOutputItCannotRead(string $raw): void {
-		$collector = $this->collector();
-		$collector->collect('nc_semantic_search', $raw);
-
-		$this->assertSame([], $collector->titles());
+	public function testToleratesAnyText(): void {
+		$this->forAll(PropertyGenerators::text([...PropertyGenerators::AWKWARD, "\xff"]))->then(function (string $raw): void {
+			$collector = $this->collector();
+			$collector->collect('nc_semantic_search', $raw);
+			$this->assertSame([], $collector->titles());
+		});
 	}
 
 	/**
-	 * @return array<string, array{string}>
+	 * Valid JSON in every shape but the one it reads (a scalar, an object
+	 * without `results`/`sources`, either key holding a scalar or a list of
+	 * scalars) yields no citations.
 	 */
-	public static function unusableOutput(): array {
-		return [
-			'empty' => [''],
-			'not json' => ['<html>nope</html>'],
-			'json scalar' => ['42'],
-			'no results key' => ['{"success":true}'],
-			'results is not a list' => ['{"results":"none"}'],
-			'row is not an object' => ['{"results":["note 78"]}'],
-		];
+	public function testCitesNothingFromJsonWithoutResultRows(): void {
+		$scalar = Generators::oneOf(PropertyGenerators::text(), Generators::int(), Generators::bool(), Generators::constant(null));
+		$otherKey = Generators::suchThat(
+			static fn (string $k): bool => !in_array($k, ['results', 'sources'], true) && !is_numeric($k),
+			PropertyGenerators::text(),
+		);
+		$document = Generators::oneOf(
+			$scalar,
+			Generators::map(static fn (array $t): array => [$t[0] => $t[1]], Generators::tuple($otherKey, $scalar)),
+			Generators::map(
+				static fn (array $t): array => [$t[0] => $t[1]],
+				Generators::tuple(Generators::elements('results', 'sources'), Generators::oneOf($scalar, Generators::seq($scalar))),
+			),
+		);
+		$this->forAll($document)->withMaxSize(10)->then(function (mixed $document): void {
+			$collector = $this->collector();
+			$collector->collect('nc_semantic_search', json_encode($document, JSON_THROW_ON_ERROR));
+			$this->assertSame([], $collector->titles(), json_encode($document, JSON_THROW_ON_ERROR));
+		});
 	}
 
 	public function testCarriesAccessIdentifiersIntoTheLink(): void {

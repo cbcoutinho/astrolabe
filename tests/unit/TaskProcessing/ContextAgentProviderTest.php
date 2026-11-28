@@ -4,11 +4,14 @@ declare(strict_types=1);
 
 namespace OCA\Astrolabe\Tests\Unit\TaskProcessing;
 
+use Eris\Generators;
+use Eris\TestTrait;
 use OCA\Astrolabe\Db\AgentConversation;
 use OCA\Astrolabe\Db\AgentConversationMapper;
 use OCA\Astrolabe\Service\Assistant\AgentException;
 use OCA\Astrolabe\Service\Assistant\AgentLoop;
 use OCA\Astrolabe\TaskProcessing\ContextAgentProvider;
+use OCA\Astrolabe\Tests\Unit\PropertyGenerators;
 use OCP\TaskProcessing\Exception\ProcessingException;
 use OCP\TaskProcessing\TaskTypes\ContextAgentInteraction;
 use PHPUnit\Framework\MockObject\MockObject;
@@ -23,6 +26,8 @@ use Psr\Log\LoggerInterface;
  * whose conversation it resumes, and what it hands back when it cannot.
  */
 final class ContextAgentProviderTest extends TestCase {
+	use TestTrait;
+
 	private AgentLoop&MockObject $agentLoop;
 	private AgentConversationMapper&MockObject $conversations;
 
@@ -151,12 +156,10 @@ final class ContextAgentProviderTest extends TestCase {
 
 	/**
 	 * Assistant's recollection of earlier sessions is context about the user, so
-	 * it is passed through — but it arrives as an arbitrary shape and must not be
-	 * able to break the turn.
-	 *
-	 * @dataProvider memoryShapes
+	 * it is passed through to the agent loop. How arbitrary shapes are flattened
+	 * is pinned by the properties of memories() below.
 	 */
-	public function testPassesAssistantMemoriesThroughDefensively(mixed $memories, string $expected): void {
+	public function testPassesAssistantMemoriesToTheAgentLoop(): void {
 		$this->conversations->method('findForUser')->willReturn($this->conversation('tok-123'));
 		$this->conversations->method('appendTurns')->willReturn(true);
 
@@ -171,23 +174,40 @@ final class ContextAgentProviderTest extends TestCase {
 		$this->provider()->process('alice', [
 			'input' => 'hi',
 			'conversation_token' => 'tok-123',
-			'memories' => $memories,
+			'memories' => ['prefers metric units', 'works in CET'],
 		], static function (float $p): void {
 		});
 
-		$this->assertSame($expected, $seen);
+		$this->assertSame("prefers metric units\n\nworks in CET", $seen);
 	}
 
 	/**
-	 * @return array<string, array{mixed, string}>
+	 * Memories arrive in whatever shape Assistant sends. For any list, the block
+	 * is the entries that are non-blank strings, in order, a blank line apart;
+	 * everything else is dropped rather than breaking the turn.
 	 */
-	public static function memoryShapes(): array {
-		return [
-			'a list' => [['prefers metric units', 'works in CET'], "prefers metric units\n\nworks in CET"],
-			'not sent at all' => [null, ''],
-			'not a list' => ['just a string', ''],
-			'empty entries dropped' => [['', '   ', 'kept'], 'kept'],
-			'non-strings dropped' => [[42, ['nested'], 'kept'], 'kept'],
-		];
+	public function testMemoriesKeepExactlyTheNonBlankStrings(): void {
+		$entry = Generators::oneOf(
+			PropertyGenerators::text(),
+			Generators::elements('', ' ', "\t\n", 'kept'),
+			Generators::int(),
+			Generators::bool(),
+			Generators::constant(null),
+			Generators::seq(PropertyGenerators::text()),
+		);
+		$this->forAll(Generators::seq($entry))->withMaxSize(10)
+			->then(function (array $memories): void {
+				$kept = array_values(array_filter($memories, static fn (mixed $m): bool => is_string($m) && trim($m) !== ''));
+				$this->assertSame(implode("\n\n", $kept), ContextAgentProvider::memories(['memories' => $memories]));
+			});
+	}
+
+	/** Anything other than a list, including no memories at all, is no block. */
+	public function testMemoriesOfANonListAreEmpty(): void {
+		$this->forAll(Generators::oneOf(PropertyGenerators::text(), Generators::int(), Generators::bool(), Generators::constant(null)))
+			->then(function (mixed $memories): void {
+				$this->assertSame('', ContextAgentProvider::memories(['memories' => $memories]));
+			});
+		$this->assertSame('', ContextAgentProvider::memories([]));
 	}
 }

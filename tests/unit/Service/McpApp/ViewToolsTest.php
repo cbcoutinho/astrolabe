@@ -81,6 +81,7 @@ final class ViewToolsTest extends TestCase {
 	/**
 	 * Whatever the server publishes, the minted scope list is space-separated
 	 * well-formed scopes: no whitespace, quote or separator gets in from input.
+	 * It is all or nothing: one malformed entry and nothing is minted.
 	 */
 	public function testScopesNeverCarryAnythingButWellFormedScopes(): void {
 		$alphabet = ['a', 'z', '_', '0', '.', ' ', "\n", "\t", '"', ';', 'files.read', 'files.write'];
@@ -93,12 +94,11 @@ final class ViewToolsTest extends TestCase {
 		$this->forAll(Generators::seq($scope))->withMaxSize(6)
 			->then(function (array $published): void {
 				$scopes = ViewTools::scopes([ViewTools::SCOPES_META_KEY => $published]);
-				if ($scopes === '') {
-					return;
-				}
-				foreach (explode(' ', $scopes) as $scope) {
-					$this->assertMatchesRegularExpression('/^[a-z][a-z0-9_]*\.[a-z][a-z0-9_]*$/D', $scope);
-				}
+				$wellFormed = static fn (string $s): bool => preg_match('/^[a-z][a-z0-9_]*\.[a-z][a-z0-9_]*$/D', $s) === 1;
+				$expected = $published !== [] && count(array_filter($published, $wellFormed)) === count($published)
+					? implode(' ', array_values(array_unique($published)))
+					: '';
+				$this->assertSame($expected, $scopes);
 			});
 	}
 
