@@ -44,7 +44,7 @@ Push every check to the cheapest tier that can catch the bug ("shift left"):
 3. **Our wire format with `nextcloud-mcp-server`** → Pact: a consumer pact in
    `tests/contract/Consumer/` when astrolabe calls the MCP server, a provider
    state in `PactProviderStateController` when the MCP server calls astrolabe.
-   See `tests/contract/README.md`.
+   See [`tests/contract/README.md`](contract/README.md).
 4. **Behaviour only a real Nextcloud + MCP server has** (the OAuth/IdP
    authorisation flow, sharing and access checks across users, a page actually
    rendering, sync events reaching the server, search results end to end) →
@@ -66,8 +66,9 @@ Nextcloud is the contract.
   authorising through the UI in every test multiplies the slowest steps.
 - **Wait on state, never on time.** `waitForIndexing()` polls the MCP server's
   public `/api/v1/vector-sync/status` with Node `fetch` (no browser cookies, no
-  CSRF token). Use `expect.poll` like this for anything asynchronous. Don't use
-  `page.waitForTimeout`.
+  CSRF token). Use `expect.poll` like this for anything asynchronous. Never use
+  `page.waitForTimeout` in place of a state check. A short settle after waiting
+  on the real response, inside a poll, is fine (`sar.spec.ts`).
 - **One flow per feature.** Each extra assertion on a page you already loaded is
   nearly free. Each extra page load or login is not. Prefer extending an
   existing spec's flow over adding a new spec that repeats its setup.
@@ -195,7 +196,8 @@ agent-conversation expiry):
    invariant, not with individual `get`s.
 3. Use an explicit integer clock that a `tick` operation advances. Never sleep.
    Code that calls `time()` directly (`ScratchImageStore`,
-   `BackgroundSyncCredentialStorage`) first needs the clock injected
+   `BackgroundSyncCredentialStorage`) first needs the clock injected (not done
+   yet)
    (`OCP\AppFramework\Utility\ITimeFactory`, as the background jobs already
    do), or the cutoff logic extracted into a pure function that takes `$now`.
    Use tiny max-ages so `mtime === cutoff` actually happens.
@@ -214,10 +216,10 @@ is before calling the property weak.
 
 ```bash
 # Whole tier with per-test timings in JUnit XML
-vendor/bin/phpunit -c tests/unit/phpunit.xml --log-junit unit.xml
+vendor/bin/phpunit -c tests/unit/phpunit.xml --log-junit /tmp/unit.xml
 
 # Slowest tests
-python3 -c 'import xml.etree.ElementTree as E; t=E.parse("unit.xml"); \
+python3 -c 'import xml.etree.ElementTree as E; t=E.parse("/tmp/unit.xml"); \
   [print(round(float(c.get("time"))*1000), c.get("class"), c.get("name")) \
    for c in sorted(t.iter("testcase"), key=lambda c: -float(c.get("time")))[:15]]'
 

@@ -48,6 +48,7 @@ composer run openapi            # regenerate openapi.json
 npm ci
 npm run build                   # vite build (dev: npm run dev / npm run watch)
 npm run lint                    # eslint src
+npm run test:unit               # node --test over src/**/*.test.mjs (pure JS utils)
 npm run stylelint
 npm run test:e2e                # Playwright e2e (playwright.config.ts); test:e2e:ui for the UI
 ```
@@ -67,8 +68,9 @@ traps behind the rules below, and how to benchmark the suite. The short form:
 push every check to the cheapest tier that catches the bug. Logic, parsing and
 validation go in unit tests (properties for input families). Our wire format
 with the MCP server goes in Pact. Only behaviour that needs a real Nextcloud +
-MCP server goes in e2e, one flow per feature. Every e2e spec runs in 6 CI lanes
-of several minutes each, while the whole unit tier takes under a second.
+MCP server goes in e2e, one flow per feature. Every e2e spec runs in every CI
+lane (IdP mode × Nextcloud version), each taking minutes, while the whole unit
+tier takes about a second.
 
 Three suites, all under `tests/`:
 
