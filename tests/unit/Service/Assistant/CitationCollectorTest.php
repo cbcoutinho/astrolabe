@@ -220,7 +220,11 @@ final class CitationCollectorTest extends TestCase {
 		$this->assertLessThanOrEqual(10, count($collector->titles()));
 	}
 
-	/** For any text at all, collecting never throws and cites nothing it cannot read. */
+	/**
+	 * For any text at all, collecting never throws and cites nothing it cannot
+	 * read. Random text never forms a valid result document; the structured
+	 * side is the next property.
+	 */
 	public function testToleratesAnyText(): void {
 		$this->forAll(PropertyGenerators::text([...PropertyGenerators::AWKWARD, "\xff"]))->then(function (string $raw): void {
 			$collector = $this->collector();

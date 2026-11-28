@@ -61,6 +61,7 @@ final class FileAccessVerifierTest extends TestCase {
 			Generators::constant(0),
 			Generators::neg(),
 			Generators::elements('0', '-1', '0.5', '-0', ''),
+			// Needed: PHP 8 treats padded strings such as " 5" as numeric.
 			Generators::suchThat(static fn (string $s): bool => !is_numeric($s), PropertyGenerators::text()),
 			Generators::constant(null),
 			Generators::bool(),

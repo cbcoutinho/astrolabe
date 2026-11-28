@@ -77,7 +77,8 @@ final class McpAppReferenceProviderTest extends TestCase {
 		$this->forAll(
 			Generators::elements('https://cloud.example/', 'https://cloud.example/index.php/', 'https://evil.example/', 'https://cloud.example.evil/', 'http://cloud.example/'),
 			Generators::elements('astrolabe/', 'astrolabe', 'files/', 'astrolabe2/'),
-			Generators::map(static fn (string $d): string => "1$d", PropertyGenerators::text(['0', '7', '9'])),
+			// At most 18 digits, so `(int)` never saturates at PHP_INT_MAX.
+			Generators::map(static fn (string $d): string => '1' . substr($d, 0, 17), PropertyGenerators::text(['0', '7', '9'])),
 			Generators::elements('none', 'junk-suffix', 'junk-prefix', 'empty', 'array', 'missing'),
 			// `%0A` as a suffix is the trailing-newline case PCRE's `$` would let through.
 			Generators::elements('a', '-', ' ', '%0A', '.', '+', '%20', '0x'),
