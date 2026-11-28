@@ -163,7 +163,7 @@ final class ContextAgentProvider implements ISynchronousProvider {
 	 *
 	 * @param array<string, mixed> $input
 	 */
-	private function memories(array $input): string {
+	public static function memories(array $input): string {
 		/** @var mixed $memories */
 		$memories = $input['memories'] ?? null;
 		if (!is_array($memories)) {
@@ -215,7 +215,7 @@ final class ContextAgentProvider implements ISynchronousProvider {
 				$userId,
 				$prompt,
 				$conversation->getDecodedHistory(),
-				$this->memories($input),
+				self::memories($input),
 			);
 		} catch (AgentException $e) {
 			$this->logger->warning('Astrolabe agent turn failed', [

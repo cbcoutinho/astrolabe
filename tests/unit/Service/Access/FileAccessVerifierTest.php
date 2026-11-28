@@ -4,8 +4,11 @@ declare(strict_types=1);
 
 namespace OCA\Astrolabe\Tests\Unit\Service\Access;
 
+use Eris\Generators;
+use Eris\TestTrait;
 use OCA\Astrolabe\Service\Access\AccessDecision;
 use OCA\Astrolabe\Service\Access\FileAccessVerifier;
+use OCA\Astrolabe\Tests\Unit\PropertyGenerators;
 use OCP\Files\Folder;
 use OCP\Files\IRootFolder;
 use OCP\Files\Node;
@@ -15,6 +18,8 @@ use PHPUnit\Framework\TestCase;
 use Psr\Log\LoggerInterface;
 
 final class FileAccessVerifierTest extends TestCase {
+	use TestTrait;
+
 	private IRootFolder&MockObject $rootFolder;
 	private Folder&MockObject $userFolder;
 	private FileAccessVerifier $verifier;
@@ -48,14 +53,34 @@ final class FileAccessVerifierTest extends TestCase {
 	}
 
 	/**
-	 * @dataProvider provideBadIds
+	 * Without a path, any id that is not a positive number is denied, and no
+	 * file lookup is made for it.
 	 */
-	public function testDeniedForInvalidFileIdWithoutPath(mixed $id): void {
-		$this->assertSame(AccessDecision::DENIED, $this->verifier->verify('alice', ['doc_type' => 'file', 'id' => $id]));
-	}
+	public function testDeniedForAnyInvalidFileIdWithoutPath(): void {
+		$this->forAll(Generators::oneOf(
+			Generators::constant(0),
+			Generators::neg(),
+			Generators::elements('0', '-1', '0.5', '-0', ''),
+			Generators::suchThat(static fn (string $s): bool => !is_numeric($s), PropertyGenerators::text()),
+			Generators::constant(null),
+			Generators::bool(),
+			Generators::seq(Generators::pos()),
+		))->then(function (mixed $id): void {
+			// Counted rather than expects(never()): the verifier fails closed on
+			// any exception, so it would swallow the mock's own failure.
+			$lookups = 0;
+			$userFolder = $this->createMock(Folder::class);
+			$userFolder->method('getById')->willReturnCallback(function () use (&$lookups): array {
+				$lookups++;
+				return [$this->createMock(Node::class)];
+			});
+			$rootFolder = $this->createMock(IRootFolder::class);
+			$rootFolder->method('getUserFolder')->willReturn($userFolder);
+			$verifier = new FileAccessVerifier($rootFolder, $this->createMock(LoggerInterface::class));
 
-	public static function provideBadIds(): array {
-		return ['zero' => [0], 'negative' => [-1], 'non-numeric' => ['abc'], 'null' => [null]];
+			$this->assertSame(AccessDecision::DENIED, $verifier->verify('alice', ['doc_type' => 'file', 'id' => $id]), var_export($id, true));
+			$this->assertSame(0, $lookups, var_export($id, true));
+		});
 	}
 
 	public function testFailsClosedWhenGetByIdThrows(): void {

@@ -158,6 +158,15 @@ is the round-trip; `testAnyJsonYieldsOnlyWellFormedCalls` and
 - **Mock expectations accumulate across examples.** A mock built outside
   `forAll` with `expects($this->once())` sees ~100 calls and fails. Build mocks
   inside the `then` closure, or use `createStub` when no call count matters.
+- **Code that fails closed swallows a mock's own failure.** `never()` and
+  `once()` report by throwing from the mocked call, so a `catch (\Throwable)`
+  in the code under test turns that failure into a passing DENIED. Count the
+  calls in a `willReturnCallback` closure and assert the count afterwards
+  (`FileAccessVerifierTest::testDeniedForAnyInvalidFileIdWithoutPath`).
+- **PHP warnings fail the run.** `tests/unit/phpunit.xml` sets `failOnWarning`
+  and `failOnRisky`, so a "never throws" property also catches a `foreach` over
+  a scalar or an undefined index. In a mutation check, look at the exit code,
+  not only the `OK` line: "OK, but there were issues!" is a failure.
 - **An early `return` in `then` counts as a passing example.** After asserting
   in a `catch`, call `$this->addToAssertionCount(1)` before returning so PHPUnit
   doesn't mark the test risky, and so the return isn't an accidental skip.

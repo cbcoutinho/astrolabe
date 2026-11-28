@@ -4,7 +4,10 @@ declare(strict_types=1);
 
 namespace OCA\Astrolabe\Tests\Unit\Reference;
 
+use Eris\Generators;
+use Eris\TestTrait;
 use OCA\Astrolabe\Reference\McpAppReferenceProvider;
+use OCA\Astrolabe\Tests\Unit\PropertyGenerators;
 use OCP\IL10N;
 use OCP\IURLGenerator;
 use PHPUnit\Framework\TestCase;
@@ -14,6 +17,8 @@ use PHPUnit\Framework\TestCase;
  * the rich object.
  */
 final class McpAppReferenceProviderTest extends TestCase {
+	use TestTrait;
+
 	private McpAppReferenceProvider $provider;
 
 	protected function setUp(): void {
@@ -58,25 +63,40 @@ final class McpAppReferenceProviderTest extends TestCase {
 		$this->assertNull($reference->getRichObject()['proposal']);
 	}
 
-	/**
-	 * @dataProvider notViewerLinks
-	 */
-	public function testIgnoresOtherLinks(string $url): void {
-		$this->assertFalse($this->provider->matchReference($url));
-		$this->assertNull($this->provider->resolveReference($url));
+	public function testIgnoresTextThatIsNotAUrl(): void {
+		$this->assertFalse($this->provider->matchReference('app_file_id=42'));
+		$this->assertNull($this->provider->resolveReference('app_file_id=42'));
 	}
 
 	/**
-	 * @return array<string, array{string}>
+	 * A link becomes the viewer widget exactly when it is on this instance,
+	 * points at the Astrolabe app, and carries an all-digit file id. Each
+	 * example breaks at most one of those, by a near miss.
 	 */
-	public static function notViewerLinks(): array {
-		return [
-			'another instance' => ['https://evil.example/apps/astrolabe/?app_file_id=42'],
-			'another app' => ['https://cloud.example/apps/files/?app_file_id=42'],
-			'no file id' => ['https://cloud.example/apps/astrolabe/?chunk_index=1'],
-			'non-numeric file id' => ['https://cloud.example/apps/astrolabe/?app_file_id=42abc'],
-			'array file id' => ['https://cloud.example/apps/astrolabe/?app_file_id[]=42'],
-			'not a url' => ['app_file_id=42'],
-		];
+	public function testMatchesExactlyThisInstancesViewerLinks(): void {
+		$this->forAll(
+			Generators::elements('https://cloud.example/', 'https://cloud.example/index.php/', 'https://evil.example/', 'https://cloud.example.evil/', 'http://cloud.example/'),
+			Generators::elements('astrolabe/', 'astrolabe', 'files/', 'astrolabe2/'),
+			Generators::map(static fn (string $d): string => "1$d", PropertyGenerators::text(['0', '7', '9'])),
+			Generators::elements('none', 'junk-suffix', 'junk-prefix', 'empty', 'array', 'missing'),
+			Generators::elements('a', '-', ' ', '%0A', '.', '+', '%20', '0x'),
+		)->then(function (string $base, string $app, string $digits, string $idBreaker, string $junk): void {
+			$query = match ($idBreaker) {
+				'none' => "app_file_id=$digits",
+				'junk-suffix' => "app_file_id=$digits$junk",
+				'junk-prefix' => "app_file_id=$junk$digits",
+				'empty' => 'app_file_id=',
+				'array' => "app_file_id[]=$digits",
+				'missing' => "file_id=$digits",
+			};
+			$url = "{$base}apps/{$app}?chunk_index=2&$query";
+			$isViewer = str_starts_with($base, 'https://cloud.example/')
+				&& in_array($app, ['astrolabe/', 'astrolabe'], true)
+				&& $idBreaker === 'none';
+
+			$this->assertSame($isViewer, $this->provider->matchReference($url), $url);
+			$reference = $this->provider->resolveReference($url);
+			$this->assertSame($isViewer ? (int)$digits : null, $reference?->getRichObject()['file_id'], $url);
+		});
 	}
 }
