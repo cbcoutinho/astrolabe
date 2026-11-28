@@ -61,6 +61,15 @@ npm run test:e2e                # Playwright e2e (playwright.config.ts); test:e2
 
 ## Testing
 
+**Read `tests/README.md` before adding tests.** It has the tier costs, the
+rule for which tier a test belongs in, e2e and unit-speed rules, the Eris
+traps behind the rules below, and how to benchmark the suite. The short form:
+push every check to the cheapest tier that catches the bug. Logic, parsing and
+validation go in unit tests (properties for input families). Our wire format
+with the MCP server goes in Pact. Only behaviour that needs a real Nextcloud +
+MCP server goes in e2e, one flow per feature. Every e2e spec runs in 6 CI lanes
+of several minutes each, while the whole unit tier takes under a second.
+
 Three suites, all under `tests/`:
 
 - **Unit** — PHPUnit, `tests/unit/` (namespace `OCA\Astrolabe\Tests\Unit\`), run
@@ -79,10 +88,14 @@ Three suites, all under `tests/`:
 
 ### Property-based tests (Eris)
 
-Pure functions — parsers, escapers, normalizers — are tested with
+Unit tier only. When a test's inputs form a family, test a property instead of
+listing cases in a `#[DataProvider]`. Pure functions (parsers, escapers,
+normalizers, guards) are tested with
 [Eris](https://github.com/giorgiosironi/eris) properties inside the unit suite
-(`use Eris\TestTrait;`, then `$this->forAll(...)->then(...)`). Mocked
-controller/service tests stay example-based.
+(`use Eris\TestTrait;`, then `$this->forAll(...)->then(...)`). Properties have
+found real bugs here that example tables missed: PCRE `$` letting a trailing
+`\n` through `ScratchImageStore::assertToken`, and a greedy uid match in the
+Notes webhook filter. Mocked controller/service tests stay example-based.
 
 - **Build strings with `PropertyGenerators::text()`**, not `Generators::string()`:
   Eris's string generator only draws printable ASCII 33–126 — no whitespace,
@@ -90,9 +103,27 @@ controller/service tests stay example-based.
 - **State a property, not a reimplementation**: round-trips, idempotence,
   "never fails on arbitrary input", "output can't contain X", or equivalence
   with a model the test can state independently.
+- **Couple input and expected output.** Draw the parts the answer depends on
+  and state the verdict from them (`WebhookEventFilterTest`'s Notes filter
+  property), or `Generators::map` a `tuple` to `[$input, $expected]`.
+- **Never discard an input with a bare early `return`** in `then`: Eris counts
+  it as a passing example. Prefer, in order: a generator that only produces
+  what the test covers; `->when(...)` for a condition across several drawn
+  values (Eris then fails the test if fewer than 50% of examples are evaluated,
+  see `#[ErisRatio]`); `Generators::suchThat` for a condition on one
+  generator. A `return` is fine only to end a branch whose outcome was already
+  asserted, such as a `catch` of the documented exception, after
+  `$this->addToAssertionCount(1)`.
+- **Parsers of untrusted input** (webhook payloads, MCP server responses,
+  model tool-call output) get a "never throws except the documented exception"
+  property over arbitrary JSON and text (`ToolCallParserTest`).
+- **Keep an example test when it pins a single decision**, not a family of
+  inputs: one wording, one status mapping, one clamping boundary.
 - **Pin every bug a property found as a plain example test.** Eris has no
   `@example` and no failure database, so a fixed bug is otherwise only re-found
   by chance.
+- **Build mocks inside the `then` closure.** Expectations such as
+  `expects($this->once())` accumulate across all ~100 examples.
 - **Cap the size of nested generators** with `->withMaxSize(n)`: Eris sizes
   every nested `seq` independently (default 200), so `seq` of `seq` of `text`
   exhausts memory.
