@@ -178,9 +178,15 @@ test.describe('Astrolabe search', () => {
 		await page.goto('/apps/astrolabe')
 		const input = page.getByRole('textbox', { name: 'Search query' })
 		await input.fill('quarterly report')
+		// The server's own answer first, so a filter that never applied fails
+		// here rather than as a missing message.
+		const response = page.waitForResponse((r) => r.url().includes('/apps/astrolabe/api/search?'))
 		await input.press('Control+Enter')
+		const answer = await response
+		expect(answer.status()).toBe(400)
+		expect((await answer.json()).code).toBe('folder_not_found')
 
-		await expect(page.locator('.mcp-error')).toContainText('Folder not found: /does-not-exist. Check the folder filter.', { timeout: 30_000 })
+		await expect(page.locator('.mcp-error')).toContainText('Folder not found: /does-not-exist. Check the folder filter.')
 	})
 
 	test('a slow search says why and can be cancelled', async ({ authenticatedPage: page }) => {
