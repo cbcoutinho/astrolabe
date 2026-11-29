@@ -25,6 +25,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Requires external MCP server deployment
 - See documentation for setup: https://github.com/cbcoutinho/nextcloud-mcp-server
 
+## v0.52.9 (2026-11-29)
+
+### Fix
+
+- **search**: read well when a folder_not_found names no folders
+- **search**: explain a folder filter the MCP server cannot use
+
 ## v0.52.8 (2026-11-27)
 
 ### Fix
