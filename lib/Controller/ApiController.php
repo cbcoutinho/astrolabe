@@ -469,7 +469,8 @@ class ApiController extends Controller {
 				'success' => false,
 				'code' => 'folder_not_found',
 				'folders' => $folders,
-				'error' => 'Folder not found: ' . implode(', ', $folders),
+				// English for API callers; the page shows its own translation of `code`.
+				'error' => $folders === [] ? 'Folder not found.' : 'Folder not found: ' . implode(', ', $folders),
 			], Http::STATUS_BAD_REQUEST);
 		}
 		if (($result['folder_lookup_failed'] ?? false) === true) {

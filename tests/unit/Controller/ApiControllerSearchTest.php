@@ -389,6 +389,19 @@ final class ApiControllerSearchTest extends AbstractApiControllerTestCase {
 		], $response->getData());
 	}
 
+	public function testFolderNotFoundWithoutFoldersStillReads(): void {
+		$this->authenticateUserWithToken();
+		$this->client->method('search')->willReturn([
+			'error' => 'folder_not_found',
+			'folder_not_found' => true,
+			'folders' => [],
+		]);
+
+		$response = $this->controller->search(query: 'spec', path_prefixes: '/Gone');
+
+		$this->assertSame('Folder not found.', $response->getData()['error']);
+	}
+
 	public function testFolderLookupFailureIsA503WithItsCode(): void {
 		$this->authenticateUserWithToken();
 		$this->client->method('search')->willReturn([

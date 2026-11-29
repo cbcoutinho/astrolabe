@@ -1096,9 +1096,10 @@ export default {
 						? this.t('astrolabe', 'The search did not finish in time. The embedding service may be starting up or unavailable. Try again shortly, or search by keyword, which does not need it.')
 						: this.t('astrolabe', 'The search did not finish in time. Try again shortly.')
 				} else if (err.response?.data?.code === 'folder_not_found') {
-					this.error = this.t('astrolabe', 'Folder not found: {folders}. Check the folder filter.', {
-						folders: (err.response.data.folders || []).join(', '),
-					})
+					const folders = (err.response.data.folders || []).join(', ')
+					this.error = folders
+						? this.t('astrolabe', 'Folder not found: {folders}. Check the folder filter.', { folders })
+						: this.t('astrolabe', 'A folder in the folder filter was not found.')
 				} else if (err.response?.data?.code === 'folder_lookup_failed') {
 					this.error = this.t('astrolabe', 'The folder filter could not be checked. Try again shortly.')
 				} else if (err.response && err.response.data && err.response.data.error) {

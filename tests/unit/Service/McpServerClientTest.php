@@ -785,6 +785,20 @@ final class McpServerClientTest extends TestCase {
 		], $result);
 	}
 
+	/** A non-array body or a non-list `folders` never breaks the mapping. */
+	public function testMalformedFolderNotFoundBodies(): void {
+		$this->httpClient->method('sendRequest')->willReturnOnConsecutiveCalls(
+			$this->makeResponse(400, 'not json'),
+			$this->makeResponse(400, json_encode(['error' => 'folder_not_found', 'folders' => 'oops'])),
+		);
+
+		$notJson = $this->client->search('q', 'hybrid', 20, true, null, 'tok');
+		$notList = $this->client->search('q', 'hybrid', 20, true, null, 'tok');
+
+		$this->assertSame('Unexpected HTTP 400 from MCP server', $notJson['error']);
+		$this->assertSame(['error' => 'folder_not_found', 'folder_not_found' => true, 'folders' => []], $notList);
+	}
+
 	/** Any other 400 stays a generic failure: only the server's token is trusted. */
 	public function testOtherBadRequestIsNotAFolderError(): void {
 		$this->httpClient->method('sendRequest')->willReturn($this->makeResponse(400, json_encode([
