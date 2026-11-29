@@ -369,6 +369,56 @@ final class ApiControllerSearchTest extends AbstractApiControllerTestCase {
 		);
 	}
 
+	/** nextcloud-mcp-server GH #1982: a missing folder is the caller's to fix, 400. */
+	public function testFolderNotFoundIsA400WithItsCode(): void {
+		$this->authenticateUserWithToken();
+		$this->client->method('search')->willReturn([
+			'error' => 'folder_not_found',
+			'folder_not_found' => true,
+			'folders' => ['/Gone', '/Also'],
+		]);
+
+		$response = $this->controller->search(query: 'spec', path_prefixes: "/Gone\n/Also");
+
+		$this->assertSame(Http::STATUS_BAD_REQUEST, $response->getStatus());
+		$this->assertSame([
+			'success' => false,
+			'code' => 'folder_not_found',
+			'folders' => ['/Gone', '/Also'],
+			'error' => 'Folder not found: /Gone, /Also',
+		], $response->getData());
+	}
+
+	public function testFolderLookupFailureIsA503WithItsCode(): void {
+		$this->authenticateUserWithToken();
+		$this->client->method('search')->willReturn([
+			'error' => 'folder_lookup_failed',
+			'folder_lookup_failed' => true,
+		]);
+
+		$response = $this->controller->search(query: 'spec', path_prefixes: '/P');
+
+		$this->assertSame(Http::STATUS_SERVICE_UNAVAILABLE, $response->getStatus());
+		$this->assertSame('folder_lookup_failed', $response->getData()['code']);
+	}
+
+	/** A case search reports a missing folder the same way, not as a 200. */
+	public function testCaseSearchFolderNotFoundIsA400(): void {
+		$this->authenticateUserWithToken();
+		$this->searchCapabilities->method('isSarAvailable')->willReturn(true);
+		$this->client->method('search')->willReturn([
+			'error' => 'folder_not_found',
+			'folder_not_found' => true,
+			'folders' => ['/Gone'],
+			'status' => 400,
+		]);
+
+		$response = $this->controller->search(query: 'spec', sar_case: 101, path_prefixes: '/Gone');
+
+		$this->assertSame(Http::STATUS_BAD_REQUEST, $response->getStatus());
+		$this->assertSame('folder_not_found', $response->getData()['code']);
+	}
+
 	/** A case search's 422 reaches the client as a 422 too, not a 500. */
 	public function testUnsupportedCaseSearchIsPassedThroughAs422(): void {
 		$this->authenticateUserWithToken();

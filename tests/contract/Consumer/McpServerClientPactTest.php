@@ -802,6 +802,58 @@ final class McpServerClientPactTest extends TestCase {
 	}
 
 	/**
+	 * A folder filter naming a folder that does not exist (nextcloud-mcp-server
+	 * GH #1982): the server answers 400 `folder_not_found` with the missing
+	 * folders, rather than matching the folder's name as text. The client turns
+	 * it into a structured `folder_not_found` result the page can explain.
+	 */
+	public function testSearchWithAMissingFolderIsA400(): void {
+		$matcher = new Matcher();
+		$config = $this->mockServerConfig();
+
+		$request = (new ConsumerRequest())
+			->setMethod('POST')
+			->setPath('/api/v1/search')
+			->addHeader('Content-Type', 'application/json')
+			->setBody([
+				'query' => $matcher->like('leadership award'),
+				'algorithm' => $matcher->like('hybrid'),
+				'limit' => $matcher->like(10),
+				'include_pca' => $matcher->boolean(false),
+				'fusion' => $matcher->like('rrf'),
+				// The field under test.
+				'path_prefixes' => $matcher->eachLike('/Missing'),
+			]);
+
+		$response = (new ProviderResponse())
+			->setStatus(400)
+			->addHeader('Content-Type', 'application/json')
+			->setBody([
+				'error' => 'folder_not_found',
+				'folders' => $matcher->eachLike('/Missing'),
+			]);
+
+		$builder = new InteractionBuilder($config);
+		$builder
+			->given('the requested search folder does not exist')
+			->uponReceiving('a search scoped to a folder that does not exist')
+			->with($request)
+			->willRespondWith($response);
+
+		$result = $this->clientFor($config)->search(
+			'leadership award',
+			'hybrid',
+			10,
+			false,
+			pathPrefixes: ['/Missing'],
+		);
+
+		$this->assertTrue($builder->verify(), 'Pact consumer verification failed');
+		$this->assertTrue($result['folder_not_found'] ?? null);
+		$this->assertSame(['/Missing'], $result['folders'] ?? null);
+	}
+
+	/**
 	 * The search page's plot: with `include_pca` the server nests the 3D
 	 * coordinates under `pca_data`, which McpServerClient::search() lifts to
 	 * the top-level `coordinates_3d`/`query_coords` the page draws.
