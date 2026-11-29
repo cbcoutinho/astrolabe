@@ -741,4 +741,73 @@ final class McpServerClientTest extends TestCase {
 
 		$this->assertSame(['error' => 'unsupported_search_type', 'status' => 422], $result);
 	}
+	/** nextcloud-mcp-server GH #1982: a missing folder is a 400 naming the folders. */
+	public function testFolderNotFoundIsStructured(): void {
+		$this->httpClient->method('sendRequest')->willReturn($this->makeResponse(400, json_encode([
+			'error' => 'folder_not_found',
+			'folders' => ['/Gone', 7, '/Also'],
+		])));
+
+		$result = $this->client->search('q', 'hybrid', 20, true, null, 'tok', pathPrefixes: ['/Gone', '/Also']);
+
+		$this->assertSame([
+			'error' => 'folder_not_found',
+			'folder_not_found' => true,
+			'folders' => ['/Gone', '/Also'],
+		], $result);
+	}
+
+	public function testFolderLookupFailureIsStructured(): void {
+		$this->httpClient->method('sendRequest')->willReturn($this->makeResponse(503, json_encode([
+			'error' => 'folder_lookup_failed',
+			'message' => 'Could not look up folder /P: network error, try again',
+		])));
+
+		$result = $this->client->search('q', 'hybrid', 20, true, null, 'tok', pathPrefixes: ['/P']);
+
+		$this->assertSame(['error' => 'folder_lookup_failed', 'folder_lookup_failed' => true], $result);
+	}
+
+	/** A case search keeps the status next to the structured folder error. */
+	public function testSarCaseSearchFolderNotFoundKeepsStatus(): void {
+		$this->httpClient->method('sendRequest')->willReturn($this->makeResponse(400, json_encode([
+			'error' => 'folder_not_found',
+			'folders' => ['/Gone'],
+		])));
+
+		$result = $this->client->search('q', 'hybrid', 20, true, null, 'tok', pathPrefixes: ['/Gone'], sarCase: 101);
+
+		$this->assertSame([
+			'error' => 'folder_not_found',
+			'folder_not_found' => true,
+			'folders' => ['/Gone'],
+			'status' => 400,
+		], $result);
+	}
+
+	/** A non-array body or a non-list `folders` never breaks the mapping. */
+	public function testMalformedFolderNotFoundBodies(): void {
+		$this->httpClient->method('sendRequest')->willReturnOnConsecutiveCalls(
+			$this->makeResponse(400, 'not json'),
+			$this->makeResponse(400, json_encode(['error' => 'folder_not_found', 'folders' => 'oops'])),
+		);
+
+		$notJson = $this->client->search('q', 'hybrid', 20, true, null, 'tok');
+		$notList = $this->client->search('q', 'hybrid', 20, true, null, 'tok');
+
+		$this->assertSame('Unexpected HTTP 400 from MCP server', $notJson['error']);
+		$this->assertSame(['error' => 'folder_not_found', 'folder_not_found' => true, 'folders' => []], $notList);
+	}
+
+	/** Any other 400 stays a generic failure: only the server's token is trusted. */
+	public function testOtherBadRequestIsNotAFolderError(): void {
+		$this->httpClient->method('sendRequest')->willReturn($this->makeResponse(400, json_encode([
+			'error' => 'something_else',
+		])));
+
+		$result = $this->client->search('q', 'hybrid', 20, true, null, 'tok');
+
+		$this->assertArrayNotHasKey('folder_not_found', $result);
+		$this->assertSame('Unexpected HTTP 400 from MCP server', $result['error']);
+	}
 }

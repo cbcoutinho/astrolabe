@@ -460,6 +460,26 @@ class ApiController extends Controller {
 				'error' => 'The search did not finish in time. The embedding service may be starting up or unavailable.',
 			], Http::STATUS_GATEWAY_TIMEOUT);
 		}
+		// A path_prefixes folder the MCP server could not use: the caller's to
+		// fix (400) or worth retrying (503), never a 500. Before the case branch,
+		// so a case search reports it the same way.
+		if (($result['folder_not_found'] ?? false) === true) {
+			$folders = $result['folders'] ?? [];
+			return new JSONResponse([
+				'success' => false,
+				'code' => 'folder_not_found',
+				'folders' => $folders,
+				// English for API callers; the page shows its own translation of `code`.
+				'error' => $folders === [] ? 'Folder not found.' : 'Folder not found: ' . implode(', ', $folders),
+			], Http::STATUS_BAD_REQUEST);
+		}
+		if (($result['folder_lookup_failed'] ?? false) === true) {
+			return new JSONResponse([
+				'success' => false,
+				'code' => 'folder_lookup_failed',
+				'error' => 'The folder filter could not be checked. Try again shortly.',
+			], Http::STATUS_SERVICE_UNAVAILABLE);
+		}
 		if ($sar_case > 0 && isset($result['error'])) {
 			// The case's own answers (closed, gone, not the user's) reach the UI.
 			return $this->sarResponse($result, Http::STATUS_OK);

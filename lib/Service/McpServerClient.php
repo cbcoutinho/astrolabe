@@ -200,6 +200,10 @@ class McpServerClient {
 				// prior http_errors=true behaviour for callers that don't run
 				// their own error detection.
 				$statusCode = $response->getStatusCode();
+				$folderError = self::folderScopeError($response->getStatusCode(), (string)$response->getBody());
+				if ($folderError !== null) {
+					return $folderError;
+				}
 				// 422 is the exception: a well-formed request this deployment
 				// cannot serve (unsupported algorithm, document granularity on
 				// a dense-only algorithm, reranking when unconfigured). The
@@ -252,6 +256,45 @@ class McpServerClient {
 			$result['message'] = $message;
 		}
 		return $result;
+	}
+
+	/**
+	 * The MCP server's answer to a `path_prefixes` folder it could not use
+	 * (nextcloud-mcp-server GH #1982): 400 `folder_not_found` names the missing
+	 * folders, 503 `folder_lookup_failed` means Nextcloud could not be asked
+	 * and a retry may succeed. Older servers never send either; they matched
+	 * the folder as text instead.
+	 *
+	 * Only the token and the folder list are kept, as for {@see unsupportedResponse()}.
+	 * Never sets `status`, which the case-search caller adds. Pure, so it is
+	 * property-tested over arbitrary bodies.
+	 *
+	 * @return array{error: 'folder_not_found', folder_not_found: true, folders: list<string>}|array{error: 'folder_lookup_failed', folder_lookup_failed: true}|null
+	 */
+	public static function folderScopeError(int $status, string $body): ?array {
+		if ($status !== 400 && $status !== 503) {
+			return null;
+		}
+		/** @var mixed $decoded */
+		$decoded = json_decode($body, true);
+		if (!is_array($decoded)) {
+			return null;
+		}
+		/** @var mixed $error */
+		$error = $decoded['error'] ?? null;
+		if ($status === 400 && $error === 'folder_not_found') {
+			/** @var mixed $folders */
+			$folders = $decoded['folders'] ?? [];
+			return [
+				'error' => 'folder_not_found',
+				'folder_not_found' => true,
+				'folders' => is_array($folders) ? array_values(array_filter($folders, 'is_string')) : [],
+			];
+		}
+		if ($status === 503 && $error === 'folder_lookup_failed') {
+			return ['error' => 'folder_lookup_failed', 'folder_lookup_failed' => true];
+		}
+		return null;
 	}
 
 	/**
@@ -418,7 +461,10 @@ class McpServerClient {
 	 *   status?: int,
 	 *   timeout?: bool,
 	 *   unsupported?: true,
-	 *   message?: string
+	 *   message?: string,
+	 *   folder_not_found?: true,
+	 *   folders?: list<string>,
+	 *   folder_lookup_failed?: true
 	 * }
 	 *
 	 * @psalm-suppress MoreSpecificReturnType, LessSpecificReturnStatement, InvalidReturnType, MixedReturnTypeCoercion - sendAndDecode returns array<string, mixed>; runtime shape comes from MCP server JSON.
@@ -498,8 +544,9 @@ class McpServerClient {
 		}
 
 		// ADR-027 Phase 2 path filter (files only). Sent as a list; the MCP
-		// server ORs the folders, matching each against the file_path payload
-		// (MatchText). Omitted/empty ⇒ no path filter.
+		// server ORs the folders and scopes each to its descendants. A folder
+		// that does not exist is a 400 (see folderScopeError()). Omitted/empty
+		// ⇒ no path filter.
 		if ($pathPrefixes !== null && count($pathPrefixes) > 0) {
 			$requestBody['path_prefixes'] = $pathPrefixes;
 		}
@@ -1045,6 +1092,10 @@ class McpServerClient {
 			/** @var mixed $data */
 			$data = json_decode((string)$response->getBody(), true);
 			if ($status < 200 || $status >= 300) {
+				$folderError = self::folderScopeError($response->getStatusCode(), (string)$response->getBody());
+				if ($folderError !== null) {
+					return $folderError + ['status' => $status];
+				}
 				// A readable `message` when the server sends one, else its
 				// `error` token (a 422 for an unsupported algorithm has only that).
 				/** @var mixed $message */
