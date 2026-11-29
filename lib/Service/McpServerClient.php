@@ -200,7 +200,7 @@ class McpServerClient {
 				// prior http_errors=true behaviour for callers that don't run
 				// their own error detection.
 				$statusCode = $response->getStatusCode();
-				$folderError = $this->folderScopeError($response);
+				$folderError = self::folderScopeError($response->getStatusCode(), (string)$response->getBody());
 				if ($folderError !== null) {
 					return $folderError;
 				}
@@ -266,16 +266,17 @@ class McpServerClient {
 	 * the folder as text instead.
 	 *
 	 * Only the token and the folder list are kept, as for {@see unsupportedResponse()}.
+	 * Never sets `status`, which the case-search caller adds. Pure, so it is
+	 * property-tested over arbitrary bodies.
 	 *
 	 * @return array{error: 'folder_not_found', folder_not_found: true, folders: list<string>}|array{error: 'folder_lookup_failed', folder_lookup_failed: true}|null
 	 */
-	private function folderScopeError(ResponseInterface $response): ?array {
-		$status = $response->getStatusCode();
+	public static function folderScopeError(int $status, string $body): ?array {
 		if ($status !== 400 && $status !== 503) {
 			return null;
 		}
 		/** @var mixed $decoded */
-		$decoded = json_decode((string)$response->getBody(), true);
+		$decoded = json_decode($body, true);
 		if (!is_array($decoded)) {
 			return null;
 		}
@@ -1091,7 +1092,7 @@ class McpServerClient {
 			/** @var mixed $data */
 			$data = json_decode((string)$response->getBody(), true);
 			if ($status < 200 || $status >= 300) {
-				$folderError = $this->folderScopeError($response);
+				$folderError = self::folderScopeError($response->getStatusCode(), (string)$response->getBody());
 				if ($folderError !== null) {
 					return $folderError + ['status' => $status];
 				}
