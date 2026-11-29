@@ -180,7 +180,7 @@ test.describe('Astrolabe search', () => {
 		await input.fill('quarterly report')
 		// The server's own answer first, so a filter that never applied fails
 		// here rather than as a missing message.
-		const response = page.waitForResponse((r) => r.url().includes('/apps/astrolabe/api/search?'))
+		const response = page.waitForResponse((r) => r.url().includes('/apps/astrolabe/api/search?') && r.url().includes('path_prefixes=%2Fdoes-not-exist'))
 		await input.press('Control+Enter')
 		const answer = await response
 		expect(answer.status()).toBe(400)
