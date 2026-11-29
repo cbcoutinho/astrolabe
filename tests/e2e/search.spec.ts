@@ -162,6 +162,27 @@ test.describe('Astrolabe search', () => {
 		await expect(page.getByText('The embedding service may be starting up or unavailable')).toHaveCount(0)
 	})
 
+	test('a folder filter naming a missing folder says so', async ({ authenticatedPage: page }) => {
+		// nextcloud-mcp-server 0.228.0 answers a path_prefixes folder that does
+		// not exist with 400 folder_not_found (GH #1982); only a provisioned
+		// caller resolves folders. The folder picker cannot choose a missing
+		// folder, so the filter is added to the page's real request, which the
+		// real controller and MCP server then answer.
+		test.setTimeout(120_000)
+		await completeAuthorization(page)
+		await page.route('**/apps/astrolabe/api/search?**', async (route) => {
+			const url = new URL(route.request().url())
+			url.searchParams.set('path_prefixes', '/does-not-exist')
+			await route.continue({ url: url.toString() })
+		})
+		await page.goto('/apps/astrolabe')
+		const input = page.getByRole('textbox', { name: 'Search query' })
+		await input.fill('quarterly report')
+		await input.press('Control+Enter')
+
+		await expect(page.locator('.mcp-error')).toContainText('Folder not found: /does-not-exist. Check the folder filter.', { timeout: 30_000 })
+	})
+
 	test('a slow search says why and can be cancelled', async ({ authenticatedPage: page }) => {
 		// Hold the search past the "still searching" threshold (8 s), twice.
 		test.setTimeout(60_000)
