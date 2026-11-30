@@ -62,7 +62,9 @@ launch results (§3), a `deep_link` (§6), and capability-gated hosts (§7).
 
 Every file result opens the MCP App viewer: the result button, a plot click,
 and a deep link. This applies only when the server lists the viewer's launch
-tool in `tools/list` (ADR-043 §7). The chunk viewer stays for:
+tool in `tools/list` (ADR-043 §7). The exceptions are the §2 rules. Image hits
+on a pre-paging server keep today's thumbnail with no Open action. The chunk
+viewer stays for:
 
 - **Non-file doc types** (notes, Deck cards, calendar, mail, news), until the
   record view from ADR-043 §10 ships. Then they move to it, and the chunk
@@ -132,7 +134,9 @@ reached.
   - when the server's `open_document` takes offsets (ADR-043 §5, *Focus can be
     given by offset*, probed via its `inputSchema`), the offsets are passed
     through;
-  - otherwise, when the link carries `chunk_index`, that is passed instead;
+  - otherwise, when the link carries `chunk_index`, that is passed instead.
+    `open_document` has taken `chunk_index` since the POC, so no probe is
+    needed;
   - otherwise the link opens in the **chunk viewer**, which can still focus by
     offset. Opening the app viewer unfocused would lose the passage, and that
     is the case for every link already out there on a pre-offset server.
@@ -178,10 +182,11 @@ reached.
   Third-party OCS clients might, so the removal follows the deprecation
   window in `CLAUDE.md`:
   1. **Release N:** the UI stops using the summary tier. `/api/v1/summary`
-     keeps working **fully and unchanged** for other clients and logs each use, and `summary_modes` stays in the
-     capabilities, documented as deprecated.
-  2. **Release N+1:** the endpoint, `SummaryService` and the capability are
-     removed with a `BREAKING CHANGE:` footer.
+     keeps working **fully and unchanged** for other clients and logs each
+     use. `summary_modes` stays in the capabilities, documented as deprecated.
+  2. **Release N+1 or later:** the endpoint, `SummaryService` and the
+     capability are removed with a `BREAKING CHANGE:` footer. At least one
+     released minor version carries the deprecation first.
 
   N isn't known yet, so each PR's description names its concrete version, as
   `CLAUDE.md` requires. Under `major_version_zero` the footer bumps the minor
@@ -250,7 +255,8 @@ reached.
      for non-PDFs, and a size error for PDFs over 25 MB. That is degraded, not
      broken, and the changelog entry names the server version needed.
    - *CSV.* `CsvViewer.vue` + `csvTable.js` stay until the view renders tables
-     (§2 rule 7). They then go in this step or step 4, whichever comes first.
+     (§2 rule 7), which the ADR-043 CSV card defines. Once that card has
+     shipped, they go with whichever of this step or step 4 comes next.
 4. **When the record view is listed:** the rest goes. That means
    `DocumentViewer.vue`, `MarkdownViewer.vue`, `utils/chunkViewer.js`, the
    `api#chunkContext` route and `McpServerClient::getChunkContext`. The MCP
@@ -284,8 +290,8 @@ Per `tests/README.md`, push each check to the cheapest tier:
     API surface, so the gate applies.
     - No pact changes, because no consumer pacts either one. Provider
       verification still runs on that PR.
-    - The removal PR carries the e2e flow "with the agent disabled, the view
-      shows no Summarize/Ask", and drops the e2e for the old Summarize button.
+    - PR 1 owns the "agent disabled → no Summarize/Ask" flow. PR 4b only
+      drops the e2e for the old Summarize button.
 - **Every rollout PR carries the e2e flows for what it changes**, from the list
   below. That is the `CLAUDE.md` review gate; none of them is deferred to a
   later PR.
@@ -294,6 +300,7 @@ Per `tests/README.md`, push each check to the cheapest tier:
   | Flow | PR |
   |---|---|
   | With the agent disabled, the view shows no Summarize/Ask | 1 |
+| A `message` the host can't answer shows an error in the answers panel, without hanging | 1 |
   | With the viewer tool missing from the listing, results fall back to the chunk viewer | 1 |
   | A lost-access / missing file shows the friendly message in the host | 1 |
   | A PDF result opens the app viewer | 2 |
@@ -319,7 +326,7 @@ releases and the record view. Step 4 can land at any point.
 1. **Host gating.**
    - Host capabilities follow §5: `message` and `updateModelContext` only with
      the agent.
-   - "Open in App" visibility comes from the cached listing (ADR-043 §7). It
+   - The app-viewer action's visibility comes from the cached listing (ADR-043 §7). It
      is shown only when the listing confirms the viewer, and the existing
      "Show chunk" stays as the fallback (§2's fail-closed rule).
    - Friendly errors in `McpAppHost`.
