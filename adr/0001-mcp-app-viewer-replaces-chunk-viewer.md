@@ -60,11 +60,12 @@ launch results (§3), a `deep_link` (§6), and capability-gated hosts (§7).
 
 ### 1. The MCP App viewer is the primary viewer for files
 
-Every file result opens the MCP App viewer: the result button, a plot click,
-and a deep link. This applies only when the server lists the viewer's launch
-tool in `tools/list` (ADR-043 §7). The exceptions are the §2 rules. Image hits
-on a pre-paging server keep today's thumbnail with no Open action. The chunk
-viewer stays for:
+By default, file results open the MCP App viewer, from the result button, a
+plot click or a deep link. This applies only when the server lists the
+viewer's launch tool in `tools/list` (ADR-043 §7). §2 lists the exceptions:
+large PDFs and CSV or other files on older servers fall back to the chunk
+viewer, and image hits on a pre-paging server keep today's thumbnail. The
+chunk viewer stays for:
 
 - **Non-file doc types** (notes, Deck cards, calendar, mail, news), until the
   record view from ADR-043 §10 ships. Then they move to it, and the chunk
@@ -153,7 +154,9 @@ reached.
   - For the app viewer, this behaviour is a requirement this ADR places on
     ADR-043 §5 (*Focus can be given by offset*). That section already
     commits the server to resolving offsets. Rollout PR 2 checks the no-match
-    case in e2e rather than assuming it.
+    case in e2e rather than assuming it. That e2e stubs `tools/call`, so it
+    proves only Astrolabe's handling. The server's behaviour is checked by
+    the ADR-043 §9A pact.
   - If a server advertises offsets but mishandles the no-match case, nothing
     at run time can detect it. The fallback is then a manual Astrolabe change:
     a release that stops passing offsets and uses §3's chunk-viewer route. It
@@ -173,7 +176,8 @@ reached.
 - **What goes:** "Summarize section", `SummaryService`, `POST /api/v1/summary`,
   `AssistantCapabilities::getSummaryModes()` and the
   `assistant.summary_modes` OCS capability.
-- **What summarizing needs from then on:** the agent. Summarize and Ask in the
+- **What summarizing needs from then on:** the agent (`agent_available`
+  stays). Summarize and Ask in the
   view go through `ui/message`, which Astrolabe advertises only when
   `agent_available` (ADR-043 §7). On an instance with a summary provider but
   no tool-calling provider, summarizing is no longer offered. This is
@@ -198,13 +202,12 @@ reached.
   2. **Release N+1 or later, and only once the record view is listed:** the
      endpoint, `SummaryService` and the capability are removed with a
      `BREAKING CHANGE:` footer. At least one released minor version carries
-     the deprecation first.
+     the deprecation first. The trigger is the record view, not the
+     calendar: if it slips, the removal slips with it.
 
   N isn't known yet, so each PR's description names its concrete version, as
   `CLAUDE.md` requires. Under `major_version_zero` the footer bumps the minor
   version.
-
-  `agent_available` stays.
 - **What admins see.** The search page hides Summarize when the agent is
   unavailable, without a hint, per "Don't offer what will fail". The **admin
   settings** add the hint instead: when a `TextToTextSummary` provider exists
@@ -252,9 +255,9 @@ reached.
 
 1. **When §1–§3 ship:** nothing is deleted yet. The chunk viewer remains the
    fallback.
-2. **Once the summary tier is removed (§4, after the record view):** the
-   summary code in `DocumentViewer.vue` and `utils/chunkViewer.js` goes.
-   This step coincides with step 4.
+2. **Once the summary tier is removed (rollout 4b, after the record view):**
+   the summary code in `DocumentViewer.vue` and `utils/chunkViewer.js` goes,
+   together with §6 step 4 below.
 3. **Once the server-side ADR-043 work (paged bytes, `read_document_text`)
    has shipped in a server release:** the chunk viewer's **PDF and text-file**
    path goes. That means `PDFViewer.vue`, `pdfRangeTransport.js` and the
@@ -265,7 +268,9 @@ reached.
      second source of truth in `/api/v1/status`.
    - *What older servers get.* They then get the app viewer's excerpt-only view
      for non-PDFs, and a size error for PDFs over 25 MB. That is degraded, not
-     broken, and the changelog entry names the server version needed.
+     broken, but it is a **deliberate loss** of the chunk viewer's text
+     rendering on those servers. The changelog entry says so and names the
+     server version needed.
    - *Servers that don't list the viewer at all* (§2 rule 2) still open file
      results in `DocumentViewer.vue`, but only through its markdown passage
      path. A PDF shows its passage text and context, not the rendered page.
@@ -287,6 +292,10 @@ Per `tests/README.md`, push each check to the cheapest tier:
     combinations, with the first-match table as the model;
   - the §3 legacy-URL parser;
   - the §5 error mapping.
+
+  The §2 function also gets a totality property: every result × listing
+  combination yields exactly one outcome (a viewer or "thumbnail only"), and
+  it never throws. Rule 4 is covered here, not in e2e.
 
   Generators include the near-misses an anchoring or off-by-one bug would let
   through, for example a `doc_id` or offset with a trailing character, a
