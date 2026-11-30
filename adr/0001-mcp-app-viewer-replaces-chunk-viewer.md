@@ -336,7 +336,8 @@ Per `tests/README.md`, push each check to the cheapest tier:
 
 Each layer is independently reviewable and safe to ship alone. The order is
 a suggested sequence. Only steps 5 and 6 depend on earlier work: server
-releases and the record view. Step 4 can land at any point.
+releases and the record view. 4a can land at any point; 4b waits for the
+record view.
 
 1. **Host gating.**
    - Host capabilities follow §5: `message` and `updateModelContext` only with
