@@ -2,11 +2,13 @@
 
 ## Status
 
-Proposed — 2026-12-01. Tracked on Deck board 12, card #1762.
+Proposed — 2026-11-30. Tracked on Deck board 12, card #1762.
 
 **Companion to** nextcloud-mcp-server ADR-043, *MCP Apps — what "general"
 means for views, hosts and the contract* (`docs/ADR-043-mcp-apps-generalisation.md`
 in that repo, PR #1925, card #1612).
+Section numbers cited from ADR-043 refer to its revision at commit
+`e5f8bb04`. If ADR-043 is renumbered, update the references here.
 - **ADR-043 owns:** the portable view contract, the server-side tools, and the
   generic host rules (§7, *Astrolabe as a general host*).
 - **This ADR owns:** the decisions only Astrolabe can make. Which viewer opens
@@ -29,7 +31,7 @@ Astrolabe has two document viewers.
 | Data path | `GET /apps/astrolabe/api/chunk-context` → MCP server `/api/v1/chunk-context`; PDF pages fetched by HTTP range straight from WebDAV | MCP JSON-RPC over `/mcp`, proxied per call with the user's minted token |
 | Doc types | All indexed types | Files only |
 | Formats | PDF (page + bbox), CSV (table), everything else as markdown passage + context | PDF; other files show only excerpts in a drawer |
-| AI | "Summarize section" via `TextToTextSummary` / `AnalyzeImages` (`SummaryService`, `/api/v1/summary`, gated on `summary_modes`) | Summarize / Ask via `ui/message` → `AgentLoop` (needs `TextToTextChatWithTools` and the agent enabled) |
+| AI | "Summarize section" via `TextToTextSummary` / `AnalyzeImages` (`SummaryService`, `/api/v1/summary`; the page hides the button using the same summary modes, from initial state) | Summarize / Ask via `ui/message` → `AgentLoop` (needs `TextToTextChatWithTools` and the agent enabled) |
 | Redaction | None | Stage, detect (NER), preview, save a copy |
 | Portable | No: Astrolabe-only Vue | Yes: a standard MCP App, also rendered by claude.ai and other hosts |
 
@@ -100,6 +102,13 @@ Notes on the rules:
   publishes it, so Astrolabe hardcodes it as a constant naming that source.
   The rule only applies to pre-paging servers, so the constant doesn't need to
   track later changes. When the result carries no size, rule 6 applies.
+- **On a paged server, size never matters.** Rule 5 can't match there, so a
+  PDF of any size reaches rule 6.
+- **Rule 8 covers every other file type**, Office documents included. The
+  chunk viewer shows them as the text extracted at indexing, rendered as
+  markdown. `read_document_text` serves that same extracted text, so this is
+  accepted as parity, not a regression. Per-format layout (tables, slides)
+  comes later, like CSV.
 - **"Renders tables" in rule 7** is a probe that the ADR-043 CSV card defines.
   Until it exists, CSV always goes to the chunk viewer.
 
@@ -126,8 +135,12 @@ reached.
   - The server resolves them against the *current* index.
   - When no chunk matches, the viewer opens unfocused and says the passage
     could not be found. It never highlights a guess.
-  - The chunk viewer behaves the same way today: the server rejects offsets
-    that don't match an indexed chunk.
+  - The chunk viewer behaves the same way today: the MCP server's
+    `/api/v1/chunk-context` rejects offsets that don't match an indexed chunk
+    (noted in `DocumentViewer.vue`'s `summarizeSection`).
+  - For the app viewer, this behaviour is a requirement this ADR places on
+    ADR-043 §5 (*Focus can be given by offset*). Rollout PR 2 checks it in e2e
+    rather than assuming it.
 - **New links carry both.** `SemanticSearchProvider::buildResourceUrl` and
   `CitationCollector::deepLink` add `chunk_index` next to the offsets, so new
   links focus correctly on servers either side of that change.
@@ -159,7 +172,11 @@ reached.
      keeps working and logs each use, and `summary_modes` stays in the
      capabilities, documented as deprecated.
   2. **Release N+1:** the endpoint, `SummaryService` and the capability are
-     removed with a `BREAKING CHANGE:` footer, and the PR names the release.
+     removed with a `BREAKING CHANGE:` footer.
+
+  N isn't known yet, so each PR's description names its concrete version, as
+  `CLAUDE.md` requires. Under `major_version_zero` the footer bumps the minor
+  version.
 
   `agent_available` stays.
 - **What admins see.** The search page hides Summarize when the agent is
@@ -188,6 +205,9 @@ reached.
     - It is evaluated per request, not cached by Astrolabe. The page gets it in
       initial state. The reference widget (Assistant chat, Talk) reads it from
       the OCS capabilities (`astrolabe.assistant.agent_available`).
+    - A page that is already open keeps the value it loaded with until it is
+      reloaded. When an admin turns the agent off, a stale `message`
+      advertisement fails in the answers panel; it never hangs.
     - It says a provider is *configured*, not that it is *up*. A provider that
       fails at run time surfaces as an error in the answers panel, as it does
       today. It is never a silent hang.
@@ -251,14 +271,20 @@ Per `tests/README.md`, push each check to the cheapest tier:
   - **Rollout PRs touching `/mcp` consumption** (§2's listing probes, §3's
     offset pass-through) link that card in their description, so the gap
     stays visible and isn't silent.
-  - **Removing `summary_modes`** (§4) changes no pact, because no consumer
-    pacts it. Provider verification still runs on that PR.
+  - **Removing `summary_modes` and `/api/v1/summary`** (§4) is a change to the
+    API surface, so the gate applies.
+    - No pact changes, because no consumer pacts either one. Provider
+      verification still runs on that PR.
+    - The removal PR carries the e2e flow "with the agent disabled, the view
+      shows no Summarize/Ask", and drops the e2e for the old Summarize button.
 - **Every rollout PR carries the e2e flows for what it changes**, from the list
   below. That is the `CLAUDE.md` review gate; none of them is deferred to a
   later PR.
 - **e2e (Playwright), one flow per feature:**
   - a PDF result opens the app viewer;
   - a legacy chunk link opens the app viewer focused on the passage;
+  - on a server whose `open_document` takes no offsets, a legacy link without
+    `chunk_index` opens the chunk viewer focused on the passage (§3);
   - a note result opens the chunk viewer;
   - with the agent disabled, the view shows no Summarize/Ask;
   - with the viewer tool missing from the listing, results fall back to the
@@ -266,7 +292,9 @@ Per `tests/README.md`, push each check to the cheapest tier:
 
 ## Rollout (stacked PRs on this ADR)
 
-Each layer is independently reviewable and safe to ship alone.
+Each layer is independently reviewable and safe to ship alone. The order is
+a suggested sequence. Only steps 5 and 6 depend on earlier work: server
+releases and the record view. Step 4 can land at any point.
 
 1. **Host gating.**
    - Host capabilities follow §5: `message` and `updateModelContext` only with
