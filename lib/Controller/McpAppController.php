@@ -9,6 +9,7 @@ use OCA\Astrolabe\AppInfo\Application;
 use OCA\Astrolabe\Http\McpAppViewResponse;
 use OCA\Astrolabe\Service\Assistant\AgentException;
 use OCA\Astrolabe\Service\Assistant\AgentLoop;
+use OCA\Astrolabe\Service\Assistant\AssistantCapabilities;
 use OCA\Astrolabe\Service\Mcp\McpClientFactory;
 use OCA\Astrolabe\Service\Mcp\McpUnavailableException;
 use OCA\Astrolabe\Service\McpApp\RedactionProposals;
@@ -37,6 +38,7 @@ final class McpAppController extends Controller {
 	/** Origins kept per CSP directive; a viewer needs one or two. */
 	private const MAX_CSP_DOMAINS = 10;
 	private const MAX_MESSAGE_CHARS = 4000;
+	public const AGENT_UNAVAILABLE = 'The assistant is not available. Reload the page, or ask an administrator to enable it.';
 
 	public function __construct(
 		string $appName,
@@ -47,6 +49,7 @@ final class McpAppController extends Controller {
 		private RedactionProposals $proposals,
 		private ViewTools $viewTools,
 		private LoggerInterface $logger,
+		private AssistantCapabilities $assistantCapabilities,
 	) {
 		parent::__construct($appName, $request);
 	}
@@ -208,6 +211,12 @@ final class McpAppController extends Controller {
 	#[NoAdminRequired]
 	#[UserRateLimit(limit: 20, period: 60)]
 	public function message(string $text): JSONResponse {
+		// A page loaded while the agent was available keeps advertising
+		// `message` until reload (ADR-0001 §5). Once the agent is off, answer
+		// at once with an error for the answers panel instead of starting a turn.
+		if (!$this->assistantCapabilities->isAgentAvailable()) {
+			return new JSONResponse(['error' => self::AGENT_UNAVAILABLE], Http::STATUS_SERVICE_UNAVAILABLE);
+		}
 		try {
 			// No history: a widget message starts fresh. The viewer's state is
 			// added server-side, fenced as data (AgentLoop::viewerState).

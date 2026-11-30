@@ -14,6 +14,7 @@ use Mcp\Schema\Result\ReadResourceResult;
 use OCA\Astrolabe\Controller\McpAppController;
 use OCA\Astrolabe\Service\Assistant\AgentException;
 use OCA\Astrolabe\Service\Assistant\AgentLoop;
+use OCA\Astrolabe\Service\Assistant\AssistantCapabilities;
 use OCA\Astrolabe\Service\Mcp\McpClientFactory;
 use OCA\Astrolabe\Service\McpApp\RedactionProposals;
 use OCA\Astrolabe\Service\McpApp\ViewTools;
@@ -52,6 +53,8 @@ final class McpAppControllerTest extends TestCase {
 	private McpAppController $controller;
 	private AgentLoop&MockObject $agentLoop;
 	private LoggerInterface&MockObject $logger;
+	private AssistantCapabilities&MockObject $assistant;
+	private bool $agentAvailable = true;
 	/** @var list<array{string, array<string, mixed>}> */
 	private array $calls = [];
 	/** @var list<string> scopes of each minted client */
@@ -96,6 +99,8 @@ final class McpAppControllerTest extends TestCase {
 
 		$this->agentLoop = $this->createMock(AgentLoop::class);
 		$this->logger = $this->createMock(LoggerInterface::class);
+		$this->assistant = $this->createMock(AssistantCapabilities::class);
+		$this->assistant->method('isAgentAvailable')->willReturnCallback(fn (): bool => $this->agentAvailable);
 		$this->controller = new McpAppController(
 			'astrolabe',
 			$this->createMock(IRequest::class),
@@ -105,6 +110,7 @@ final class McpAppControllerTest extends TestCase {
 			$this->proposals,
 			$viewTools,
 			$this->logger,
+			$this->assistant,
 		);
 	}
 
@@ -180,6 +186,7 @@ final class McpAppControllerTest extends TestCase {
 			$this->proposals,
 			$viewTools,
 			$this->logger,
+			$this->assistant,
 		);
 
 		$response = $controller->callTool('open_document', ['file_id' => 7], self::URI);
@@ -357,6 +364,20 @@ final class McpAppControllerTest extends TestCase {
 		$this->controller->message(str_repeat('x', 10000));
 	}
 
+	/**
+	 * A page loaded with the agent keeps advertising `message` (ADR-0001 §5):
+	 * once the agent is off, the request ends in an error at once, without a turn.
+	 */
+	public function testMessageFailsFastOnceTheAgentIsUnavailable(): void {
+		$this->agentAvailable = false;
+		$this->agentLoop->expects($this->never())->method('run');
+
+		$response = $this->controller->message('Summarize this document');
+
+		$this->assertSame(Http::STATUS_SERVICE_UNAVAILABLE, $response->getStatus());
+		$this->assertSame(['error' => McpAppController::AGENT_UNAVAILABLE], $response->getData());
+	}
+
 	public function testMessageHidesAnUnexpectedFailure(): void {
 		$this->agentLoop->method('run')->willThrowException(new \RuntimeException('http://internal:8000 token expired'));
 
@@ -426,6 +447,7 @@ final class McpAppControllerTest extends TestCase {
 			$this->proposals,
 			$viewTools,
 			$this->logger,
+			$this->assistant,
 		);
 	}
 }

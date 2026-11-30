@@ -6,6 +6,7 @@ namespace OCA\Astrolabe\Controller;
 
 use OCA\Astrolabe\AppInfo\Application;
 use OCA\Astrolabe\Service\Assistant\AssistantCapabilities;
+use OCA\Astrolabe\Service\McpApp\ViewTools;
 use OCA\Astrolabe\Service\SearchCapabilities;
 use OCA\Astrolabe\Service\SearchSources;
 use OCA\Astrolabe\Settings\Admin as AdminSettings;
@@ -19,6 +20,8 @@ use OCP\AppFramework\Http\TemplateResponse;
 use OCP\AppFramework\Services\IInitialState;
 use OCP\IAppConfig;
 use OCP\IRequest;
+use OCP\IUserSession;
+use Psr\Log\LoggerInterface;
 
 /**
  * @psalm-api
@@ -32,6 +35,9 @@ class PageController extends Controller {
 		private SearchSources $searchSources,
 		private SearchCapabilities $searchCapabilities,
 		private AssistantCapabilities $assistantCapabilities,
+		private ViewTools $viewTools,
+		private IUserSession $userSession,
+		private LoggerInterface $logger,
 	) {
 		parent::__construct($appName, $request);
 	}
@@ -67,6 +73,14 @@ class PageController extends Controller {
 			// Whether the MCP server builds redacted SAR export archives. False
 			// hides the SAR basket and view entirely (fails closed).
 			'sarAvailable' => $this->searchCapabilities->isSarAvailable(),
+			// Whether the agent answers the MCP App viewer's Summarize/Ask: the
+			// host advertises `message` and `updateModelContext` only then
+			// (ADR-0001 §5). An open page keeps this value until it is reloaded.
+			'agentAvailable' => $this->assistantCapabilities->isAgentAvailable(),
+			// The tools the MCP server lists for the document viewer. The page
+			// offers the app viewer only when this names its launch tool; any
+			// failure is an empty list, which keeps "Show Chunk" alone.
+			'mcpAppTools' => $this->viewerTools(),
 		]);
 
 		$response = new TemplateResponse(
@@ -94,5 +108,28 @@ class PageController extends Controller {
 		$response->setContentSecurityPolicy($csp);
 
 		return $response;
+	}
+
+	/**
+	 * The tool names in the cached {@see ViewTools} listing for the document
+	 * viewer. Never throws: an unreachable server, a user without a token, or
+	 * any other failure is "not listed", so rendering the page cannot fail.
+	 *
+	 * @return list<string>
+	 */
+	private function viewerTools(): array {
+		$userId = $this->userSession->getUser()?->getUID();
+		if ($userId === null) {
+			return [];
+		}
+		try {
+			return array_keys($this->viewTools->forView($userId, ViewTools::DOCUMENT_VIEWER_URI));
+		} catch (\Throwable $e) {
+			$this->logger->info('The MCP App viewer is not offered: its tools could not be listed', [
+				'exception' => $e,
+				'app' => Application::APP_ID,
+			]);
+			return [];
+		}
 	}
 }

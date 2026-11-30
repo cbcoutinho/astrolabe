@@ -1,0 +1,91 @@
+// Decisions the MCP App host makes, kept pure so they can be unit-tested
+// (ADR-0001 §5, rollout step 1).
+
+/** The launch tool whose presence in the server's listing confirms the viewer. */
+export const VIEWER_LAUNCH_TOOL = 'open_document'
+
+/**
+ * The capabilities the host advertises in its ui/initialize result: only what
+ * is wired up. `message` and `updateModelContext` feed the agent, so they are
+ * advertised only when it is available. `serverResources` is never advertised:
+ * there is no resource-read proxy with a URI allowlist.
+ *
+ * @param {{ agentAvailable?: unknown }} flags what this page knows about the instance
+ * @return {object} McpUiHostCapabilities
+ */
+export function hostCapabilities({ agentAvailable } = {}) {
+	const caps = { openLinks: {}, serverTools: {} }
+	if (agentAvailable === true) {
+		caps.message = { text: {} }
+		caps.updateModelContext = { text: {} }
+	}
+	return caps
+}
+
+/**
+ * Whether the server's listing for the viewer confirms its launch tool.
+ * Anything else (no listing, a failed one, an empty one) is "not listed", so
+ * the page keeps only the chunk viewer.
+ *
+ * @param {unknown} tools tool names from initial state
+ * @return {boolean}
+ */
+export function isViewerListed(tools) {
+	return Array.isArray(tools) && tools.includes(VIEWER_LAUNCH_TOOL)
+}
+
+// Upstream wording for a file that is gone, or that this user may no longer
+// read. WebDAV answers 404 for a file the user lost access to as well, so
+// both read as "gone" unless the refusal is explicit.
+const FORBIDDEN = /\b403\b|forbidden|permission denied|access denied|not permitted|no access|not allowed/i
+const NOT_FOUND = /\b404\b|not found|does not exist|no longer exists|no such file/i
+
+/**
+ * What kind of failure opening a document hit, so the host can show a
+ * friendly message instead of raw upstream text.
+ *
+ * - `unreachable`: McpAppController answered 503 (the MCP server could not be
+ *   reached); its `error` is the user-facing sentence from McpClientFactory.
+ * - `forbidden` / `not_found`: the file is no longer readable or no longer there.
+ * - `host`: any other HTTP error from McpAppController, whose `error` is
+ *   already written for users.
+ * - `other`: anything else, such as an unrecognised tool error.
+ *
+ * @param {{ status?: unknown, error?: unknown, text?: unknown }} failure an HTTP
+ *   status and body error, or the text of a tool result with `isError: true`
+ * @return {'unreachable'|'forbidden'|'not_found'|'host'|'other'}
+ */
+export function failureKind({ status, error, text } = {}) {
+	if (status === 503) {
+		return 'unreachable'
+	}
+	if (status === 404) {
+		return 'not_found'
+	}
+	const raw = [error, text].filter((s) => typeof s === 'string').join('\n')
+	// Checked before NOT_FOUND: an explicit refusal is the more precise answer.
+	if (FORBIDDEN.test(raw)) {
+		return 'forbidden'
+	}
+	if (NOT_FOUND.test(raw)) {
+		return 'not_found'
+	}
+	if (Number.isInteger(status) && typeof error === 'string' && error !== '') {
+		return 'host'
+	}
+	return 'other'
+}
+
+/**
+ * The text of a tool result's content blocks, for classifying an error result.
+ *
+ * @param {unknown} result a CallToolResult
+ * @return {string}
+ */
+export function resultText(result) {
+	const content = result && typeof result === 'object' ? result.content : null
+	if (!Array.isArray(content)) {
+		return ''
+	}
+	return content.filter((c) => c && typeof c.text === 'string').map((c) => c.text).join('\n')
+}

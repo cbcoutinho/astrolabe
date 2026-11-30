@@ -180,6 +180,7 @@
 							:sarCollecting="sarCollecting"
 							:inSar="inSar(result)"
 							:previewBroken="!!brokenPreviews[result.id]"
+							:appViewerListed="mcpAppListed"
 							@view="viewChunk"
 							@openApp="mcpApp = $event"
 							@addToSar="addToSar"
@@ -256,6 +257,7 @@
 			v-if="mcpApp"
 			:fileId="mcpApp.fileId"
 			:chunkIndex="mcpApp.chunkIndex"
+			:agentAvailable="agentAvailable"
 			@close="mcpApp = null" />
 	</NcContent>
 </template>
@@ -289,6 +291,7 @@ import SarCases from './components/SarCases.vue'
 import SearchForm from './components/SearchForm.vue'
 import SearchResultItem from './components/SearchResultItem.vue'
 import SearchResultsPlot from './components/SearchResultsPlot.vue'
+import { isViewerListed } from './utils/mcpAppHost.js'
 import { hasUncalibrated as anyUncalibrated, scoreRange as computeScoreRange, displayRelevance, relevancePredicate, UNCALIBRATED } from './utils/relevance.js'
 import { pathFilterApplicable, toRfc3339 } from './utils/searchFilters.js'
 
@@ -433,6 +436,12 @@ export default {
 			showQueryPoint: true,
 			// MCP App host (POC): { fileId, chunkIndex } or null
 			mcpApp: null,
+			// ADR-0001 §5: the app-viewer action shows only when the server's
+			// cached listing confirms the viewer; otherwise "Show Chunk" remains.
+			mcpAppListed: isViewerListed(appConfig.mcpAppTools),
+			// Whether the agent answers the viewer's Summarize/Ask, as this page
+			// loaded it (kept until reload; a stale value fails in the answers panel).
+			agentAvailable: appConfig.agentAvailable === true,
 			// Summary state. `summaryModes` comes from the backend and lists the
 			// tiers a TaskProcessing provider can actually serve — empty means no
 			// provider is installed, so the action is hidden rather than offered
