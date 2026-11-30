@@ -103,7 +103,8 @@ It lives in `src/utils/` and gets unit and property tests.
 
 Notes on the rules:
 - **The 25 MB in rule 5** is the server's limit for an *unpaged* read
-  (`MAX_BYTES` in nextcloud-mcp-server's `document_viewer.py`). No schema
+  (`MAX_BYTES` in nextcloud-mcp-server's `document_viewer.py`, as of commit
+  `97043539`). No schema
   publishes it, so Astrolabe hardcodes it as a constant naming that source.
   The rule only applies to pre-paging servers, so the constant doesn't need to
   track later changes. When the result carries no size, rule 6 applies.
@@ -153,8 +154,11 @@ reached.
     ADR-043 §5 (*Focus can be given by offset*). That section already
     commits the server to resolving offsets. Rollout PR 2 checks the no-match
     case in e2e rather than assuming it.
-  - If the server doesn't meet it, the fallback is to stop passing offsets for
-    that server version and use §3's chunk-viewer route instead.
+  - If a server advertises offsets but mishandles the no-match case, nothing
+    at run time can detect it. The fallback is then a manual Astrolabe change:
+    a release that stops passing offsets and uses §3's chunk-viewer route. It
+    is reported upstream so ADR-043 can add a marker. Astrolabe adds no
+    run-time kill switch for this.
 - **New links carry both.** `SemanticSearchProvider::buildResourceUrl` and
   `CitationCollector::deepLink` add `chunk_index` next to the offsets, so new
   links focus correctly on servers either side of that change.
@@ -182,12 +186,19 @@ reached.
   nextcloud-mcp-server does not, and only Astrolabe's own unit tests do.
   Third-party OCS clients might, so the removal follows the deprecation
   window in `CLAUDE.md`:
-  1. **Release N:** the UI stops using the summary tier. `/api/v1/summary`
-     keeps working **fully and unchanged** for other clients and logs each
-     use. `summary_modes` stays in the capabilities, documented as deprecated.
-  2. **Release N+1 or later:** the endpoint, `SummaryService` and the
-     capability are removed with a `BREAKING CHANGE:` footer. At least one
-     released minor version carries the deprecation first.
+  1. **Release N:** the UI stops offering the summary tier **for file
+     results**, which now open the app viewer and use the agent.
+     - `/api/v1/summary` keeps working **fully and unchanged** for other
+       clients and logs each use.
+     - `summary_modes` stays in the capabilities, documented as deprecated.
+     - **Non-file results keep "Summarize section"** in the chunk viewer.
+       Their replacement, `ui/message` in the record view, doesn't exist yet,
+       so removing it earlier would take Summarize away from notes, Deck,
+       calendar, mail and news on every instance, agent or not.
+  2. **Release N+1 or later, and only once the record view is listed:** the
+     endpoint, `SummaryService` and the capability are removed with a
+     `BREAKING CHANGE:` footer. At least one released minor version carries
+     the deprecation first.
 
   N isn't known yet, so each PR's description names its concrete version, as
   `CLAUDE.md` requires. Under `major_version_zero` the footer bumps the minor
@@ -241,9 +252,9 @@ reached.
 
 1. **When §1–§3 ship:** nothing is deleted yet. The chunk viewer remains the
    fallback.
-2. **Once the summary tier is removed (§4):** the summary code in
-   `DocumentViewer.vue` and `utils/chunkViewer.js` goes. This step doesn't wait
-   for the others.
+2. **Once the summary tier is removed (§4, after the record view):** the
+   summary code in `DocumentViewer.vue` and `utils/chunkViewer.js` goes.
+   This step coincides with step 4.
 3. **Once the server-side ADR-043 work (paged bytes, `read_document_text`)
    has shipped in a server release:** the chunk viewer's **PDF and text-file**
    path goes. That means `PDFViewer.vue`, `pdfRangeTransport.js` and the
@@ -255,6 +266,9 @@ reached.
    - *What older servers get.* They then get the app viewer's excerpt-only view
      for non-PDFs, and a size error for PDFs over 25 MB. That is degraded, not
      broken, and the changelog entry names the server version needed.
+   - *Servers that don't list the viewer at all* (§2 rule 2) still open file
+     results in `DocumentViewer.vue`, but only through its markdown passage
+     path. A PDF shows its passage text and context, not the rendered page.
    - *CSV.* `CsvViewer.vue` + `csvTable.js` stay until the view renders tables
      (§2 rule 7), which the ADR-043 CSV card defines. Once that card has
      shipped, they go with whichever of this step or step 4 comes next.
@@ -331,16 +345,20 @@ releases and the record view. Step 4 can land at any point.
      is shown only when the listing confirms the viewer, and the existing
      "Show chunk" stays as the fallback (§2's fail-closed rule).
    - Friendly errors in `McpAppHost`.
-   - No routing change yet.
+   - No routing change yet. PR 1's e2e asserts the positive case (viewer
+     listed → app-viewer action shown) as well as the fallback, so the flow
+     can fail.
 2. **Viewer choice and routing.** The §2 function and the single "Open"
    action; plot click and deep links through §2; legacy URLs (§3).
 3. **New links carry `chunk_index`.** `SemanticSearchProvider` and
    `CitationCollector`.
 4. **Retire the summary tier (§4).**
-   - 4a: the UI stops using it, the endpoint logs on use, and the capability is
-     marked deprecated. Also adds the admin hint.
-   - 4b: in release N+1 or later, after at least one released minor version
-     carries the deprecation (§4), removal with a `BREAKING CHANGE:` footer.
+   - 4a: file results stop offering it, the endpoint logs on use, and the
+     capability is marked deprecated. Also adds the admin hint. Non-file
+     results keep Summarize.
+   - 4b: after the record view is listed, and at least one released minor
+     version after 4a (§4), removal with a `BREAKING CHANGE:` footer. It
+     ships with step 6.
 5. **Remove the chunk viewer's PDF and text-file path.** §6 step 3, once the
    server-side ADR-043 cards (paged bytes, text mode) have shipped in a
    release. CSV stays on the chunk viewer (§2 rule 7) until the view renders
@@ -367,8 +385,10 @@ releases and the record view. Step 4 can land at any point.
 
 - File results get one viewer with redaction and the agent, and it behaves the
   same in Astrolabe and other hosts.
-- Instances without a tool-calling provider lose summarizing (§4). The admin
-  settings say why.
+- Instances without a tool-calling provider lose summarizing for **files**
+  from 4a (§4), and the admin settings say why. They lose it for non-file
+  results once the record view replaces the chunk viewer. Until then,
+  non-file results keep the old Summarize everywhere.
 - After §6 step 3, an older server that lacks paged bytes can't show PDFs over
   25 MB at all. The viewer reports a size error. Before that step those PDFs
   fall back to the chunk viewer.
