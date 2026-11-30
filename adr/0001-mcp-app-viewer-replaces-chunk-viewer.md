@@ -80,27 +80,54 @@ components call it rather than deciding themselves:
 
 It lives in `src/utils/` and gets unit and property tests.
 
-| Result | Server lists the viewer | Opens |
-|---|---|---|
-| file, PDF | yes | App viewer |
-| file, PDF > 25 MB | yes, but `read_document_bytes` has no `offset` (pre-paging server) | Chunk viewer (the unpaged read would fail) |
-| file, non-PDF | yes, with `read_document_text` | App viewer (text mode) |
-| file, non-PDF | yes, without `read_document_text` | Chunk viewer (it shows more than excerpts) |
-| file, image hit | yes, with paged `read_document_bytes` | App viewer (renders the image) |
-| file, image hit | otherwise | Thumbnail only, no Open action |
-| file, any | no / listing failed | Chunk viewer |
-| non-file | any | Chunk viewer, until the record view is listed |
+**Rules are evaluated top to bottom, and the first match wins.**
 
-The size check applies only when the result carries a file size. When the
-size is unknown, the app viewer is used.
+| # | Result | Server listing | Opens |
+|---|---|---|---|
+| 1 | non-file | anything | Chunk viewer, until the record view is listed |
+| 2 | file | viewer not listed, or the listing failed | Chunk viewer |
+| 3 | file, image hit | paged `read_document_bytes` (`offset` in its `inputSchema`) | App viewer (renders the image) |
+| 4 | file, image hit | otherwise | Thumbnail only, no Open action |
+| 5 | file, PDF, known size > 25 MB | `read_document_bytes` without `offset` | Chunk viewer |
+| 6 | file, PDF | otherwise | App viewer |
+| 7 | file, CSV | the view doesn't yet render tables | Chunk viewer (keeps the table) |
+| 8 | file, other | `read_document_text` listed | App viewer (text mode) |
+| 9 | file, other | otherwise | Chunk viewer (it shows more than excerpts) |
+
+Notes on the rules:
+- **The 25 MB in rule 5** is the server's limit for an *unpaged* read
+  (`MAX_BYTES` in nextcloud-mcp-server's `document_viewer.py`). No schema
+  publishes it, so Astrolabe hardcodes it as a constant naming that source.
+  The rule only applies to pre-paging servers, so the constant doesn't need to
+  track later changes. When the result carries no size, rule 6 applies.
+- **"Renders tables" in rule 7** is a probe that the ADR-043 CSV card defines.
+  Until it exists, CSV always goes to the chunk viewer.
+
+**"Fail closed" means falling back to the chunk viewer.** The listing reaches
+the page in initial state, so there is no loading window. A file result
+always has an Open action (rule 4 excepted); without a confirmed listing it
+opens the chunk viewer. The reference widget, which can only show the app
+viewer, keeps today's behaviour and shows an error when the viewer can't be
+reached.
 
 ### 3. Links already in the wild
 
-- **Legacy URLs keep working.** `?doc_type=file&doc_id=…&chunk_start=…&chunk_end=…`
-  opens through §2. When the server's `open_document` accepts offsets (ADR-043
-  §5, *Focus can be given by offset*), the offsets are passed through.
-  Otherwise Astrolabe passes `chunk_index` when the link carries one, and opens
-  unfocused when it doesn't.
+- **Legacy URLs keep working, focused.** `?doc_type=file&doc_id=…&chunk_start=…&chunk_end=…`
+  opens through §2, and the focus is preserved:
+  - when the server's `open_document` takes offsets (ADR-043 §5, *Focus can be
+    given by offset*, probed via its `inputSchema`), the offsets are passed
+    through;
+  - otherwise, when the link carries `chunk_index`, that is passed instead;
+  - otherwise the link opens in the **chunk viewer**, which can still focus by
+    offset. Opening the app viewer unfocused would lose the passage, and that
+    is the case for every link already out there on a pre-offset server.
+- **Offsets can go stale.** They point into the indexed text, so after an edit
+  and re-index they may land somewhere else.
+  - The server resolves them against the *current* index.
+  - When no chunk matches, the viewer opens unfocused and says the passage
+    could not be found. It never highlights a guess.
+  - The chunk viewer behaves the same way today: the server rejects offsets
+    that don't match an indexed chunk.
 - **New links carry both.** `SemanticSearchProvider::buildResourceUrl` and
   `CitationCollector::deepLink` add `chunk_index` next to the offsets, so new
   links focus correctly on servers either side of that change.
@@ -124,10 +151,22 @@ size is unknown, the app viewer is used.
   limitation documented in `DocumentViewer.vue`. The agent can read the
   document through MCP tools. Keeping both means two prompt paths and two
   provenance stories.
-- **Breaking-change handling:** removing the capability lands with a
-  `BREAKING CHANGE:` footer, and its PR names the release. No known consumer
-  reads `summary_modes`: nextcloud-mcp-server does not, and only Astrolabe's
-  own unit tests do. `agent_available` stays.
+- **Deprecate first, then remove.** No known consumer reads `summary_modes`:
+  nextcloud-mcp-server does not, and only Astrolabe's own unit tests do.
+  Third-party OCS clients might, so the removal follows the deprecation
+  window in `CLAUDE.md`:
+  1. **Release N:** the UI stops using the summary tier. `/api/v1/summary`
+     keeps working and logs each use, and `summary_modes` stays in the
+     capabilities, documented as deprecated.
+  2. **Release N+1:** the endpoint, `SummaryService` and the capability are
+     removed with a `BREAKING CHANGE:` footer, and the PR names the release.
+
+  `agent_available` stays.
+- **What admins see.** The search page hides Summarize when the agent is
+  unavailable, without a hint, per "Don't offer what will fail". The **admin
+  settings** add the hint instead: when a `TextToTextSummary` provider exists
+  but no `TextToTextChatWithTools` provider does, they say that summaries now
+  need a tool-calling provider.
 
 ### 5. Host behaviour Astrolabe adds on top of ADR-043 §7
 
@@ -143,13 +182,25 @@ size is unknown, the app viewer is used.
   - `message` and `updateModelContext` are advertised only when
     `agent_available`. Model context only feeds the agent, so it has no reader
     otherwise.
+  - **Where `agent_available` comes from:** it is
+    `AssistantCapabilities::isAgentAvailable()`, which checks the admin switch
+    and that a `TextToTextChatWithTools` provider is registered.
+    - It is evaluated per request, not cached by Astrolabe. The page gets it in
+      initial state. The reference widget (Assistant chat, Talk) reads it from
+      the OCS capabilities (`astrolabe.assistant.agent_available`).
+    - It says a provider is *configured*, not that it is *up*. A provider that
+      fails at run time surfaces as an error in the answers panel, as it does
+      today. It is never a silent hang.
   - `serverTools` and `openLinks` are always advertised.
   - `serverResources` is not advertised until a resource-read proxy with a URI
     allowlist exists (ADR-043 §7).
 - **The confirmation stays a Nextcloud dialog.** The native `confirm()` for
   app-tool writes is swapped for a Nextcloud dialog. Its wording uses the
   tool's `nextcloud-mcp/effect` when listed: "This saves a new copy" for
-  `copy`, "This changes your file" for `in_place`.
+  `copy`, "This changes your file" for `in_place`. When `effect` is absent (a
+  pre-ADR-043 server), the dialog still asks, with today's neutral wording
+  ("This changes your files. Continue?"). A missing `effect` never skips the
+  confirmation.
 
 ### 6. What gets deleted, and when
 
@@ -158,13 +209,19 @@ size is unknown, the app viewer is used.
 2. **Once the summary tier is removed (§4):** the summary code in
    `DocumentViewer.vue` and `utils/chunkViewer.js` goes. This step doesn't wait
    for the others.
-3. **Once Astrolabe requires a server with paged bytes and `read_document_text`:**
-   the chunk viewer's **file** path goes. That means `PDFViewer.vue`,
-   `pdfRangeTransport.js`, `CsvViewer.vue` + `csvTable.js`, and the
-   `worker-src blob:` / wasm CSP in `PageController`. Older servers then get
-   the app viewer's excerpt-only view for non-PDFs and a size error for huge
-   PDFs. That is a degraded path, not a broken one, and the release notes name
-   the server version needed.
+3. **Once the server-side ADR-043 work (paged bytes, `read_document_text`)
+   has shipped in a server release:** the chunk viewer's **PDF and text-file**
+   path goes. That means `PDFViewer.vue`, `pdfRangeTransport.js` and the
+   `worker-src blob:` / wasm CSP in `PageController`.
+   - *What "requires" means here.* Astrolabe drops the §2 fallback rules 5 and
+     9. There is no hard version check and no new status field: the probes stay
+     the `tools/list` `inputSchema` checks ADR-043 §7 prescribes, rather than a
+     second source of truth in `/api/v1/status`.
+   - *What older servers get.* They then get the app viewer's excerpt-only view
+     for non-PDFs, and a size error for PDFs over 25 MB. That is degraded, not
+     broken, and the changelog entry names the server version needed.
+   - *CSV.* `CsvViewer.vue` + `csvTable.js` stay until the view renders tables
+     (§2 rule 7). They then go in this step or step 4, whichever comes first.
 4. **When the record view is listed:** the rest goes. That means
    `DocumentViewer.vue`, `MarkdownViewer.vue`, `utils/chunkViewer.js`, the
    `api#chunkContext` route and `McpServerClient::getChunkContext`. The MCP
@@ -175,13 +232,30 @@ size is unknown, the app viewer is used.
 
 Per `tests/README.md`, push each check to the cheapest tier:
 
-- **Unit (property-based):** the §2 viewer-choice function. Generate result ×
-  listing × schema combinations and state the table as the model. Also the
-  legacy-URL parser in §3, and the error mapping in §5.
-- **Contract (Pact):** the `/mcp` interactions Astrolabe reads (`tools/list`
-  metadata, `resources/read`, `open_document` `structuredContent`) are
-  ADR-043 §9A. Astrolabe adds the consumer side when that card lands.
-  Removing `summary_modes` changes no pact, because no consumer pacts it.
+- **Unit (property-based):**
+  - the §2 viewer-choice function: generate result × listing × schema
+    combinations, with the first-match table as the model;
+  - the §3 legacy-URL parser;
+  - the §5 error mapping.
+
+  Generators include the near-misses an anchoring or off-by-one bug would let
+  through, for example a `doc_id` or offset with a trailing character, a
+  negative or non-integer `chunk_index`, or a `doc_type` that differs only in
+  case (see *Property-based tests* in `CLAUDE.md`).
+- **Contract (Pact):**
+  - **The gap.** The `/mcp` interactions Astrolabe reads (`tools/list`
+    metadata, `resources/read`, `open_document` `structuredContent`) have no
+    pact yet. That is ADR-043 §9A. Its card, *Pact: Astrolabe ⇄ MCP JSON-RPC
+    surface* on board 11, is created with the ADR-043 §11 cards, and Astrolabe
+    writes the consumer side under it.
+  - **Rollout PRs touching `/mcp` consumption** (§2's listing probes, §3's
+    offset pass-through) link that card in their description, so the gap
+    stays visible and isn't silent.
+  - **Removing `summary_modes`** (§4) changes no pact, because no consumer
+    pacts it. Provider verification still runs on that PR.
+- **Every rollout PR carries the e2e flows for what it changes**, from the list
+  below. That is the `CLAUDE.md` review gate; none of them is deferred to a
+  later PR.
 - **e2e (Playwright), one flow per feature:**
   - a PDF result opens the app viewer;
   - a legacy chunk link opens the app viewer focused on the passage;
@@ -197,15 +271,19 @@ Each layer is independently reviewable and safe to ship alone.
 1. **Host gating.**
    - Host capabilities follow §5: `message` and `updateModelContext` only with
      the agent.
-   - "Open in App" visibility comes from the cached listing (ADR-043 §7), with
-     a fail-closed default.
+   - "Open in App" visibility comes from the cached listing (ADR-043 §7). It
+     is shown only when the listing confirms the viewer, and the existing
+     "Show chunk" stays as the fallback (§2's fail-closed rule).
    - Friendly errors in `McpAppHost`.
    - No routing change yet.
 2. **Viewer choice and routing.** The §2 function and the single "Open"
    action; plot click and deep links through §2; legacy URLs (§3).
 3. **New links carry `chunk_index`.** `SemanticSearchProvider` and
    `CitationCollector`.
-4. **Remove the summary tier (§4).** `BREAKING CHANGE:` footer.
+4. **Retire the summary tier (§4).**
+   - 4a: the UI stops using it, the endpoint logs on use, and the capability is
+     marked deprecated. Also adds the admin hint.
+   - 4b: one release later, removal with a `BREAKING CHANGE:` footer.
 5. **Remove the chunk viewer's file path.** §6 step 3, once the server-side
    ADR-043 cards (paged bytes, text mode) have shipped in a release.
 6. **Remove the chunk viewer.** §6 step 4, after the record view.
@@ -230,7 +308,11 @@ Each layer is independently reviewable and safe to ship alone.
 
 - File results get one viewer with redaction and the agent, and it behaves the
   same in Astrolabe and other hosts.
-- Instances without a tool-calling provider lose summarizing (§4).
+- Instances without a tool-calling provider lose summarizing (§4). The admin
+  settings say why.
+- After §6 step 3, an older server that lacks paged bytes can't show PDFs over
+  25 MB at all. The viewer reports a size error. Before that step those PDFs
+  fall back to the chunk viewer.
 - The chunk viewer lives on, smaller, as the non-file viewer and the
   older-server fallback, until ADR-043's record view ships.
 - Astrolabe's UX now depends on ADR-043's server work for full parity (text
