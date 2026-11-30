@@ -123,7 +123,7 @@ Notes on the rules:
   Until it exists, the probe evaluates to "doesn't render tables", so CSV
   always goes to the chunk viewer. That is the unit-test model's default.
 
-**"Fail closed" means falling back to the chunk viewer.** The listing reaches
+**Without a confirmed listing, Astrolabe falls back to the chunk viewer.** The listing reaches
 the page in initial state, so there is no loading window. A file result
 always has an Open action (rule 4 excepted); without a confirmed listing it
 opens the chunk viewer. The reference widget, which can only show the app
@@ -156,7 +156,8 @@ reached.
     commits the server to resolving offsets. Rollout PR 2 checks the no-match
     case in e2e rather than assuming it. That e2e stubs `tools/call`, so it
     proves only Astrolabe's handling. The server's behaviour is checked by
-    the ADR-043 §9A pact.
+    the ADR-043 §9A pact. Until that card ships, the gap is open, and rollout
+    PR 2's description must say so.
   - If a server advertises offsets but mishandles the no-match case, nothing
     at run time can detect it. The fallback is then a manual Astrolabe change:
     a release that stops passing offsets and uses §3's chunk-viewer route. It
@@ -333,6 +334,7 @@ Per `tests/README.md`, push each check to the cheapest tier:
   | On a server without offset support, a legacy link without `chunk_index` opens the chunk viewer focused | 2 |
   | Stale offsets open unfocused with a notice | 2 |
   | A unified-search result link carries `chunk_index` and opens focused | 3 |
+  | An image hit on a paged server opens and renders in the app viewer (rule 3) | 2 |
   | The search page offers no Summarize; the admin hint shows when only a summary provider exists | 4a |
 
   Server variants that the docker-compose image can't produce, such as "no
@@ -353,7 +355,7 @@ record view.
      the agent.
    - The app-viewer action's visibility comes from the cached listing (ADR-043 §7). It
      is shown only when the listing confirms the viewer, and the existing
-     "Show chunk" stays as the fallback (§2's fail-closed rule).
+     "Show chunk" stays as the fallback (§2's fallback rule).
    - Friendly errors in `McpAppHost`.
    - No routing change yet. PR 1's e2e asserts the positive case (viewer
      listed → app-viewer action shown) as well as the fallback, so the flow
@@ -399,9 +401,11 @@ record view.
   from 4a (§4), and the admin settings say why. They lose it for non-file
   results once the record view replaces the chunk viewer. Until then,
   non-file results keep the old Summarize everywhere.
-- After §6 step 3, an older server that lacks paged bytes can't show PDFs over
-  25 MB at all. The viewer reports a size error. Before that step those PDFs
-  fall back to the chunk viewer.
+- On an older server without paged bytes, PDFs over 25 MB fall back to the
+  chunk viewer only when the search result carries a size. Today's search
+  results don't, so the fallback is **best-effort**: most such PDFs get the
+  viewer's size error until a size field is wired through. After §6 step 3
+  they always get the error.
 - The chunk viewer lives on, smaller, as the non-file viewer and the
   older-server fallback, until ADR-043's record view ships.
 - Astrolabe's UX now depends on ADR-043's server work for full parity (text
