@@ -13,6 +13,7 @@ lib/, src/, appinfo/, templates/   Astrolabe Nextcloud app (PHP + Vue) — the p
 website/                           Next.js static marketing site → GitHub Pages (astrolabecloud.com)
 docs/                              Fumadocs (Next.js) docs site → Vercel (docs.astrolabecloud.com)
 branding-scoutai.json, scoutai.css "ScoutAI" white-label build of the Nextcloud app
+adr/                               Astrolabe ADRs (ADR-0001…; four digits, distinct from nextcloud-mcp-server's ADR-0xx)
 ```
 
 **The Astrolabe Nextcloud app** (repo root) is the management UI + native search
