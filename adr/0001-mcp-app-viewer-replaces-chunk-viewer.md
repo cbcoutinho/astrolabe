@@ -118,7 +118,8 @@ Notes on the rules:
   accepted as parity, not a regression. Per-format layout (tables, slides)
   comes later, like CSV.
 - **"Renders tables" in rule 7** is a probe that the ADR-043 CSV card defines.
-  Until it exists, CSV always goes to the chunk viewer.
+  Until it exists, the probe evaluates to "doesn't render tables", so CSV
+  always goes to the chunk viewer. That is the unit-test model's default.
 
 **"Fail closed" means falling back to the chunk viewer.** The listing reaches
 the page in initial state, so there is no loading window. A file result
@@ -300,7 +301,7 @@ Per `tests/README.md`, push each check to the cheapest tier:
   | Flow | PR |
   |---|---|
   | With the agent disabled, the view shows no Summarize/Ask | 1 |
-| A `message` the host can't answer shows an error in the answers panel, without hanging | 1 |
+  | With the agent turned off after the page loaded, Ask/Summarize shows an error in the answers panel, without hanging | 1 |
   | With the viewer tool missing from the listing, results fall back to the chunk viewer | 1 |
   | A lost-access / missing file shows the friendly message in the host | 1 |
   | A PDF result opens the app viewer | 2 |
@@ -338,7 +339,8 @@ releases and the record view. Step 4 can land at any point.
 4. **Retire the summary tier (§4).**
    - 4a: the UI stops using it, the endpoint logs on use, and the capability is
      marked deprecated. Also adds the admin hint.
-   - 4b: one release later, removal with a `BREAKING CHANGE:` footer.
+   - 4b: in release N+1 or later, after at least one released minor version
+     carries the deprecation (§4), removal with a `BREAKING CHANGE:` footer.
 5. **Remove the chunk viewer's PDF and text-file path.** §6 step 3, once the
    server-side ADR-043 cards (paged bytes, text mode) have shipped in a
    release. CSV stays on the chunk viewer (§2 rule 7) until the view renders
