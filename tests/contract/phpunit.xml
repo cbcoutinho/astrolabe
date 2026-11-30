@@ -15,4 +15,8 @@
     <testsuite name="Astrolabe Contract Tests">
         <directory suffix="Test.php">.</directory>
     </testsuite>
+    <php>
+        <!-- Opt out of Pact's anonymous usage tracking (Deck #1735). -->
+        <env name="PACT_DO_NOT_TRACK" value="true"/>
+    </php>
 </phpunit>
