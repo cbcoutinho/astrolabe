@@ -8,13 +8,16 @@ Proposed — 2026-11-30. Tracked on Deck board 12, card #1762.
 means for views, hosts and the contract* (`docs/ADR-043-mcp-apps-generalisation.md`
 in that repo, PR #1925, card #1612).
 Section numbers cited from ADR-043 refer to its revision at commit
-`e5f8bb04`. If ADR-043 is renumbered, update the references here.
+`e5f8bb04`. Re-check them when ADR-043 merges, and update them if it was
+renumbered.
 - **ADR-043 owns:** the portable view contract, the server-side tools, and the
   generic host rules (§7, *Astrolabe as a general host*).
 - **This ADR owns:** the decisions only Astrolabe can make. Which viewer opens
   from where, how the chunk viewer is retired, what happens to links already
   out there, and what Astrolabe stops offering.
 - **Not repeated here:** anything ADR-043 already decides.
+
+Dates are UTC.
 
 Numbering: Astrolabe ADRs use four digits (`ADR-0001`) so they can't be
 confused with the nextcloud-mcp-server ADRs this repo already cites (ADR-027,
@@ -89,7 +92,7 @@ It lives in `src/utils/` and gets unit and property tests.
 | 1 | non-file | anything | Chunk viewer, until the record view is listed |
 | 2 | file | viewer not listed, or the listing failed | Chunk viewer |
 | 3 | file, image hit | paged `read_document_bytes` (`offset` in its `inputSchema`) | App viewer (renders the image) |
-| 4 | file, image hit | otherwise | Thumbnail only, no Open action |
+| 4 | file, image hit | otherwise | Thumbnail only, no Open action (as today: the chunk viewer never opens image hits) |
 | 5 | file, PDF, known size > 25 MB | `read_document_bytes` without `offset` | Chunk viewer |
 | 6 | file, PDF | otherwise | App viewer |
 | 7 | file, CSV | the view doesn't yet render tables | Chunk viewer (keeps the table) |
@@ -102,6 +105,9 @@ Notes on the rules:
   publishes it, so Astrolabe hardcodes it as a constant naming that source.
   The rule only applies to pre-paging servers, so the constant doesn't need to
   track later changes. When the result carries no size, rule 6 applies.
+  On a pre-paging server, an unknown-size PDF over 25 MB therefore opens the
+  app viewer and gets its size error. That degraded case exists from the
+  start, not only after §6 step 3.
 - **On a paged server, size never matters.** Rule 5 can't match there, so a
   PDF of any size reaches rule 6.
 - **Rule 8 covers every other file type**, Office documents included. The
@@ -139,8 +145,11 @@ reached.
     `/api/v1/chunk-context` rejects offsets that don't match an indexed chunk
     (noted in `DocumentViewer.vue`'s `summarizeSection`).
   - For the app viewer, this behaviour is a requirement this ADR places on
-    ADR-043 §5 (*Focus can be given by offset*). Rollout PR 2 checks it in e2e
-    rather than assuming it.
+    ADR-043 §5 (*Focus can be given by offset*). That section already
+    commits the server to resolving offsets. Rollout PR 2 checks the no-match
+    case in e2e rather than assuming it.
+  - If the server doesn't meet it, the fallback is to stop passing offsets for
+    that server version and use §3's chunk-viewer route instead.
 - **New links carry both.** `SemanticSearchProvider::buildResourceUrl` and
   `CitationCollector::deepLink` add `chunk_index` next to the offsets, so new
   links focus correctly on servers either side of that change.
@@ -169,7 +178,7 @@ reached.
   Third-party OCS clients might, so the removal follows the deprecation
   window in `CLAUDE.md`:
   1. **Release N:** the UI stops using the summary tier. `/api/v1/summary`
-     keeps working and logs each use, and `summary_modes` stays in the
+     keeps working **fully and unchanged** for other clients and logs each use, and `summary_modes` stays in the
      capabilities, documented as deprecated.
   2. **Release N+1:** the endpoint, `SummaryService` and the capability are
      removed with a `BREAKING CHANGE:` footer.
@@ -280,15 +289,26 @@ Per `tests/README.md`, push each check to the cheapest tier:
 - **Every rollout PR carries the e2e flows for what it changes**, from the list
   below. That is the `CLAUDE.md` review gate; none of them is deferred to a
   later PR.
-- **e2e (Playwright), one flow per feature:**
-  - a PDF result opens the app viewer;
-  - a legacy chunk link opens the app viewer focused on the passage;
-  - on a server whose `open_document` takes no offsets, a legacy link without
-    `chunk_index` opens the chunk viewer focused on the passage (§3);
-  - a note result opens the chunk viewer;
-  - with the agent disabled, the view shows no Summarize/Ask;
-  - with the viewer tool missing from the listing, results fall back to the
-    chunk viewer.
+- **e2e (Playwright), one flow per feature, and the rollout PR that adds it:**
+
+  | Flow | PR |
+  |---|---|
+  | With the agent disabled, the view shows no Summarize/Ask | 1 |
+  | With the viewer tool missing from the listing, results fall back to the chunk viewer | 1 |
+  | A lost-access / missing file shows the friendly message in the host | 1 |
+  | A PDF result opens the app viewer | 2 |
+  | A note result opens the chunk viewer | 2 |
+  | A legacy chunk link opens the app viewer focused on the passage | 2 |
+  | On a server without offset support, a legacy link without `chunk_index` opens the chunk viewer focused | 2 |
+  | Stale offsets open unfocused with a notice | 2 |
+  | A unified-search result link carries `chunk_index` and opens focused | 3 |
+  | The search page offers no Summarize; the admin hint shows when only a summary provider exists | 4a |
+
+  Server variants that the docker-compose image can't produce, such as "no
+  viewer tool", "no offset support" or "no `effect`", are made by stubbing
+  `tools/call` and the initial-state listing with `page.route`, the technique
+  `document-viewers.spec.ts` already uses. The suite does not pin an older
+  server image.
 
 ## Rollout (stacked PRs on this ADR)
 
@@ -312,8 +332,10 @@ releases and the record view. Step 4 can land at any point.
    - 4a: the UI stops using it, the endpoint logs on use, and the capability is
      marked deprecated. Also adds the admin hint.
    - 4b: one release later, removal with a `BREAKING CHANGE:` footer.
-5. **Remove the chunk viewer's file path.** §6 step 3, once the server-side
-   ADR-043 cards (paged bytes, text mode) have shipped in a release.
+5. **Remove the chunk viewer's PDF and text-file path.** §6 step 3, once the
+   server-side ADR-043 cards (paged bytes, text mode) have shipped in a
+   release. CSV stays on the chunk viewer (§2 rule 7) until the view renders
+   tables.
 6. **Remove the chunk viewer.** §6 step 4, after the record view.
 
 ## Alternatives considered
