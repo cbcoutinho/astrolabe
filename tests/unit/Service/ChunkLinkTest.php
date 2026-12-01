@@ -26,26 +26,30 @@ final class ChunkLinkTest extends TestCase {
 	}
 
 	public function testAnyOtherValueIsDropped(): void {
-		// Near-misses an anchoring or sign bug would let through, alongside
-		// arbitrary text and other scalar types.
+		// Every value here is invalid by construction, so the verdict is always
+		// null: valid digits wrapped in at least one stray character (the
+		// near-misses an anchoring or sign bug would let through), text that
+		// always holds a non-digit, out-of-range numbers, and other types.
 		$nearMiss = Generators::map(
 			static fn (array $t): string => $t[0] . $t[1] . $t[2],
-			Generators::tuple(
-				Generators::elements(['', '-', '+', ' ', '0x', "\n"]),
-				Generators::map('strval', Generators::choose(0, 9999)),
-				Generators::elements([' ', "\n", 'a', '.0', 'e3', '']),
+			Generators::suchThat(
+				static fn (array $t): bool => $t[0] !== '' || $t[2] !== '',
+				Generators::tuple(
+					Generators::elements(['', '-', '+', ' ', '0x', "\n"]),
+					Generators::map('strval', Generators::choose(0, 9999)),
+					Generators::elements([' ', "\n", 'a', '.0', 'e3', '']),
+				),
 			),
 		);
 		$this->forAll(Generators::oneOf(
 			$nearMiss,
-			PropertyGenerators::text(),
+			Generators::map(static fn (string $s): string => $s . 'x', PropertyGenerators::text()),
 			Generators::choose(-1_000_000, -1),
 			Generators::choose(ChunkLink::MAX_INDEX + 1, PHP_INT_MAX),
+			Generators::map('strval', Generators::choose(ChunkLink::MAX_INDEX + 1, 9_999_999)),
 			Generators::elements([null, true, false, 1.0, 3.5, [], ['1']]),
 		))->then(function (mixed $value): void {
-			$valid = (is_int($value) && $value >= 0 && $value <= ChunkLink::MAX_INDEX)
-				|| (is_string($value) && preg_match('/^\d{1,7}\z/', $value) === 1 && (int)$value <= ChunkLink::MAX_INDEX);
-			$this->assertSame($valid ? (int)$value : null, ChunkLink::index($value), var_export($value, true));
+			$this->assertNull(ChunkLink::index($value), var_export($value, true));
 		});
 	}
 
@@ -55,5 +59,7 @@ final class ChunkLinkTest extends TestCase {
 		$this->assertNull(ChunkLink::index('1000001'));
 		// A trailing newline, which PCRE `$` would accept.
 		$this->assertNull(ChunkLink::index("3\n"));
+		// Leading zeros are plain digits, as the page's parseLink also reads them.
+		$this->assertSame(7, ChunkLink::index('007'));
 	}
 }

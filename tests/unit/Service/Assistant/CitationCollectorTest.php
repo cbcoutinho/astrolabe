@@ -73,7 +73,7 @@ final class CitationCollectorTest extends TestCase {
 
 		$markdown = $collector->markdown();
 		// Focused on servers either side of offset support (ADR-0001 §3).
-		$this->assertMatchesRegularExpression('/doc_id=42[^)]*chunk_index=3/', $markdown);
+		$this->assertMatchesRegularExpression('/doc_id=42[^)]*chunk_index=3(?![0-9])/', $markdown);
 		$this->assertStringContainsString('chunk_start=120', $markdown);
 		// An index the page would not accept is left out, not passed on.
 		$this->assertDoesNotMatchRegularExpression('/doc_id=43[^)]*chunk_index/', $markdown);
