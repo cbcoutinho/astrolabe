@@ -13,6 +13,7 @@ use OCP\IUser;
 use OCP\IUserSession;
 use PHPUnit\Framework\MockObject\MockObject;
 use PHPUnit\Framework\TestCase;
+use Psr\Log\LoggerInterface;
 
 /**
  * The boundary's own responsibilities: authentication, coercing untrusted request
@@ -26,6 +27,7 @@ final class AssistantControllerTest extends TestCase {
 	private SummaryService&MockObject $summaryService;
 	private IUserSession&MockObject $userSession;
 	private IRequest&MockObject $request;
+	private LoggerInterface&MockObject $logger;
 	private AssistantController $controller;
 
 	protected function setUp(): void {
@@ -33,6 +35,7 @@ final class AssistantControllerTest extends TestCase {
 		$this->summaryService = $this->createMock(SummaryService::class);
 		$this->userSession = $this->createMock(IUserSession::class);
 		$this->request = $this->createMock(IRequest::class);
+		$this->logger = $this->createMock(LoggerInterface::class);
 
 		$user = $this->createMock(IUser::class);
 		$user->method('getUID')->willReturn('alice');
@@ -43,6 +46,7 @@ final class AssistantControllerTest extends TestCase {
 			$this->request,
 			$this->summaryService,
 			$this->userSession,
+			$this->logger,
 		);
 	}
 
@@ -104,6 +108,17 @@ final class AssistantControllerTest extends TestCase {
 		);
 	}
 
+	/** The endpoint is deprecated (ADR-0001 §4): each use is logged, and it still answers. */
+	public function testEachUseIsLoggedAsDeprecated(): void {
+		$this->summaryService->method('schedule')->willReturn(['task_id' => 1, 'mode' => 'text2text']);
+		$this->logger->expects($this->once())->method('info')
+			->with($this->stringContains('Deprecated summary endpoint'), $this->arrayHasKey('doc_type'));
+
+		$response = $this->controller->summarize('note', '7', 0, 10);
+
+		$this->assertSame(Http::STATUS_OK, $response->getStatus());
+	}
+
 	public function testUnauthenticatedIsRejectedWithoutScheduling(): void {
 		$userSession = $this->createMock(IUserSession::class);
 		$userSession->method('getUser')->willReturn(null);
@@ -114,6 +129,7 @@ final class AssistantControllerTest extends TestCase {
 			$this->request,
 			$this->summaryService,
 			$userSession,
+			$this->logger,
 		);
 
 		$response = $controller->summarize('file', '123', 0, 900);

@@ -86,10 +86,28 @@ class AssistantCapabilities {
 	}
 
 	/**
+	 * Whether a summary provider exists but no tool-calling one does.
+	 *
+	 * On such an instance the deprecated summary tier still answers, but its
+	 * replacement, Summarize and Ask in the MCP App viewer, needs
+	 * `core:text2text:chatwithtools` (ADR-0001 §4). The admin settings say so.
+	 */
+	public function summaryNeedsToolCallingProvider(): bool {
+		$available = $this->availableTaskTypeIds();
+		return in_array(TextToTextSummary::ID, $available, true)
+			&& !in_array(TextToTextChatWithTools::ID, $available, true);
+	}
+
+	/**
 	 * Summary tiers this instance can serve, best-first.
 	 *
 	 * Empty means no provider can summarize anything, and the UI must hide the
 	 * action outright rather than offering a button that always fails.
+	 *
+	 * Deprecated (ADR-0001 §4), together with the `assistant.summary_modes`
+	 * capability and `POST /api/v1/summary`. All three stay, unchanged, until the
+	 * record view is listed; then they are removed with a BREAKING CHANGE footer.
+	 * Not tagged @deprecated, because Astrolabe still calls it on purpose.
 	 *
 	 * @return list<string>
 	 */

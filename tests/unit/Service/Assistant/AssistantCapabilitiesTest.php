@@ -94,6 +94,26 @@ final class AssistantCapabilitiesTest extends TestCase {
 	}
 
 	/**
+	 * The admin hint (ADR-0001 §4): a summary provider without a tool-calling one.
+	 * One decision over the two task types: each combination is pinned, plus noise.
+	 */
+	public function testSummaryNeedsAToolCallingProviderOnlyWhenOneIsMissing(): void {
+		$cases = [
+			[[TextToTextSummary::ID], true],
+			[[TextToTextSummary::ID, AnalyzeImages::ID], true],
+			[[TextToTextSummary::ID, TextToTextChatWithTools::ID], false],
+			[[TextToTextChatWithTools::ID], false],
+			[[], false],
+		];
+		foreach ($cases as [$types, $expected]) {
+			$taskProcessing = $this->createMock(IManager::class);
+			$taskProcessing->method('getAvailableTaskTypeIds')->willReturn($types);
+			$service = new AssistantCapabilities($taskProcessing, $this->appConfig, $this->createMock(LoggerInterface::class));
+			$this->assertSame($expected, $service->summaryNeedsToolCallingProvider(), implode(',', $types));
+		}
+	}
+
+	/**
 	 * Capabilities are served on every OCS capabilities request and page render, so
 	 * a TaskProcessing failure must degrade to "no AI features" rather than break
 	 * the app shell.

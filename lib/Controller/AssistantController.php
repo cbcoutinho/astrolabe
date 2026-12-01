@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace OCA\Astrolabe\Controller;
 
+use OCA\Astrolabe\AppInfo\Application;
 use OCA\Astrolabe\Service\Assistant\SummaryException;
 use OCA\Astrolabe\Service\Assistant\SummaryService;
 use OCP\AppFramework\Controller;
@@ -13,6 +14,7 @@ use OCP\AppFramework\Http\Attribute\UserRateLimit;
 use OCP\AppFramework\Http\JSONResponse;
 use OCP\IRequest;
 use OCP\IUserSession;
+use Psr\Log\LoggerInterface;
 
 /**
  * Assistant-backed features over Astrolabe's indexed content.
@@ -33,12 +35,16 @@ final class AssistantController extends Controller {
 		IRequest $request,
 		private SummaryService $summaryService,
 		private IUserSession $userSession,
+		private LoggerInterface $logger,
 	) {
 		parent::__construct($appName, $request);
 	}
 
 	/**
 	 * Schedule a summary of the document behind a chunk.
+	 *
+	 * Deprecated (ADR-0001 §4): it keeps working unchanged, and each use is
+	 * logged so admins can see who still depends on it before it is removed.
 	 *
 	 * Rate-limited because each call costs model inference on the admin's
 	 * provider, which is a real budget rather than just server load.
@@ -84,6 +90,11 @@ final class AssistantController extends Controller {
 				Http::STATUS_UNAUTHORIZED,
 			);
 		}
+
+		$this->logger->info('Deprecated summary endpoint used: POST /api/v1/summary is removed once the MCP App record view ships (ADR-0001 §4)', [
+			'app' => Application::APP_ID,
+			'doc_type' => $doc_type,
+		]);
 
 		try {
 			$result = $this->summaryService->schedule(

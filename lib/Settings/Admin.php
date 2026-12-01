@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace OCA\Astrolabe\Settings;
 
 use OCA\Astrolabe\AppInfo\Application;
+use OCA\Astrolabe\Service\Assistant\AssistantCapabilities;
 use OCA\Astrolabe\Service\SearchSources;
 use OCP\AppFramework\Http\TemplateResponse;
 use OCP\AppFramework\Services\IInitialState;
@@ -103,17 +104,20 @@ class Admin implements ISettings {
 	private $appConfig;
 	private $initialState;
 	private $searchSources;
+	private $assistantCapabilities;
 
 	public function __construct(
 		IConfig $config,
 		IAppConfig $appConfig,
 		IInitialState $initialState,
 		SearchSources $searchSources,
+		AssistantCapabilities $assistantCapabilities,
 	) {
 		$this->config = $config;
 		$this->appConfig = $appConfig;
 		$this->initialState = $initialState;
 		$this->searchSources = $searchSources;
+		$this->assistantCapabilities = $assistantCapabilities;
 	}
 
 	/**
@@ -192,6 +196,9 @@ class Admin implements ISettings {
 			'allowUserSelfProvision' => $allowUserSelfProvision,
 			'nativeSyncEnabled' => $nativeSyncEnabled,
 			'webhookSecretConfigured' => $webhookSecretConfigured,
+			// A summary provider without a tool-calling one: the deprecated summary
+			// tier still works, but its replacement needs the agent (ADR-0001 §4).
+			'summaryNeedsToolCallingProvider' => $this->assistantCapabilities->summaryNeedsToolCallingProvider(),
 		]);
 
 		$parameters = [];
