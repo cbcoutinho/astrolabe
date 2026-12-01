@@ -27,8 +27,8 @@ use Psr\Log\LoggerInterface;
  */
 final class PageControllerTest extends TestCase {
 	private const VIEW_TOOLS = [
-		'open_document' => ['scopes' => 'files.read', 'write' => false, 'title' => 'Open Document'],
-		'apply_changes' => ['scopes' => 'files.read files.write', 'write' => true, 'title' => 'Save a Changed Copy'],
+		'open_document' => ['scopes' => 'files.read', 'write' => false, 'title' => 'Open Document', 'params' => ['file_id', 'chunk_index']],
+		'apply_changes' => ['scopes' => 'files.read files.write', 'write' => true, 'title' => 'Save a Changed Copy', 'params' => []],
 	];
 
 	/**
@@ -94,7 +94,7 @@ final class PageControllerTest extends TestCase {
 				->willReturn(self::VIEW_TOOLS);
 		});
 
-		$this->assertSame(['open_document', 'apply_changes'], $config['mcpAppTools']);
+		$this->assertSame(['open_document' => ['file_id', 'chunk_index'], 'apply_changes' => []], $config['mcpAppTools']);
 	}
 
 	public function testAnEmptyListingOffersNoViewer(): void {
@@ -164,7 +164,7 @@ final class PageControllerTest extends TestCase {
 		$cacheFactory = $this->arrayCacheFactory();
 
 		$this->assertSame([], $this->render($viewTools, $cacheFactory, uid: 'alice')['mcpAppTools']);
-		$this->assertSame(['open_document', 'apply_changes'], $this->render($viewTools, $cacheFactory, uid: 'bob')['mcpAppTools']);
+		$this->assertSame(['open_document' => ['file_id', 'chunk_index'], 'apply_changes' => []], $this->render($viewTools, $cacheFactory, uid: 'bob')['mcpAppTools']);
 		$this->assertSame([], $this->render($viewTools, $cacheFactory, uid: 'alice')['mcpAppTools']);
 	}
 
@@ -175,7 +175,7 @@ final class PageControllerTest extends TestCase {
 		$cacheFactory = $this->arrayCacheFactory();
 
 		$this->render($viewTools, $cacheFactory);
-		$this->assertSame(['open_document', 'apply_changes'], $this->render($viewTools, $cacheFactory)['mcpAppTools']);
+		$this->assertSame(['open_document' => ['file_id', 'chunk_index'], 'apply_changes' => []], $this->render($viewTools, $cacheFactory)['mcpAppTools']);
 		$this->assertSame([], $this->ttls);
 	}
 
@@ -199,7 +199,7 @@ final class PageControllerTest extends TestCase {
 		$viewTools = $this->createMock(ViewTools::class);
 		$viewTools->method('forView')->willReturn(self::VIEW_TOOLS);
 
-		$this->assertSame(['open_document', 'apply_changes'], $this->render($viewTools, $cacheFactory)['mcpAppTools']);
+		$this->assertSame(['open_document' => ['file_id', 'chunk_index'], 'apply_changes' => []], $this->render($viewTools, $cacheFactory)['mcpAppTools']);
 	}
 
 	/** @var list<int> the TTLs the array cache was written with */

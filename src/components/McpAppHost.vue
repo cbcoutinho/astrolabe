@@ -29,6 +29,9 @@
 			<NcNoteCard v-if="compact && error" type="error" class="mcp-app-card-error">
 				{{ error }}
 			</NcNoteCard>
+			<NcNoteCard v-if="notice" type="warning" class="mcp-app-notice">
+				{{ notice }}
+			</NcNoteCard>
 			<!-- Hidden, not removed, while compact: removing the iframe would reload the view. -->
 			<div class="mcp-app-body" :class="{ compact }">
 				<iframe
@@ -82,6 +85,7 @@ import NcLoadingIcon from '@nextcloud/vue/components/NcLoadingIcon'
 import NcNoteCard from '@nextcloud/vue/components/NcNoteCard'
 import NcRichText from '@nextcloud/vue/components/NcRichText'
 import { failureKind, hostCapabilities, resultText } from '../utils/mcpAppHost.js'
+import { focusMissed } from '../utils/viewerChoice.js'
 
 const VIEW_URI = 'ui://nextcloud-mcp/document-viewer.html'
 
@@ -96,7 +100,11 @@ export default {
 	components: { NcButton, NcLoadingIcon, NcNoteCard, NcRichText },
 	props: {
 		fileId: { type: Number, required: true },
+		// The reference widget's focus (reference.js reads it from the link).
 		chunkIndex: { type: Number, default: null },
+		// open_document's focus arguments, as appFocus() returns them
+		// ({ chunk_start, chunk_end } or { chunk_index }); overrides chunkIndex.
+		focus: { type: Object, default: null },
 		// Embedded as a reference widget (e.g. Assistant chat) instead of a modal.
 		inline: { type: Boolean, default: false },
 		// Shared with reference.js: { superseded } once a later message opens this file.
@@ -118,6 +126,7 @@ export default {
 			frameHeight: 600,
 			answers: [],
 			error: '',
+			notice: '',
 			openResult: null,
 			viewReady: false,
 			showSuperseded: false,
@@ -184,6 +193,14 @@ export default {
 			}
 			this.openResult = r
 			this.title = r.structuredContent?.title || this.title
+			// Offsets point into the indexed text, so after an edit and re-index
+			// they may match nothing. The view then opens unfocused; say so
+			// rather than leave the user looking for the passage (ADR-0001 §3).
+			// Relies on ADR-043 §5: a server that takes offsets echoes the chunk
+			// it resolved as focus_chunk. Pinned by board 11 card #1769.
+			if (focusMissed(this.requestedFocus(), r)) {
+				this.notice = t('astrolabe', 'The passage this link points to could not be found in the current version of the document.')
+			}
 			this.pushResult()
 		}).catch((e) => {
 			this.error = this.openError({ status: e.response?.status, error: e.response?.data?.error })
@@ -282,11 +299,16 @@ export default {
 			return line.length > 80 ? line.slice(0, 79) + '…' : line
 		},
 
-		toolArgs() {
-			const args = { file_id: this.fileId }
-			if (this.chunkIndex !== null) {
-				args.chunk_index = this.chunkIndex
+		// The focus open_document is asked for: the given one, else chunkIndex.
+		requestedFocus() {
+			if (this.focus) {
+				return this.focus
 			}
+			return this.chunkIndex === null ? {} : { chunk_index: this.chunkIndex }
+		},
+
+		toolArgs() {
+			const args = { file_id: this.fileId, ...this.requestedFocus() }
 			if (this.proposal) {
 				args.proposal = this.proposal
 			}
@@ -422,7 +444,7 @@ body.mcp-app-fullscreen #app-navigation-vue {
 
 .mcp-app-bar-action { flex-shrink: 0; }
 
-.mcp-app-card-error { margin: 8px 12px; }
+.mcp-app-card-error, .mcp-app-notice { margin: 8px 12px; }
 
 .mcp-app-body { display: flex; min-height: 0; flex: 1; }
 

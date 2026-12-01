@@ -25,6 +25,7 @@
  */
 
 import { expect, test } from './fixtures.ts'
+import { withAppConfig } from './helpers/appConfig.ts'
 import { completeAuthorization } from './helpers/authorize.ts'
 
 // Nextcloud's global, available inside page.evaluate but not to the Node-side
@@ -128,6 +129,9 @@ test.describe('browser-side PDF rendering', () => {
 		// The MCP server looks documents up only for a user with background
 		// access; without it, it answers 401 before it gets that far.
 		await completeAuthorization(page)
+		// The chunk viewer's 404 is under test, so the link must route there
+		// (ADR-0001 §2 rule 2) whatever the stack's server lists.
+		await withAppConfig(page, { mcpAppTools: {} })
 		const propfind = await fetch(`${NC}/remote.php/dav/files/admin/${PDF_PATH}`, {
 			method: 'PROPFIND',
 			headers: { Authorization: ADMIN_AUTH, Depth: '0', 'Content-Type': 'application/xml' },
