@@ -1167,13 +1167,32 @@ export default {
 		 * @return {'app'|'chunk'|'thumbnail'}
 		 */
 		viewerFor(result) {
-			return chooseViewer(result, this.viewerTools)
+			const viewer = chooseViewer(result, this.viewerTools)
+			// The app viewer opens only when it can keep the passage in focus
+			// (§3); otherwise the chunk viewer, which focuses by offset, does.
+			if (viewer === 'app' && (this.focusFor(result) === null || !Number.isSafeInteger(Number(result.id)))) {
+				return 'chunk'
+			}
+			return viewer
 		},
 
 		/**
-		 * Open a search result, a plot point or a link in the viewer §2 picks.
-		 * The app viewer opens only when it can keep the passage in focus (§3);
-		 * otherwise the chunk viewer, which focuses by offset, opens instead.
+		 * The focus open_document gets for a result, or null when it cannot keep
+		 * the result's passage (§3).
+		 *
+		 * @param {object} result a search result, or the minimal one a link builds
+		 * @return {object|null}
+		 */
+		focusFor(result) {
+			return appFocus({
+				chunkStart: result.chunk_start_offset ?? null,
+				chunkEnd: result.chunk_end_offset ?? null,
+				chunkIndex: result.chunk_index ?? null,
+			}, this.viewerTools)
+		},
+
+		/**
+		 * Open a search result, a plot point or a link in the viewer viewerFor() picks.
 		 *
 		 * @param {object} result a search result, or the minimal one a link builds
 		 */
@@ -1181,22 +1200,12 @@ export default {
 			const viewer = this.viewerFor(result)
 			if (viewer === 'thumbnail') {
 				// As the thumbnail does: no viewer renders it, so open the file.
-				window.open(documentUrl(result, generateUrl), '_blank')
-				return
+				window.open(documentUrl(result, generateUrl), '_blank', 'noopener')
+			} else if (viewer === 'app') {
+				this.mcpApp = { fileId: Number(result.id), focus: this.focusFor(result) }
+			} else {
+				this.$refs.documentViewer.open(result)
 			}
-			if (viewer === 'app') {
-				const focus = appFocus({
-					chunkStart: result.chunk_start_offset ?? null,
-					chunkEnd: result.chunk_end_offset ?? null,
-					chunkIndex: result.chunk_index ?? null,
-				}, this.viewerTools)
-				const fileId = Number(result.id)
-				if (focus !== null && Number.isSafeInteger(fileId)) {
-					this.mcpApp = { fileId, focus }
-					return
-				}
-			}
-			this.$refs.documentViewer.open(result)
 		},
 	},
 }

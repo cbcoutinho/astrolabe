@@ -25,7 +25,7 @@ test.describe('MCP App host gating', () => {
 		await stubSearch(page)
 		await search(page)
 
-		await expect(page.getByRole('button', { name: 'Open', exact: true })).toHaveAttribute('data-viewer', 'app')
+		await expect(page.locator('.mcp-open-result')).toHaveAttribute('data-viewer', 'app')
 	})
 
 	test('without the viewer tool in the listing, results fall back to the chunk viewer', async ({ authenticatedPage: page }) => {
@@ -33,7 +33,7 @@ test.describe('MCP App host gating', () => {
 		await stubSearch(page)
 		await search(page)
 
-		await expect(page.getByRole('button', { name: 'Open', exact: true })).toHaveAttribute('data-viewer', 'chunk')
+		await expect(page.locator('.mcp-open-result')).toHaveAttribute('data-viewer', 'chunk')
 	})
 
 	test('with the agent disabled, the host does not advertise message', async ({ authenticatedPage: page }) => {

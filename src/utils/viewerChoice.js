@@ -206,15 +206,19 @@ export function parseLink(params) {
 }
 
 /**
- * Whether the app viewer was asked to focus a passage and the server found
- * none: `open_document` echoes the focused chunk as `focus_chunk`, which is
- * absent or null when the offsets matched no indexed chunk.
+ * Whether the app viewer was given offsets and the server resolved them to no
+ * chunk: `open_document` echoes the focused chunk as `focus_chunk`, absent or
+ * null when the offsets matched no indexed chunk (ADR-043 §5).
+ *
+ * Only offsets count. A `chunk_index` is not resolved against the index, and
+ * a server without offset support was never sent offsets, so neither can
+ * show a false "not found".
  *
  * @param {object} focus the arguments appFocus() returned
  * @param {unknown} result the open_document CallToolResult
  * @return {boolean}
  */
 export function focusMissed(focus, result) {
-	const asked = focus && ('chunk_start' in focus || 'chunk_index' in focus)
-	return Boolean(asked) && !Number.isSafeInteger(result?.structuredContent?.focus_chunk)
+	const asked = Boolean(focus) && typeof focus === 'object' && 'chunk_start' in focus
+	return asked && !Number.isSafeInteger(result?.structuredContent?.focus_chunk)
 }

@@ -284,11 +284,11 @@ test.describe('Astrolabe search', () => {
 		await expect(preview).toBeVisible()
 		await expect(preview).toHaveAttribute('src', /\/core\/preview\?fileId=10&/)
 		await expect(row.locator('.mcp-result-preview')).toHaveAttribute('href', /\/apps\/files\/files\/10\?/)
-		await expect(row.getByRole('button', { name: 'Open', exact: true })).toHaveCount(0)
+		await expect(row.locator('.mcp-open-result')).toHaveCount(0)
 		// A text row is unchanged: no preview, and its chunk is still viewable.
 		const textRow = page.locator('.mcp-result-item').nth(1)
 		await expect(textRow.locator('.mcp-result-preview')).toHaveCount(0)
-		await expect(textRow.getByRole('button', { name: 'Open', exact: true })).toBeVisible()
+		await expect(textRow.locator('.mcp-open-result')).toBeVisible()
 	})
 
 	test('an image hit whose preview fails drops the thumbnail but keeps the row', async ({ authenticatedPage: page }) => {

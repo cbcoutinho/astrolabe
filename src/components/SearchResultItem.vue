@@ -12,6 +12,7 @@
 					v-if="viewer !== 'thumbnail'"
 					variant="tertiary"
 					class="mcp-open-result"
+					:aria-label="t('astrolabe', 'Open {title}', { title: result.title || t('astrolabe', 'Untitled') })"
 					:data-viewer="viewer"
 					@click="$emit('open', result)">
 					<template #icon>

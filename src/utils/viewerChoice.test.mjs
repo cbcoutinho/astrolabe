@@ -211,5 +211,22 @@ test('a focus is missed only when one was asked for and the server echoed none',
 	// Nothing asked: an unfocused open is not a miss.
 	assert.equal(focusMissed({}, none), false)
 	assert.equal(focusMissed(null, none), false)
-	assert.equal(focusMissed({ chunk_index: 3 }, undefined), true)
+	// A chunk_index is never "not found": a server that does not echo
+	// focus_chunk must not show the notice on every chunk_index link.
+	assert.equal(focusMissed({ chunk_index: 3 }, undefined), false)
+	assert.equal(focusMissed({ chunk_index: 3 }, { structuredContent: {} }), false)
+})
+
+test('parseLink never throws and returns a link or null for any query', () => {
+	const r = rng(16)
+	const KEYS = ['doc_type', 'doc_id', 'chunk_start', 'chunk_end', 'chunk_index', 'app_file_id', 'title', 'x']
+	const VALUES = [...DIGITS, ...NEAR_MISS, 'file', '%', '&', '=', '\u0000', 'é', '..', '[]']
+	for (let i = 0; i < RUNS; i++) {
+		const params = new URLSearchParams()
+		for (let k = Math.floor(r() * 7); k > 0; k--) {
+			params.append(pick(r, KEYS), pick(r, VALUES))
+		}
+		const link = parseLink(params)
+		assert.ok(link === null || link.kind === 'chunk' || link.kind === 'file', params.toString())
+	}
 })

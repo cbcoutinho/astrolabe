@@ -152,7 +152,7 @@ test.describe('a scanned PDF renders in both document viewers', () => {
 		})
 		await searchForScan(page)
 
-		await page.getByRole('button', { name: 'Open', exact: true }).click()
+		await page.locator('.mcp-open-result').click()
 
 		await expect(page.locator('.pdf-viewer canvas.pdf-page-image')).toBeVisible()
 		await expect.poll(() => page.evaluate(navyPixels), { timeout: 30_000 }).toBeGreaterThan(500)
@@ -192,7 +192,7 @@ test.describe('a scanned PDF renders in both document viewers', () => {
 		// pins the listing rather than depending on the server's.
 		await withAppConfig(page, { mcpAppTools: { open_document: ['file_id', 'chunk_index'], read_document_bytes: ['file_id'] } })
 		await searchForScan(page)
-		await page.getByRole('button', { name: 'Open', exact: true }).click()
+		await page.locator('.mcp-open-result').click()
 
 		let frame: Frame | undefined
 		await expect.poll(() => {

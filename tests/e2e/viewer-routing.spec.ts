@@ -97,7 +97,7 @@ test.describe('Viewer choice and routing', () => {
 		await stubSearch(page)
 		await search(page)
 
-		await page.getByRole('button', { name: 'Open', exact: true }).click()
+		await page.locator('.mcp-open-result').click()
 
 		await initializedView(page)
 		expect(await openDocumentArgs(calls)).toMatchObject({ file_id: FILE_ID })
@@ -111,7 +111,7 @@ test.describe('Viewer choice and routing', () => {
 		await stubSearch(page, [NOTE_HIT])
 		await search(page)
 
-		await page.getByRole('button', { name: 'Open', exact: true }).click()
+		await page.locator('.mcp-open-result').click()
 
 		await expect(page.locator('.mcp-modal-overlay')).toBeVisible()
 		await expect.poll(() => context.length).toBeGreaterThan(0)
@@ -124,7 +124,7 @@ test.describe('Viewer choice and routing', () => {
 		await stubSearch(page, [IMAGE_HIT])
 		await search(page)
 
-		await page.getByRole('button', { name: 'Open', exact: true }).click()
+		await page.locator('.mcp-open-result').click()
 
 		await initializedView(page)
 		// No passage to focus: the image opens whole.

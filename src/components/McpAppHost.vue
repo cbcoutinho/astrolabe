@@ -100,6 +100,7 @@ export default {
 	components: { NcButton, NcLoadingIcon, NcNoteCard, NcRichText },
 	props: {
 		fileId: { type: Number, required: true },
+		// The reference widget's focus (reference.js reads it from the link).
 		chunkIndex: { type: Number, default: null },
 		// open_document's focus arguments, as appFocus() returns them
 		// ({ chunk_start, chunk_end } or { chunk_index }); overrides chunkIndex.
