@@ -80,28 +80,33 @@ jobs:
       # moved. The tag had to be pushed by hand. Atomically, a rejected tag
       # leaves `main` untouched and a re-run simply works.
       #
-      # It goes over SSH with BUMP_DEPLOY_KEY: the default-branch ruleset only
-      # lets that deploy key push directly (GitHub Actions can't be a bypass actor
-      # on a personal account; homelab-terraform github-bump-deploy-keys.tf).
-      # Unlike GITHUB_TOKEN, a deploy-key tag push fires release.yml's
-      # `push: tags` trigger, so the tag is re-made annotated with the
-      # "bump-version pipeline" marker and release.yml skips marked tags —
+      # It is pushed as the astrolabe-cloud-releaser GitHub App, the single
+      # release identity across repos. The default-branch ruleset lets that App
+      # push directly; GitHub Actions itself can't be a bypass actor on a
+      # personal account (homelab-terraform github-rulesets.tf, github-releaser.tf).
+      # Unlike GITHUB_TOKEN, an App tag push fires release.yml's `push: tags`
+      # trigger. So the tag is re-made as an annotated tag carrying the
+      # "bump-version pipeline" marker, and release.yml skips marked tags:
       # the release already runs below via workflow_call.
+      - name: Mint release App token
+        if: steps.bump.outputs.bumped == 'true'
+        id: app-token
+        uses: actions/create-github-app-token@64ab729a6294000f5aa4a4bc0b73d1f32bc45510 # v3.3.0
+        with:
+          client-id: ${{ secrets.RELEASER_CLIENT_ID }}
+          private-key: ${{ secrets.RELEASER_PRIVATE_KEY }}
+
       - name: Push tags
         if: steps.bump.outputs.bumped == 'true'
         env:
           TAG: ${{ steps.bump.outputs.tag }}
-          BUMP_DEPLOY_KEY: ${{ secrets.BUMP_DEPLOY_KEY }}
+          APP_TOKEN: ${{ steps.app-token.outputs.token }}
         run: |
-          # Fail before rewriting the tag rather than with an opaque ssh error.
-          [ -n "$BUMP_DEPLOY_KEY" ] || { echo "::error::BUMP_DEPLOY_KEY secret is not set"; exit 1; }
           git tag -f -a "$TAG" -m "bump-version pipeline" HEAD
-          d=$(mktemp -d); trap 'rm -rf "$d"' EXIT
-          printf '%s\n' "$BUMP_DEPLOY_KEY" > "$d/key"; chmod 600 "$d/key"
-          # GitHub's published host key (gh api meta .ssh_keys)
-          echo 'github.com ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOMqqnkVzrm0SdG6UOoqKLsabgH5C9okWi0dh2l9GKJl' > "$d/known_hosts"
-          GIT_SSH_COMMAND="ssh -i $d/key -o IdentitiesOnly=yes -o UserKnownHostsFile=$d/known_hosts" \
-            git push --atomic "git@github.com:${GITHUB_REPOSITORY}.git" "HEAD:refs/heads/main" "refs/tags/${TAG}"
+          # The empty extraheader drops checkout's persisted GITHUB_TOKEN for this
+          # one push, so the App token in the URL is the credential that's used.
+          git -c http.https://github.com/.extraheader= \
+            push --atomic "https://x-access-token:${APP_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" "HEAD:refs/heads/main" "refs/tags/${TAG}"
 
       - name: Summary
         run: |
