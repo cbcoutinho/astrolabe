@@ -196,6 +196,8 @@ export default {
 			// Offsets point into the indexed text, so after an edit and re-index
 			// they may match nothing. The view then opens unfocused; say so
 			// rather than leave the user looking for the passage (ADR-0001 §3).
+			// Relies on ADR-043 §5: a server that takes offsets echoes the chunk
+			// it resolved as focus_chunk. Pinned by board 11 card #1769.
 			if (focusMissed(this.requestedFocus(), r)) {
 				this.notice = t('astrolabe', 'The passage this link points to could not be found in the current version of the document.')
 			}
