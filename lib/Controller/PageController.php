@@ -123,14 +123,11 @@ class PageController extends Controller {
 	 */
 	private function viewerTools(): array {
 		$userId = $this->userSession->getUser()?->getUID();
-		if ($userId === null) {
-			return [];
-		}
 		// ViewTools caches only an answer, never a failure. Without this, every
 		// page load while the server is down (or the user has no token) would
 		// repeat the round trips and wait on the connect timeout.
-		$key = hash('sha256', $userId);
-		if ($this->failedListingCached($key)) {
+		$key = hash('sha256', $userId ?? '');
+		if ($userId === null || $this->failedListingCached($key)) {
 			return [];
 		}
 		try {

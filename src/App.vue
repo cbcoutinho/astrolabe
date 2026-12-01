@@ -1170,7 +1170,8 @@ export default {
 			const viewer = chooseViewer(result, this.viewerTools)
 			// The app viewer opens only when it can keep the passage in focus
 			// (§3); otherwise the chunk viewer, which focuses by offset, does.
-			if (viewer === 'app' && (this.focusFor(result) === null || !Number.isSafeInteger(Number(result.id)))) {
+			// A file id is plain digits: Number('') or Number(true) would read as 0 or 1.
+			if (viewer === 'app' && (this.focusFor(result) === null || !/^\d{1,15}$/.test(String(result.id)))) {
 				return 'chunk'
 			}
 			return viewer

@@ -83,7 +83,7 @@ final class ViewToolsTest extends TestCase {
 
 		$this->assertSame('ok_1', $params[0]);
 		$this->assertCount(32, $params);
-		$this->assertSame([], array_values(array_filter($params, static fn (string $p): bool => preg_match('/^[A-Za-z_][A-Za-z0-9_]{0,63}\z/', $p) !== 1)));
+		$this->assertSame([], array_values(array_filter($params, static fn (string $p): bool => preg_match('/^[A-Za-z_]\w{0,63}\z/', $p) !== 1)));
 	}
 
 	public function testLeavesOutEverythingTheViewMayNotCall(): void {

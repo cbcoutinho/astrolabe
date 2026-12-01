@@ -49,7 +49,7 @@ class ViewTools {
 	/** Room for a tool title in the host's confirmation. */
 	private const MAX_TITLE = 80;
 	/** An argument name worth passing to the page. */
-	private const PARAM_PATTERN = '/^[A-Za-z_][A-Za-z0-9_]{0,63}\z/';
+	private const PARAM_PATTERN = '/^[A-Za-z_]\w{0,63}\z/';
 	/** Most argument names kept per tool. */
 	private const MAX_PARAMS = 32;
 	/** An OAuth scope token as the MCP server names them (e.g. "files.read"). */

@@ -119,6 +119,6 @@ export async function initializedView(page: Page): Promise<Frame> {
 	return frame!
 }
 
-export async function hostCapabilities(frame: Frame): Promise<Record<string, unknown>> {
+export function hostCapabilities(frame: Frame): Promise<Record<string, unknown>> {
 	return frame.evaluate(() => (window as unknown as { initResult: { hostCapabilities: Record<string, unknown> } }).initResult.hostCapabilities)
 }
