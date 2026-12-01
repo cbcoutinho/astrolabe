@@ -1,0 +1,4 @@
+# Requests the owner's review when an agent's draft PR is marked ready for
+# review (GitHub requests code owners on the draft-to-ready transition).
+# This only requests review; it does not gate merges. See Deck card #1823.
+* @cbcoutinho
