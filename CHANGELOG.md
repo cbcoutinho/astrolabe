@@ -25,6 +25,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Requires external MCP server deployment
 - See documentation for setup: https://github.com/cbcoutinho/nextcloud-mcp-server
 
+## v0.53.0 (2026-12-01)
+
+### Feat
+
+- **links**: new passage links carry chunk_index (ADR-0001 rollout step 3)
+- **viewer**: choose each result's viewer in one place (ADR-0001 rollout step 2)
+- **mcp-app**: gate host capabilities and the app-viewer action on what is wired up
+
+### Fix
+
+- **viewer**: address review round 2 on viewer routing
+- **viewer**: address review round 1 on viewer routing
+- **mcp-app**: negative-cache a failed viewer listing per user
+- **mcp-app**: classify only tool-result text as a lost file
+
 ## v0.52.9 (2026-11-29)
 
 ### Fix
