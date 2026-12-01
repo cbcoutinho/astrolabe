@@ -95,7 +95,7 @@ final class AssistantCapabilitiesTest extends TestCase {
 
 	/**
 	 * The admin hint (ADR-0001 §4): a summary provider without a tool-calling one.
-	 * One decision over the two task types, so all four combinations are pinned.
+	 * One decision over the two task types: each combination is pinned, plus noise.
 	 */
 	public function testSummaryNeedsAToolCallingProviderOnlyWhenOneIsMissing(): void {
 		$cases = [
