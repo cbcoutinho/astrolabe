@@ -440,38 +440,11 @@ final class McpServerClientPactTest extends TestCase {
 	 * SAR case get: what the case page and the export progress read.
 	 */
 	public function testGetSarCaseHonoursTheContract(): void {
-		$matcher = new Matcher();
-		$config = $this->mockServerConfig();
+		$result = $this->getExportedSarCase(
+			'an exported SAR case 101 exists',
+			'a request for a SAR case',
+		);
 
-		$request = (new ConsumerRequest())
-			->setMethod('GET')
-			->setPath('/api/v1/sar/cases/101')
-			->setQuery(['offset' => '0', 'limit' => '200'])
-			->addHeader('Authorization', $matcher->regex('Bearer mint-token', 'Bearer .+'));
-
-		$body = self::sarCaseBody($matcher, 'ready_for_audit');
-		$body['latest_export'] = [
-			'state' => $matcher->regex('done', 'running|done|failed'),
-			'archive_path' => $matcher->like('/Team/SAR-1/exports/SAR-1-v1.zip'),
-			'total' => $matcher->integer(1),
-			'processed' => $matcher->integer(1),
-			'failed' => $matcher->integer(0),
-		];
-		$response = (new ProviderResponse())
-			->setStatus(200)
-			->addHeader('Content-Type', 'application/json')
-			->setBody($body);
-
-		$builder = new InteractionBuilder($config);
-		$builder
-			->given('an exported SAR case 101 exists')
-			->uponReceiving('a request for a SAR case')
-			->with($request)
-			->willRespondWith($response);
-
-		$result = $this->clientFor($config)->sarCases('GET', '/101', 'mint-token', null, ['offset' => 0, 'limit' => 200]);
-
-		$this->assertTrue($builder->verify(), 'Pact consumer verification failed');
 		$this->assertSame('ready_for_audit', $result['case']['state'] ?? null);
 		$this->assertSame('done', $result['latest_export']['state'] ?? null);
 	}
@@ -484,6 +457,34 @@ final class McpServerClientPactTest extends TestCase {
 	 */
 	public function testGetSarCaseWithRenderingCountsHonoursTheContract(): void {
 		$matcher = new Matcher();
+		$result = $this->getExportedSarCase(
+			'an exported SAR case 101 with rendering counts exists',
+			'a request for a SAR case whose export reports rendering counts',
+			[
+				'total' => $matcher->integer(2),
+				'processed' => $matcher->integer(2),
+				'rendering' => [
+					'original_layout' => $matcher->integer(1),
+					'text' => $matcher->integer(1),
+				],
+			],
+		);
+
+		$this->assertIsInt($result['latest_export']['rendering']['original_layout'] ?? null);
+		$this->assertIsInt($result['latest_export']['rendering']['text'] ?? null);
+	}
+
+	/**
+	 * Runs a GET /api/v1/sar/cases/101 interaction whose response carries a
+	 * finished `latest_export`, and returns what the client read.
+	 *
+	 * @param array<string, mixed> $latestExportFields fields that replace or
+	 *                                                 extend the default
+	 *                                                 `latest_export` fields
+	 * @return array<string, mixed>
+	 */
+	private function getExportedSarCase(string $providerState, string $description, array $latestExportFields = []): array {
+		$matcher = new Matcher();
 		$config = $this->mockServerConfig();
 
 		$request = (new ConsumerRequest())
@@ -493,17 +494,15 @@ final class McpServerClientPactTest extends TestCase {
 			->addHeader('Authorization', $matcher->regex('Bearer mint-token', 'Bearer .+'));
 
 		$body = self::sarCaseBody($matcher, 'ready_for_audit');
-		$body['latest_export'] = [
+		// array_merge keeps the default key order and replaces values in place,
+		// so the pact contents stay the same as with an inline array.
+		$body['latest_export'] = array_merge([
 			'state' => $matcher->regex('done', 'running|done|failed'),
 			'archive_path' => $matcher->like('/Team/SAR-1/exports/SAR-1-v1.zip'),
-			'total' => $matcher->integer(2),
-			'processed' => $matcher->integer(2),
+			'total' => $matcher->integer(1),
+			'processed' => $matcher->integer(1),
 			'failed' => $matcher->integer(0),
-			'rendering' => [
-				'original_layout' => $matcher->integer(1),
-				'text' => $matcher->integer(1),
-			],
-		];
+		], $latestExportFields);
 		$response = (new ProviderResponse())
 			->setStatus(200)
 			->addHeader('Content-Type', 'application/json')
@@ -511,16 +510,16 @@ final class McpServerClientPactTest extends TestCase {
 
 		$builder = new InteractionBuilder($config);
 		$builder
-			->given('an exported SAR case 101 with rendering counts exists')
-			->uponReceiving('a request for a SAR case whose export reports rendering counts')
+			->given($providerState)
+			->uponReceiving($description)
 			->with($request)
 			->willRespondWith($response);
 
 		$result = $this->clientFor($config)->sarCases('GET', '/101', 'mint-token', null, ['offset' => 0, 'limit' => 200]);
 
 		$this->assertTrue($builder->verify(), 'Pact consumer verification failed');
-		$this->assertIsInt($result['latest_export']['rendering']['original_layout'] ?? null);
-		$this->assertIsInt($result['latest_export']['rendering']['text'] ?? null);
+
+		return $result;
 	}
 
 	/**
