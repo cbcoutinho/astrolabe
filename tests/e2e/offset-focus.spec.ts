@@ -7,7 +7,9 @@
  * viewer-routing.spec.ts proves Astrolabe's handling with the server stubbed.
  * This spec checks the server's half with nothing stubbed: open_document takes
  * a passage's chunk_start/chunk_end and echoes the chunk it resolved as
- * structuredContent.focus_chunk, or null when the offsets match no chunk.
+ * structuredContent.focus_chunk, or null when the offsets match no chunk. The
+ * view then reads the PDF in pages (read_document_bytes with offset, 0.233.0+)
+ * through Astrolabe's tool proxy.
  *
  * Files are indexed only when they carry the server's `vector-index` system
  * tag, so the spec uploads a small text PDF, tags it, and waits for it to show
@@ -150,10 +152,21 @@ test.describe('Focus by offset on the real MCP server', () => {
 		await completeAuthorization(page)
 		const hit = await indexedPassage(page, fileId)
 
+		// The view fetches the PDF itself, through the host's tool proxy.
+		const bytes = page.waitForResponse((r) => r.url().includes('/api/v1/mcp-app/tools/call')
+			&& (r.request().postData() ?? '').includes('"read_document_bytes"'))
 		const focused = await openLink(page, fileId, hit.chunk_start_offset, hit.chunk_end_offset)
 		// Resolved to the very chunk the search hit came from, not just any chunk.
 		expect(focused.focus_chunk).toBe(hit.chunk_index)
 		await expect(page.locator('iframe').first()).toBeVisible()
+
+		// A paged read (ADR-043 §5) answers with its window of the file, not the
+		// whole file: the proxy passes the paged result through unchanged.
+		const read = await bytes
+		expect(read.status()).toBe(200)
+		const page0 = (await read.json()).structuredContent ?? {}
+		expect(page0).toMatchObject({ offset: 0, length: expect.any(Number), size: expect.any(Number), etag: expect.any(String) })
+		expect(page0.length).toBeLessThanOrEqual(page0.size)
 		await expect(page.locator('.mcp-app-notice')).toHaveCount(0)
 
 		// One past the passage's end: ADR-043 §5 resolves offsets only on an exact
