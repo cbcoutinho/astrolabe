@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace OCA\Astrolabe\Service\Assistant;
 
 use OCA\Astrolabe\AppInfo\Application;
+use OCA\Astrolabe\Service\ChunkLink;
 use OCP\IURLGenerator;
 
 /**
@@ -230,6 +231,13 @@ final class CitationCollector {
 			if (is_int($value) || (is_string($value) && $value !== '')) {
 				$params[$to] = (string)$value;
 			}
+		}
+
+		// The chunk's index next to its offsets, so the link opens focused on
+		// servers that take offsets and on those that don't (ADR-0001 §3).
+		$chunkIndex = ChunkLink::index($row['chunk_index'] ?? null);
+		if ($chunkIndex !== null) {
+			$params['chunk_index'] = (string)$chunkIndex;
 		}
 
 		// Identifiers the viewer's access check needs for non-file types.

@@ -254,6 +254,24 @@ final class SemanticSearchProviderTest extends TestCase {
 		$this->assertSame([true], $this->rerankAttempts(['error' => 'timed out']));
 	}
 
+	public function testAResultLinkCarriesTheChunkIndexNextToTheOffsets(): void {
+		$this->stubStoredAlgorithm('hybrid');
+		$provider = $this->providerAdvertising(['semantic', 'bm25', 'hybrid']);
+		$this->client->method('searchForUnifiedSearch')->willReturn(['results' => [
+			['id' => 5, 'doc_type' => 'note', 'title' => 'T', 'chunk_index' => 2, 'chunk_start_offset' => 10, 'chunk_end_offset' => 90],
+			['id' => 6, 'doc_type' => 'note', 'title' => 'U', 'chunk_index' => '2x', 'chunk_start_offset' => 0, 'chunk_end_offset' => 9],
+		], 'total_found' => 2]);
+
+		$entries = $provider->search($this->user(), $this->query())->jsonSerialize()['entries'];
+
+		// Focused on servers either side of offset support (ADR-0001 §3).
+		parse_str((string)parse_url($entries[0]->jsonSerialize()['resourceUrl'], PHP_URL_QUERY), $first);
+		$this->assertSame(['10', '90', '2'], [$first['chunk_start'], $first['chunk_end'], $first['chunk_index']]);
+		// An index the page would not accept is left out.
+		parse_str((string)parse_url($entries[1]->jsonSerialize()['resourceUrl'], PHP_URL_QUERY), $second);
+		$this->assertArrayNotHasKey('chunk_index', $second);
+	}
+
 	/**
 	 * The subline (shown when a row has no chunk/page metadata) reports the
 	 * calibrated relevance, not the raw fused score near 0.033.

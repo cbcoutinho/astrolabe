@@ -53,6 +53,32 @@ final class CitationCollectorTest extends TestCase {
 		$this->assertStringContainsString('chunk_end=460', $markdown);
 	}
 
+	public function testACitationCarriesTheChunkIndexNextToTheOffsets(): void {
+		$collector = $this->collector();
+		$collector->collect('nc_semantic_search', $this->searchResult([
+			'id' => 42,
+			'doc_type' => 'file',
+			'title' => 'Report',
+			'chunk_index' => 3,
+			'chunk_start_offset' => 120,
+			'chunk_end_offset' => 460,
+		], [
+			'id' => 43,
+			'doc_type' => 'file',
+			'title' => 'Other',
+			'chunk_index' => -1,
+			'chunk_start_offset' => 0,
+			'chunk_end_offset' => 9,
+		]));
+
+		$markdown = $collector->markdown();
+		// Focused on servers either side of offset support (ADR-0001 §3).
+		$this->assertMatchesRegularExpression('/doc_id=42[^)]*chunk_index=3/', $markdown);
+		$this->assertStringContainsString('chunk_start=120', $markdown);
+		// An index the page would not accept is left out, not passed on.
+		$this->assertDoesNotMatchRegularExpression('/doc_id=43[^)]*chunk_index/', $markdown);
+	}
+
 	/**
 	 * The whole point: prose from the model is not a citation. Only a structured
 	 * tool result produces one.

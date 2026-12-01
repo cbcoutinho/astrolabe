@@ -208,4 +208,34 @@ test.describe('Astrolabe search options', () => {
 		const entryTitles: string[] = data.entries.map((e: { title: string }) => e.title)
 		expect(entryTitles.some((t) => t.includes(LONG_NOTE))).toBe(true)
 	})
+
+	test('a global search result link carries chunk_index and opens focused', async ({ authenticatedPage: page }) => {
+		test.setTimeout(360_000)
+		await completeAuthorization(page)
+		await waitForIndexing()
+
+		const res = await page.request.get('/ocs/v2.php/search/providers/astrolabe_semantic/search', {
+			params: { term: QUERY },
+			headers: { 'OCS-APIRequest': 'true', Accept: 'application/json' },
+		})
+		expect(res.status()).toBe(200)
+		const entry = (await res.json()).ocs.data.entries
+			.find((e: { title: string }) => e.title.includes(LONG_NOTE)) as { resourceUrl: string } | undefined
+		expect(entry, 'the indexed note is found').toBeTruthy()
+		// New links carry the chunk's index next to its offsets (ADR-0001 §3),
+		// so they open focused on servers with and without offset support.
+		const link = new URL(entry!.resourceUrl, page.url())
+		expect(link.searchParams.get('chunk_index')).toMatch(/^\d+$/)
+		const start = link.searchParams.get('chunk_start')
+		const end = link.searchParams.get('chunk_end')
+		expect(start).toMatch(/^\d+$/)
+		expect(end).toMatch(/^\d+$/)
+
+		// A note opens in the chunk viewer, focused on the link's passage.
+		const context = page.waitForRequest((r) => r.url().includes('/apps/astrolabe/api/chunk-context'))
+		await page.goto(link.pathname + link.search)
+		const asked = new URL((await context).url()).searchParams
+		expect([asked.get('start'), asked.get('end')]).toEqual([start, end])
+		await expect(page.locator('.mcp-modal-overlay')).toBeVisible()
+	})
 })
