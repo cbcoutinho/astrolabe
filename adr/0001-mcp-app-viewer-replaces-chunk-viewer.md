@@ -93,8 +93,8 @@ It lives in `src/utils/` and gets unit and property tests.
 | # | Result | Server listing | Opens |
 |---|---|---|---|
 | 1 | non-file | anything | Chunk viewer, until the record view is listed |
-| 2 | file | viewer not listed, or the listing failed | Chunk viewer |
-| 3 | file, image hit | paged `read_document_bytes` (`offset` in its `inputSchema`) | App viewer (renders the image) |
+| 2 | file, not an image hit | viewer not listed, or the listing failed | Chunk viewer |
+| 3 | file, image hit | viewer listed, with paged `read_document_bytes` (`offset` in its `inputSchema`) | App viewer (renders the image) |
 | 4 | file, image hit | otherwise | Thumbnail only, no Open action (as today: the chunk viewer never opens image hits) |
 | 5 | file, PDF, known size > 25 MB | `read_document_bytes` without `offset` | Chunk viewer |
 | 6 | file, PDF | otherwise | App viewer |
@@ -103,6 +103,10 @@ It lives in `src/utils/` and gets unit and property tests.
 | 9 | file, other | otherwise | Chunk viewer (it shows more than excerpts) |
 
 Notes on the rules:
+- **Rule 2 excludes image hits.** An image hit has no passage, so the chunk
+  viewer never opens it. Without the exclusion, rule 2 would send image hits
+  to the chunk viewer on every server that doesn't list the viewer, which
+  contradicts rule 4. Those hits fall through to rule 4 and stay thumbnails.
 - **The 25 MB in rule 5** is the server's limit for an *unpaged* read
   (`MAX_BYTES` in nextcloud-mcp-server's `document_viewer.py`, as of commit
   `97043539`). No schema

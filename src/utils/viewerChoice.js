@@ -98,8 +98,8 @@ function rendersTables() {
  * Which viewer opens a search result. First match wins:
  *
  * 1. non-file → chunk viewer (until the record view is listed)
- * 2. file, viewer not listed (or the listing failed) → chunk viewer
- * 3. image hit, paged byte reads → app viewer
+ * 2. file that is not an image hit, viewer not listed (or the listing failed) → chunk viewer
+ * 3. image hit, viewer listed with paged byte reads → app viewer
  * 4. image hit otherwise → thumbnail only, no Open action
  * 5. PDF over the unpaged limit on an unpaged server → chunk viewer
  * 6. PDF → app viewer
@@ -107,11 +107,9 @@ function rendersTables() {
  * 8. other file with text mode listed → app viewer
  * 9. other file → chunk viewer
  *
- * Image hits (3, 4) are checked before the listing (2): an image hit has no
- * passage, so the chunk viewer never opens it, whatever the server lists.
- * Rule 4's "as today" and §2's "rule 4 excepted" say as much; taking rule 2
- * first would send image hits to the chunk viewer on any server without the
- * viewer.
+ * Image hits are checked first in code, which matches rule 2 excluding them:
+ * an image hit has no passage, so the chunk viewer never opens it, whatever
+ * the server lists.
  *
  * @param {object} result a search result (or the minimal one a link builds)
  * @param {Map<string, Set<string>>} tools from listing()
