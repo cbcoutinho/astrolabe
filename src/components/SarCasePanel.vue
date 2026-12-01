@@ -101,6 +101,9 @@
 			<NcNoteCard v-if="current.case.state === 'exporting' && current.latest_export" type="info">
 				<p>{{ t('astrolabe', 'Redacting: {processed} of {total} documents', { processed: current.latest_export.processed, total: current.latest_export.total }) }}</p>
 			</NcNoteCard>
+			<p v-if="rendering" class="sar-muted">
+				{{ t('astrolabe', 'Original layout: {originalLayout} · Text only: {text}', rendering) }}
+			</p>
 			<ul class="sar-exports">
 				<li v-for="e in current.case.exports" :key="e.version">
 					v{{ e.version }} · {{ exportLabel(e) }}
@@ -132,6 +135,7 @@ import NcNoteCard from '@nextcloud/vue/components/NcNoteCard'
 import NcTextArea from '@nextcloud/vue/components/NcTextArea'
 import NcTextField from '@nextcloud/vue/components/NcTextField'
 import Close from 'vue-material-design-icons/Close.vue'
+import { renderingCounts } from '../utils/sarRendering.js'
 
 const props = defineProps({
 	caseId: { type: Number, required: true },
@@ -151,6 +155,9 @@ const descriptionText = ref('')
 let pollTimer = null
 
 const isOpen = computed(() => current.value?.case.state === 'open')
+// How the latest finished export rendered its documents; null hides the line
+// (older servers send no counts, and a running export has none yet).
+const rendering = computed(() => current.value?.case.state === 'exporting' ? null : renderingCounts(current.value?.latest_export))
 const subjectLines = computed(() => subjectText.value.split('\n').map((s) => s.trim()).filter(Boolean))
 const detailsChanged = computed(() => current.value !== null && (
 	subjectLines.value.join('\n') !== current.value.case.subject.join('\n')

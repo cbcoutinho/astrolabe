@@ -477,6 +477,53 @@ final class McpServerClientPactTest extends TestCase {
 	}
 
 	/**
+	 * SAR case get from a server that reports rendering methods: how many
+	 * exported documents kept their original layout (redacted in place) and
+	 * how many were rendered from text. The case panel shows both counts.
+	 * Older servers omit `rendering`; the panel then hides the line.
+	 */
+	public function testGetSarCaseWithRenderingCountsHonoursTheContract(): void {
+		$matcher = new Matcher();
+		$config = $this->mockServerConfig();
+
+		$request = (new ConsumerRequest())
+			->setMethod('GET')
+			->setPath('/api/v1/sar/cases/101')
+			->setQuery(['offset' => '0', 'limit' => '200'])
+			->addHeader('Authorization', $matcher->regex('Bearer mint-token', 'Bearer .+'));
+
+		$body = self::sarCaseBody($matcher, 'ready_for_audit');
+		$body['latest_export'] = [
+			'state' => $matcher->regex('done', 'running|done|failed'),
+			'archive_path' => $matcher->like('/Team/SAR-1/exports/SAR-1-v1.zip'),
+			'total' => $matcher->integer(2),
+			'processed' => $matcher->integer(2),
+			'failed' => $matcher->integer(0),
+			'rendering' => [
+				'original_layout' => $matcher->integer(1),
+				'text' => $matcher->integer(1),
+			],
+		];
+		$response = (new ProviderResponse())
+			->setStatus(200)
+			->addHeader('Content-Type', 'application/json')
+			->setBody($body);
+
+		$builder = new InteractionBuilder($config);
+		$builder
+			->given('an exported SAR case 101 with rendering counts exists')
+			->uponReceiving('a request for a SAR case whose export reports rendering counts')
+			->with($request)
+			->willRespondWith($response);
+
+		$result = $this->clientFor($config)->sarCases('GET', '/101', 'mint-token', null, ['offset' => 0, 'limit' => 200]);
+
+		$this->assertTrue($builder->verify(), 'Pact consumer verification failed');
+		$this->assertIsInt($result['latest_export']['rendering']['original_layout'] ?? null);
+		$this->assertIsInt($result['latest_export']['rendering']['text'] ?? null);
+	}
+
+	/**
 	 * Chunk context for a document the index does not hold: 404, which the app
 	 * passes through so the viewer can say the document is no longer indexed.
 	 */
