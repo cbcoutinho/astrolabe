@@ -80,8 +80,6 @@ final class McpJsonRpcPactTest extends TestCase {
 			->setBody($body);
 	}
 
-	// protocolVersion is pinned on both sides: McpClientFactory pins 2025-11-25.
-	// Moving to another revision changes this pact, which is the point.
 	/**
 	 * The handshake every connection makes: initialize, then the initialized
 	 * notification. The server is stateless, so it sends no Mcp-Session-Id and
@@ -95,6 +93,8 @@ final class McpJsonRpcPactTest extends TestCase {
 				'id' => $this->m->integer(1),
 				'method' => 'initialize',
 				'params' => [
+					// Pinned on purpose: McpClientFactory pins this revision, and moving
+					// to another one changes this pact.
 					'protocolVersion' => '2025-11-25',
 					// The MCP Apps extension: without it the server offers no app tools.
 					'capabilities' => ['extensions' => ['io.modelcontextprotocol/ui' => ['mimeTypes' => ['text/html;profile=mcp-app']]]],
