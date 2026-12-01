@@ -7,6 +7,7 @@ namespace OCA\Astrolabe\Search;
 use OCA\Astrolabe\AppInfo\Application;
 use OCA\Astrolabe\Service\Access\AccessDecision;
 use OCA\Astrolabe\Service\Access\DocumentAccessService;
+use OCA\Astrolabe\Service\ChunkLink;
 use OCA\Astrolabe\Service\McpServerClient;
 use OCA\Astrolabe\Service\McpTokenMinter;
 use OCA\Astrolabe\Service\McpTokenMintException;
@@ -388,6 +389,12 @@ class SemanticSearchProvider implements IProvider {
 				'chunk_start' => $chunkStart,
 				'chunk_end' => $chunkEnd,
 			];
+			// The chunk's index next to its offsets, so the link opens focused on
+			// servers that take offsets and on those that don't (ADR-0001 §3).
+			$chunkIndex = ChunkLink::index($result['chunk_index'] ?? null);
+			if ($chunkIndex !== null) {
+				$params['chunk_index'] = $chunkIndex;
+			}
 
 			// Add optional metadata
 			if (isset($result['title'])) {
