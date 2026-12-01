@@ -55,7 +55,11 @@ async function dav(path: string, init: RequestInit): Promise<Response> {
 	return fetch(`${NC}/remote.php/dav${path}`, { ...init, headers: { Authorization: ADMIN_AUTH, ...init.headers } })
 }
 
-/** The id of the `vector-index` tag, created if the instance has none yet. */
+/**
+ * The id of the `vector-index` tag, created if the instance has none yet. The
+ * server matches the tag by name only (VECTOR_SYNC_TAG); visibility doesn't
+ * matter to it, and a visible tag is what a user would apply in Files.
+ */
 async function indexTagId(): Promise<string> {
 	const created = await dav('/systemtags/', {
 		method: 'POST',
@@ -93,7 +97,7 @@ async function uploadTaggedPdf(): Promise<number> {
 	return fileId
 }
 
-interface Hit { id: number | string, doc_type: string, chunk_start_offset: number, chunk_end_offset: number }
+interface Hit { id: number | string, doc_type: string, chunk_index: number, chunk_start_offset: number, chunk_end_offset: number }
 
 /** Search until the server has indexed the PDF, and return its first passage. */
 async function indexedPassage(page: Page, fileId: number): Promise<Hit> {
@@ -147,11 +151,13 @@ test.describe('Focus by offset on the real MCP server', () => {
 		const hit = await indexedPassage(page, fileId)
 
 		const focused = await openLink(page, fileId, hit.chunk_start_offset, hit.chunk_end_offset)
-		expect(focused.focus_chunk).toEqual(expect.any(Number))
+		// Resolved to the very chunk the search hit came from, not just any chunk.
+		expect(focused.focus_chunk).toBe(hit.chunk_index)
 		await expect(page.locator('iframe').first()).toBeVisible()
 		await expect(page.locator('.mcp-app-notice')).toHaveCount(0)
 
-		// One past the passage's end: no stored chunk has those offsets.
+		// One past the passage's end: ADR-043 §5 resolves offsets only on an exact
+		// match with a stored chunk, so nothing matches and focus_chunk is null.
 		const stale = await openLink(page, fileId, hit.chunk_start_offset, hit.chunk_end_offset + 1)
 		expect(stale.focus_chunk).toBeNull()
 		await expect(page.locator('.mcp-app-notice')).toContainText('could not be found in the current version')
