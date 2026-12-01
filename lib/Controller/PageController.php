@@ -131,6 +131,7 @@ class PageController extends Controller {
 			return [];
 		}
 		try {
+			// array_map keeps the tool names as keys: { name: [argument names] }.
 			return array_map(
 				static fn (array $tool): array => $tool['params'],
 				$this->viewTools->forView($userId, ViewTools::DOCUMENT_VIEWER_URI),

@@ -199,6 +199,8 @@ test('links: the shapes, pinned', () => {
 	assert.equal(parseLink(new URLSearchParams('doc_type=file&doc_id=42&chunk_start=10')), null)
 	assert.equal(parseLink(new URLSearchParams('')), null)
 	assert.equal(parseLink(new URLSearchParams('app_file_id=12abc')), null)
+	// The alias wins over chunk parameters in the same URL: it names the file outright.
+	assert.deepEqual(parseLink(new URLSearchParams('app_file_id=7&doc_type=note&doc_id=9&chunk_start=0&chunk_end=5')), { kind: 'file', fileId: 7, chunkIndex: null })
 })
 
 test('a focus is missed only when one was asked for and the server echoed none', () => {
