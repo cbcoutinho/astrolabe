@@ -5,21 +5,19 @@
 		<div class="mcp-result-header">
 			<span class="mcp-result-type">{{ result.doc_type || 'unknown' }}</span>
 			<div class="mcp-result-actions">
+				<!-- One action; which viewer it opens is decided in one place
+					(ADR-0001 §2). An image hit the app viewer cannot render has
+					none: its thumbnail opens the file instead. -->
 				<NcButton
-					v-if="!isImageHit"
+					v-if="viewer !== 'thumbnail'"
 					variant="tertiary"
-					:aria-label="t('astrolabe', 'Show Chunk')"
-					@click="$emit('view', result)">
+					class="mcp-open-result"
+					:data-viewer="viewer"
+					@click="$emit('open', result)">
 					<template #icon>
 						<Eye :size="18" />
 					</template>
-					{{ t('astrolabe', 'Show Chunk') }}
-				</NcButton>
-				<NcButton
-					v-if="appViewerListed && result.doc_type === 'file'"
-					variant="tertiary"
-					@click="$emit('openApp', { fileId: parseInt(result.id, 10), chunkIndex: result.chunk_index ?? null })">
-					{{ t('astrolabe', 'Open in App') }}
+					{{ t('astrolabe', 'Open') }}
 				</NcButton>
 				<NcButton
 					v-if="sarCollecting"
@@ -141,10 +139,10 @@ export default {
 			default: false,
 		},
 
-		/** The server's listing confirms the MCP App viewer: offer "Open in App" on files. */
-		appViewerListed: {
-			type: Boolean,
-			default: false,
+		/** Which viewer the Open action opens: chooseViewer() in utils/viewerChoice.js. */
+		viewer: {
+			type: String,
+			default: 'chunk',
 		},
 
 		/** The image preview failed to load before: show no thumbnail. */
@@ -154,7 +152,7 @@ export default {
 		},
 	},
 
-	emits: ['view', 'openApp', 'addToSar', 'previewError'],
+	emits: ['open', 'addToSar', 'previewError'],
 
 	computed: {
 		// ADR-042 image hit: matched by what the picture shows, so it has no

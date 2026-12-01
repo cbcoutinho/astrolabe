@@ -169,7 +169,7 @@
 						:queryCoords="queryCoords"
 						:scoreRange="scoreRange"
 						:uncalibratedRange="uncalibratedRange"
-						@select="viewChunk" />
+						@select="openResult" />
 
 					<div class="mcp-results-list">
 						<SearchResultItem
@@ -180,9 +180,8 @@
 							:sarCollecting="sarCollecting"
 							:inSar="inSar(result)"
 							:previewBroken="!!brokenPreviews[result.id]"
-							:appViewerListed="mcpAppListed"
-							@view="viewChunk"
-							@openApp="mcpApp = $event"
+							:viewer="viewerFor(result)"
+							@open="openResult"
 							@addToSar="addToSar"
 							@previewError="brokenPreviews[$event.id] = true" />
 					</div>
@@ -255,8 +254,9 @@
 
 		<McpAppHost
 			v-if="mcpApp"
+			:key="mcpApp.fileId + ':' + JSON.stringify(mcpApp.focus)"
 			:fileId="mcpApp.fileId"
-			:chunkIndex="mcpApp.chunkIndex"
+			:focus="mcpApp.focus"
 			:agentAvailable="agentAvailable"
 			@close="mcpApp = null" />
 	</NcContent>
@@ -268,6 +268,7 @@ import axios from '@nextcloud/axios'
 import { showError } from '@nextcloud/dialogs'
 import { loadState } from '@nextcloud/initial-state'
 import { generateUrl } from '@nextcloud/router'
+import { markRaw } from 'vue'
 import NcAppContent from '@nextcloud/vue/components/NcAppContent'
 import NcAppNavigation from '@nextcloud/vue/components/NcAppNavigation'
 import NcAppNavigationItem from '@nextcloud/vue/components/NcAppNavigationItem'
@@ -291,9 +292,10 @@ import SarCases from './components/SarCases.vue'
 import SearchForm from './components/SearchForm.vue'
 import SearchResultItem from './components/SearchResultItem.vue'
 import SearchResultsPlot from './components/SearchResultsPlot.vue'
-import { isViewerListed } from './utils/mcpAppHost.js'
+import { documentUrl } from './utils/documentUrl.js'
 import { hasUncalibrated as anyUncalibrated, scoreRange as computeScoreRange, displayRelevance, relevancePredicate, UNCALIBRATED } from './utils/relevance.js'
 import { pathFilterApplicable, toRfc3339 } from './utils/searchFilters.js'
+import { appFocus, chooseViewer, listing, parseLink } from './utils/viewerChoice.js'
 
 // The active SAR case is a per-browser convenience; the case itself is on the
 // server. Storage can be unavailable (private windows), so both are guarded.
@@ -434,11 +436,12 @@ export default {
 			coordinates: [],
 			queryCoords: [],
 			showQueryPoint: true,
-			// MCP App host (POC): { fileId, chunkIndex } or null
+			// The open MCP App viewer: { fileId, focus } (focus as appFocus() returns it), or null.
 			mcpApp: null,
-			// ADR-0001 §5: the app-viewer action shows only when the server's
-			// cached listing confirms the viewer; otherwise "Show Chunk" remains.
-			mcpAppListed: isViewerListed(appConfig.mcpAppTools),
+			// The server's cached viewer listing (tool => argument names), from
+			// which chooseViewer() picks each result's viewer (ADR-0001 §2). A
+			// failed or empty listing keeps every result on the chunk viewer.
+			viewerTools: markRaw(listing(appConfig.mcpAppTools)),
 			// Whether the agent answers the viewer's Summarize/Ask, as this page
 			// loaded it (kept until reload; a stale value fails in the answers panel).
 			agentAvailable: appConfig.agentAvailable === true,
@@ -670,24 +673,24 @@ export default {
 		handleUrlParameters() {
 			// Parse URL parameters
 			const urlParams = new URLSearchParams(window.location.search)
-			// POC debug route: ?app_file_id=<fileid>[&chunk_index=<n>] opens the MCP App
-			if (urlParams.get('app_file_id')) {
-				const ci = urlParams.get('chunk_index')
-				this.mcpApp = { fileId: parseInt(urlParams.get('app_file_id'), 10), chunkIndex: ci === null ? null : parseInt(ci, 10) }
+			const link = parseLink(urlParams)
+			// ?app_file_id=<fileid>[&chunk_index=<n>]: a supported alias that opens
+			// the MCP App viewer directly. The reference widget and stored
+			// assistant answers link this way (ADR-0001 §3).
+			if (link?.kind === 'file') {
+				this.mcpApp = { fileId: link.fileId, focus: link.chunkIndex === null ? {} : { chunk_index: link.chunkIndex } }
 			}
-			const docType = urlParams.get('doc_type')
-			const docId = urlParams.get('doc_id')
-			const chunkStart = urlParams.get('chunk_start')
-			const chunkEnd = urlParams.get('chunk_end')
 
-			// If we have chunk parameters, open the viewer
-			if (docType && docId && chunkStart !== null && chunkEnd !== null) {
+			// A chunk link (?doc_type&doc_id&chunk_start&chunk_end…), including
+			// every one already shared: it opens through the same choice as a
+			// search result, keeping its focus (ADR-0001 §3).
+			if (link?.kind === 'chunk') {
 				// Construct a minimal result object
 				const result = {
-					doc_type: docType,
-					id: parseInt(docId, 10),
-					chunk_start_offset: parseInt(chunkStart, 10),
-					chunk_end_offset: parseInt(chunkEnd, 10),
+					doc_type: link.docType,
+					id: link.docId,
+					chunk_start_offset: link.chunkStart,
+					chunk_end_offset: link.chunkEnd,
 					title: urlParams.get('title') || this.t('astrolabe', 'Chunk Viewer'),
 					metadata: {},
 				}
@@ -701,9 +704,8 @@ export default {
 				if (pageNumber) {
 					result.page_number = parseInt(pageNumber, 10)
 				}
-				const chunkIndex = urlParams.get('chunk_index')
-				if (chunkIndex !== null) {
-					result.chunk_index = parseInt(chunkIndex, 10)
+				if (link.chunkIndex !== null) {
+					result.chunk_index = link.chunkIndex
 				}
 				const totalChunks = urlParams.get('total_chunks')
 				if (totalChunks !== null) {
@@ -725,9 +727,8 @@ export default {
 					result.metadata.calendar_uri = calendarUri
 				}
 
-				// Open the chunk viewer
 				this.$nextTick(() => {
-					this.viewChunk(result)
+					this.openResult(result)
 				})
 
 				// Clear URL parameters to avoid reopening on navigation
@@ -1159,7 +1160,42 @@ export default {
 			window.location.href = generateUrl('/settings/user/astrolabe')
 		},
 
-		viewChunk(result) {
+		/**
+		 * Which viewer a result's Open action opens (ADR-0001 §2).
+		 *
+		 * @param {object} result a search result
+		 * @return {'app'|'chunk'|'thumbnail'}
+		 */
+		viewerFor(result) {
+			return chooseViewer(result, this.viewerTools)
+		},
+
+		/**
+		 * Open a search result, a plot point or a link in the viewer §2 picks.
+		 * The app viewer opens only when it can keep the passage in focus (§3);
+		 * otherwise the chunk viewer, which focuses by offset, opens instead.
+		 *
+		 * @param {object} result a search result, or the minimal one a link builds
+		 */
+		openResult(result) {
+			const viewer = this.viewerFor(result)
+			if (viewer === 'thumbnail') {
+				// As the thumbnail does: no viewer renders it, so open the file.
+				window.open(documentUrl(result, generateUrl), '_blank')
+				return
+			}
+			if (viewer === 'app') {
+				const focus = appFocus({
+					chunkStart: result.chunk_start_offset ?? null,
+					chunkEnd: result.chunk_end_offset ?? null,
+					chunkIndex: result.chunk_index ?? null,
+				}, this.viewerTools)
+				const fileId = Number(result.id)
+				if (focus !== null && Number.isSafeInteger(fileId)) {
+					this.mcpApp = { fileId, focus }
+					return
+				}
+			}
 			this.$refs.documentViewer.open(result)
 		},
 	},

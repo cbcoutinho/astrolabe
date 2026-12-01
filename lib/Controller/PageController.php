@@ -80,9 +80,10 @@ class PageController extends Controller {
 			// host advertises `message` and `updateModelContext` only then
 			// (ADR-0001 §5). An open page keeps this value until it is reloaded.
 			'agentAvailable' => $this->assistantCapabilities->isAgentAvailable(),
-			// The tools the MCP server lists for the document viewer. The page
-			// offers the app viewer only when this names its launch tool; any
-			// failure is an empty list, which keeps "Show Chunk" alone.
+			// The tools the MCP server lists for the document viewer, each with
+			// its argument names. The page decides the viewer from these
+			// (ADR-0001 §2); any failure is an empty listing, which keeps every
+			// result on the chunk viewer.
 			'mcpAppTools' => $this->viewerTools(),
 		]);
 
@@ -114,11 +115,11 @@ class PageController extends Controller {
 	}
 
 	/**
-	 * The tool names in the cached {@see ViewTools} listing for the document
-	 * viewer. Never throws: an unreachable server, a user without a token, or
+	 * Tool name => argument names, from the cached {@see ViewTools} listing for
+	 * the document viewer. Never throws: an unreachable server, a user without a token, or
 	 * any other failure is "not listed", so rendering the page cannot fail.
 	 *
-	 * @return list<string>
+	 * @return array<string, list<string>>
 	 */
 	private function viewerTools(): array {
 		$userId = $this->userSession->getUser()?->getUID();
@@ -133,7 +134,10 @@ class PageController extends Controller {
 			return [];
 		}
 		try {
-			return array_keys($this->viewTools->forView($userId, ViewTools::DOCUMENT_VIEWER_URI));
+			return array_map(
+				static fn (array $tool): array => $tool['params'],
+				$this->viewTools->forView($userId, ViewTools::DOCUMENT_VIEWER_URI),
+			);
 		} catch (\Throwable $e) {
 			$this->logger->info('The MCP App viewer is not offered: its tools could not be listed', [
 				'exception' => $e,

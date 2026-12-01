@@ -51,11 +51,39 @@ final class ViewToolsTest extends TestCase {
 
 		$this->assertSame([
 			// No title published: the host falls back to the name.
-			'open_document' => ['scopes' => 'files.read', 'write' => false, 'title' => 'open_document'],
-			'preview_changes' => ['scopes' => 'files.read', 'write' => false, 'title' => 'preview_changes'],
+			'open_document' => ['scopes' => 'files.read', 'write' => false, 'title' => 'open_document', 'params' => []],
+			'preview_changes' => ['scopes' => 'files.read', 'write' => false, 'title' => 'preview_changes', 'params' => []],
 			// No readOnlyHint is not "read-only": the host confirms it.
-			'apply_changes' => ['scopes' => 'files.read files.write', 'write' => true, 'title' => 'Save a Changed Copy'],
+			'apply_changes' => ['scopes' => 'files.read files.write', 'write' => true, 'title' => 'Save a Changed Copy', 'params' => []],
 		], $tools);
+	}
+
+	public function testKeepsTheArgumentNamesThePageProbes(): void {
+		$paged = new Tool('read_document_bytes', null, ['type' => 'object', 'properties' => [
+			'file_id' => ['type' => 'integer'],
+			'offset' => ['type' => 'integer'],
+			'length' => ['type' => 'integer'],
+		]], null, new ToolAnnotations(readOnlyHint: true), null, self::viewerMeta(['files.read']));
+
+		$tools = ViewTools::fromListing([$paged, self::tool('open_document', self::viewerMeta(['files.read']))], self::URI);
+
+		$this->assertSame(['file_id', 'offset', 'length'], $tools['read_document_bytes']['params']);
+		// No properties published: nothing to probe.
+		$this->assertSame([], $tools['open_document']['params']);
+	}
+
+	public function testArgumentNamesAreOnlyWellFormedNamesCappedInCount(): void {
+		$properties = ['ok_1' => [], 'has space' => [], '' => [], '7' => [], str_repeat('a', 65) => [], 'x.y' => []];
+		for ($i = 0; $i < 40; $i++) {
+			$properties["p$i"] = [];
+		}
+		$tool = new Tool('t', null, ['type' => 'object', 'properties' => $properties], null, new ToolAnnotations(readOnlyHint: true), null, self::viewerMeta(['files.read']));
+
+		$params = ViewTools::fromListing([$tool], self::URI)['t']['params'];
+
+		$this->assertSame('ok_1', $params[0]);
+		$this->assertCount(32, $params);
+		$this->assertSame([], array_values(array_filter($params, static fn (string $p): bool => preg_match('/^[A-Za-z_][A-Za-z0-9_]{0,63}\z/', $p) !== 1)));
 	}
 
 	public function testLeavesOutEverythingTheViewMayNotCall(): void {
@@ -123,7 +151,7 @@ final class ViewToolsTest extends TestCase {
 
 		// The resource needs no scope; the listing asks for the published union.
 		$this->assertSame(['', 'files.read files.write'], $minted);
-		$this->assertSame(['preview_changes' => ['scopes' => 'files.read', 'write' => false, 'title' => 'preview_changes']], $first);
+		$this->assertSame(['preview_changes' => ['scopes' => 'files.read', 'write' => false, 'title' => 'preview_changes', 'params' => []]], $first);
 		$this->assertSame($first, $second);
 		$this->assertSame([300], $this->ttls);
 	}
@@ -176,10 +204,14 @@ final class ViewToolsTest extends TestCase {
 
 	public function testIsEntriesAcceptsOnlyWhatForViewReturns(): void {
 		$this->assertTrue(ViewTools::isEntries([]));
-		$this->assertTrue(ViewTools::isEntries(['t' => ['scopes' => 'files.read', 'write' => false, 'title' => 'T']]));
+		$this->assertTrue(ViewTools::isEntries(['t' => ['scopes' => 'files.read', 'write' => false, 'title' => 'T', 'params' => []]]));
 		$this->assertFalse(ViewTools::isEntries('x'));
-		$this->assertFalse(ViewTools::isEntries([['scopes' => 'files.read', 'write' => false, 'title' => 'T']]));
-		$this->assertFalse(ViewTools::isEntries(['t' => ['scopes' => 'files.read', 'write' => 'no', 'title' => 'T']]));
+		$this->assertFalse(ViewTools::isEntries([['scopes' => 'files.read', 'write' => false, 'title' => 'T', 'params' => []]]));
+		$this->assertFalse(ViewTools::isEntries(['t' => ['scopes' => 'files.read', 'write' => 'no', 'title' => 'T', 'params' => []]]));
+		// The v1 shape, without argument names, is looked up again.
+		$this->assertFalse(ViewTools::isEntries(['t' => ['scopes' => 'files.read', 'write' => false, 'title' => 'T']]));
+		$this->assertFalse(ViewTools::isEntries(['t' => ['scopes' => 'files.read', 'write' => false, 'title' => 'T', 'params' => ['a' => 'b']]]));
+		$this->assertFalse(ViewTools::isEntries(['t' => ['scopes' => 'files.read', 'write' => false, 'title' => 'T', 'params' => [1]]]));
 	}
 
 	/** @var list<int> TTLs the cache was written with. */

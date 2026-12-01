@@ -1,8 +1,10 @@
 // Decisions the MCP App host makes, kept pure so they can be unit-tested
 // (ADR-0001 §5, rollout step 1).
 
+import { LAUNCH_TOOL, listing } from './viewerChoice.js'
+
 /** The launch tool whose presence in the server's listing confirms the viewer. */
-export const VIEWER_LAUNCH_TOOL = 'open_document'
+export const VIEWER_LAUNCH_TOOL = LAUNCH_TOOL
 
 /**
  * The capabilities the host advertises in its ui/initialize result: only what
@@ -40,11 +42,12 @@ export function agentAvailableFrom(capabilities) {
  * Anything else (no listing, a failed one, an empty one) is "not listed", so
  * the page keeps only the chunk viewer.
  *
- * @param {unknown} tools tool names from initial state
+ * @param {unknown} tools the `mcpAppTools` initial state (name => argument
+ *   names, or a list of names)
  * @return {boolean}
  */
 export function isViewerListed(tools) {
-	return Array.isArray(tools) && tools.includes(VIEWER_LAUNCH_TOOL)
+	return listing(tools).has(VIEWER_LAUNCH_TOOL)
 }
 
 // Upstream wording for a file that is gone, or that this user may no longer

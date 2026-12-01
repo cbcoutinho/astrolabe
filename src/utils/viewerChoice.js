@@ -1,0 +1,220 @@
+// Which viewer opens a result, and how a link's focus reaches it, decided in
+// one place (ADR-0001 §2 and §3). Pure, so the rules are unit-tested; the Vue
+// components call these rather than deciding themselves.
+
+/** The viewer's launch tool: its presence in the listing confirms the viewer. */
+export const LAUNCH_TOOL = 'open_document'
+/** Byte reads; an `offset` argument means they are paged (ADR-043 §5). */
+export const BYTES_TOOL = 'read_document_bytes'
+/** Text mode for files other than PDFs and images (ADR-043 §5). */
+export const TEXT_TOOL = 'read_document_text'
+
+/**
+ * The largest PDF an unpaged server reads: `MAX_BYTES` in nextcloud-mcp-server's
+ * server/document_viewer.py (as of commit 97043539). No schema publishes it.
+ * It only matters for servers without paged reads, so it never needs to track
+ * later changes.
+ */
+export const UNPAGED_PDF_LIMIT = 25 * 1024 * 1024
+
+/**
+ * The listing from initial state as name => Set of argument names. Accepts the
+ * object PageController sends ({ name: [args] }) and a bare list of names.
+ * Anything else is an empty listing.
+ *
+ * @param {unknown} raw the `mcpAppTools` initial state
+ * @return {Map<string, Set<string>>}
+ */
+export function listing(raw) {
+	const tools = new Map()
+	if (Array.isArray(raw)) {
+		for (const name of raw) {
+			if (typeof name === 'string') {
+				tools.set(name, new Set())
+			}
+		}
+		return tools
+	}
+	if (raw && typeof raw === 'object') {
+		for (const [name, params] of Object.entries(raw)) {
+			tools.set(name, new Set(Array.isArray(params) ? params.filter((p) => typeof p === 'string') : []))
+		}
+	}
+	return tools
+}
+
+/**
+ * Whether a tool is listed and takes an argument.
+ *
+ * @param {Map<string, Set<string>>} tools from listing()
+ * @param {string} tool tool name
+ * @param {string} param argument name
+ * @return {boolean}
+ */
+function takes(tools, tool, param) {
+	return tools.get(tool)?.has(param) === true
+}
+
+function mimeType(result) {
+	const mime = result?.metadata?.mime_type ?? result?.mime_type
+	return typeof mime === 'string' ? mime.toLowerCase() : ''
+}
+
+function path(result) {
+	const p = result?.metadata?.path
+	return typeof p === 'string' ? p : ''
+}
+
+function isPdf(result) {
+	return mimeType(result) === 'application/pdf' || /\.pdf$/i.test(path(result))
+}
+
+function isCsv(result) {
+	return mimeType(result) === 'text/csv' || /\.csv$/i.test(path(result))
+}
+
+/**
+ * The file's size in bytes, when the result carries one (Deck #1765).
+ *
+ * @param {object} result a search result
+ * @return {number|null}
+ */
+function size(result) {
+	const s = result?.metadata?.size
+	return Number.isSafeInteger(s) && s >= 0 ? s : null
+}
+
+/**
+ * Whether the view renders tables. The ADR-043 CSV card defines this probe;
+ * until it exists, the answer is no, so CSV stays on the chunk viewer.
+ *
+ * @return {boolean}
+ */
+function rendersTables() {
+	return false
+}
+
+/**
+ * Which viewer opens a search result. First match wins:
+ *
+ * 1. non-file → chunk viewer (until the record view is listed)
+ * 2. file, viewer not listed (or the listing failed) → chunk viewer
+ * 3. image hit, paged byte reads → app viewer
+ * 4. image hit otherwise → thumbnail only, no Open action
+ * 5. PDF over the unpaged limit on an unpaged server → chunk viewer
+ * 6. PDF → app viewer
+ * 7. CSV while the view renders no tables → chunk viewer
+ * 8. other file with text mode listed → app viewer
+ * 9. other file → chunk viewer
+ *
+ * Image hits (3, 4) are checked before the listing (2): an image hit has no
+ * passage, so the chunk viewer never opens it, whatever the server lists.
+ * Rule 4's "as today" and §2's "rule 4 excepted" say as much; taking rule 2
+ * first would send image hits to the chunk viewer on any server without the
+ * viewer.
+ *
+ * @param {object} result a search result (or the minimal one a link builds)
+ * @param {Map<string, Set<string>>} tools from listing()
+ * @return {'app'|'chunk'|'thumbnail'}
+ */
+export function chooseViewer(result, tools) {
+	if (result?.doc_type !== 'file') {
+		return 'chunk'
+	}
+	const listed = tools.has(LAUNCH_TOOL)
+	const paged = takes(tools, BYTES_TOOL, 'offset')
+	if (result.metadata?.match === 'image') {
+		return listed && paged ? 'app' : 'thumbnail'
+	}
+	if (!listed) {
+		return 'chunk'
+	}
+	if (isPdf(result)) {
+		const bytes = size(result)
+		return !paged && bytes !== null && bytes > UNPAGED_PDF_LIMIT ? 'chunk' : 'app'
+	}
+	if (isCsv(result) && !rendersTables()) {
+		return 'chunk'
+	}
+	return tools.has(TEXT_TOOL) ? 'app' : 'chunk'
+}
+
+/**
+ * The focus the app viewer opens with, or null when it cannot keep the
+ * passage, in which case the caller opens the chunk viewer instead (§3).
+ *
+ * - offsets, when open_document takes them (ADR-043 §5);
+ * - otherwise chunk_index, which open_document has taken since the POC;
+ * - otherwise nothing: an unfocused app viewer would lose the passage.
+ *
+ * A target with neither (an image hit, or a link to a whole file) needs no
+ * focus and opens unfocused.
+ *
+ * @param {{ chunkStart?: number|null, chunkEnd?: number|null, chunkIndex?: number|null }} target what the link or result carries
+ * @param {Map<string, Set<string>>} tools from listing()
+ * @return {{ chunk_start: number, chunk_end: number }|{ chunk_index: number }|{}|null}
+ */
+export function appFocus({ chunkStart = null, chunkEnd = null, chunkIndex = null } = {}, tools) {
+	const hasOffsets = Number.isSafeInteger(chunkStart) && Number.isSafeInteger(chunkEnd)
+	if (hasOffsets && takes(tools, LAUNCH_TOOL, 'chunk_start') && takes(tools, LAUNCH_TOOL, 'chunk_end')) {
+		return { chunk_start: chunkStart, chunk_end: chunkEnd }
+	}
+	if (Number.isSafeInteger(chunkIndex)) {
+		return { chunk_index: chunkIndex }
+	}
+	return hasOffsets ? null : {}
+}
+
+/**
+ * A non-negative integer written as plain digits, or null.
+ *
+ * @param {string|null} value a query parameter
+ * @return {number|null}
+ */
+function digits(value) {
+	if (typeof value !== 'string' || !/^\d{1,15}$/.test(value)) {
+		return null
+	}
+	return Number(value)
+}
+
+/**
+ * A legacy chunk link (`?doc_type&doc_id&chunk_start&chunk_end[&chunk_index]…`)
+ * or the `?app_file_id=N[&chunk_index=M]` alias, read strictly: ids and
+ * offsets must be plain digits, so `12abc` or `-1` is not a link. An invalid
+ * optional `chunk_index` is dropped rather than failing the link.
+ *
+ * @param {URLSearchParams} params the page's query
+ * @return {{ kind: 'chunk', docType: string, docId: number, chunkStart: number, chunkEnd: number, chunkIndex: number|null }
+ *   | { kind: 'file', fileId: number, chunkIndex: number|null }
+ *   | null}
+ */
+export function parseLink(params) {
+	const chunkIndex = digits(params.get('chunk_index'))
+	const fileId = digits(params.get('app_file_id'))
+	if (fileId !== null) {
+		return { kind: 'file', fileId, chunkIndex }
+	}
+	const docType = params.get('doc_type')
+	const docId = digits(params.get('doc_id'))
+	const chunkStart = digits(params.get('chunk_start'))
+	const chunkEnd = digits(params.get('chunk_end'))
+	if (!docType || docId === null || chunkStart === null || chunkEnd === null || chunkEnd < chunkStart) {
+		return null
+	}
+	return { kind: 'chunk', docType, docId, chunkStart, chunkEnd, chunkIndex }
+}
+
+/**
+ * Whether the app viewer was asked to focus a passage and the server found
+ * none: `open_document` echoes the focused chunk as `focus_chunk`, which is
+ * absent or null when the offsets matched no indexed chunk.
+ *
+ * @param {object} focus the arguments appFocus() returned
+ * @param {unknown} result the open_document CallToolResult
+ * @return {boolean}
+ */
+export function focusMissed(focus, result) {
+	const asked = focus && ('chunk_start' in focus || 'chunk_index' in focus)
+	return Boolean(asked) && !Number.isSafeInteger(result?.structuredContent?.focus_chunk)
+}

@@ -138,8 +138,11 @@ test.describe('a scanned PDF renders in both document viewers', () => {
 		})
 	})
 
-	test('Show Chunk draws the scanned page', async ({ authenticatedPage: page }) => {
+	test('the chunk viewer draws the scanned page', async ({ authenticatedPage: page }) => {
 		const failures = watchDecoderFailures(page)
+		// No viewer in the listing, so the PDF opens in the chunk viewer
+		// (ADR-0001 §2 rule 2) whatever the stack's server lists.
+		await withAppConfig(page, { mcpAppTools: {} })
 		await page.route('**/apps/astrolabe/api/chunk-context?**', async (route) => {
 			await route.fulfill({
 				status: 200,
@@ -149,7 +152,7 @@ test.describe('a scanned PDF renders in both document viewers', () => {
 		})
 		await searchForScan(page)
 
-		await page.getByRole('button', { name: 'Show Chunk' }).click()
+		await page.getByRole('button', { name: 'Open', exact: true }).click()
 
 		await expect(page.locator('.pdf-viewer canvas.pdf-page-image')).toBeVisible()
 		await expect.poll(() => page.evaluate(navyPixels), { timeout: 30_000 }).toBeGreaterThan(500)
@@ -157,7 +160,7 @@ test.describe('a scanned PDF renders in both document viewers', () => {
 		expect(failures).toEqual([])
 	})
 
-	test('Open in App draws the scanned page inside the sandboxed viewer', async ({ authenticatedPage: page }) => {
+	test('the app viewer draws the scanned page inside the sandbox', async ({ authenticatedPage: page }) => {
 		// Authorization, several MCP round trips and a pdf.js render outlast the
 		// default 30 s budget.
 		test.slow()
@@ -184,12 +187,12 @@ test.describe('a scanned PDF renders in both document viewers', () => {
 		expect(viewResponse.status(), await viewResponse.text()).toBe(200)
 		expect(viewResponse.headers()['content-security-policy']).toMatch(/script-src[^;]*'wasm-unsafe-eval'/)
 
-		// "Open in App" follows the server's viewer listing (ADR-0001 §5), which
-		// mcp-app-host.spec.ts covers. This test is about the view's CSP, so it
+		// Which viewer opens follows the server's listing (ADR-0001 §2), which
+		// viewer-routing.spec.ts covers. This test is about the view's CSP, so it
 		// pins the listing rather than depending on the server's.
-		await withAppConfig(page, { mcpAppTools: ['open_document', 'read_document_bytes'] })
+		await withAppConfig(page, { mcpAppTools: { open_document: ['file_id', 'chunk_index'], read_document_bytes: ['file_id'] } })
 		await searchForScan(page)
-		await page.getByRole('button', { name: 'Open in App' }).click()
+		await page.getByRole('button', { name: 'Open', exact: true }).click()
 
 		let frame: Frame | undefined
 		await expect.poll(() => {

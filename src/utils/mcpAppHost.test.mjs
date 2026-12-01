@@ -77,6 +77,9 @@ test('a failed, empty or missing listing falls back', () => {
 	assert.equal(isViewerListed([]), false)
 	assert.equal(isViewerListed(['preview_changes']), false)
 	assert.equal(isViewerListed(['open_document']), true)
+	// The shape PageController sends: name => argument names.
+	assert.equal(isViewerListed({ open_document: ['file_id'] }), true)
+	assert.equal(isViewerListed({ preview_changes: [] }), false)
 })
 
 const FORBIDDEN_WORDS = ['403 Forbidden', 'Permission denied', 'access denied', 'You are not allowed to read this file']

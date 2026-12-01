@@ -43,9 +43,9 @@ final class McpAppControllerTest extends TestCase {
 	private const URI = 'ui://nextcloud-mcp/document-viewer.html';
 	/** What the server publishes for the viewer today (ViewTools::forView). */
 	private const VIEW_TOOLS = [
-		'open_document' => ['scopes' => 'files.read', 'write' => false, 'title' => 'Open Document'],
-		'preview_changes' => ['scopes' => 'files.read', 'write' => false, 'title' => 'Preview Changes'],
-		'apply_changes' => ['scopes' => 'files.read files.write', 'write' => true, 'title' => 'Save a Changed Copy'],
+		'open_document' => ['scopes' => 'files.read', 'write' => false, 'title' => 'Open Document', 'params' => []],
+		'preview_changes' => ['scopes' => 'files.read', 'write' => false, 'title' => 'Preview Changes', 'params' => []],
+		'apply_changes' => ['scopes' => 'files.read files.write', 'write' => true, 'title' => 'Save a Changed Copy', 'params' => []],
 	];
 
 	private Client&MockObject $client;

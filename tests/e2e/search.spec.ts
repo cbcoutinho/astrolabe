@@ -16,6 +16,7 @@
 import type { Page } from '@playwright/test'
 
 import { test, expect } from './fixtures.ts'
+import { withAppConfig } from './helpers/appConfig.ts'
 import { completeAuthorization } from './helpers/authorize.ts'
 import { waitForIndexing } from './helpers/indexing.ts'
 
@@ -273,6 +274,9 @@ test.describe('Astrolabe search', () => {
 	}
 
 	test('an image hit shows the picture and opens the file, not the chunk viewer', async ({ authenticatedPage: page }) => {
+		// A server without paged byte reads: the app viewer cannot render the
+		// image either (ADR-0001 §2 rule 4), so it stays a thumbnail.
+		await withAppConfig(page, { mcpAppTools: { open_document: ['file_id', 'chunk_index'], read_document_bytes: ['file_id'] } })
 		await mockImageSearch(page, 200)
 
 		const row = page.locator('.mcp-result-item').first()
@@ -280,11 +284,11 @@ test.describe('Astrolabe search', () => {
 		await expect(preview).toBeVisible()
 		await expect(preview).toHaveAttribute('src', /\/core\/preview\?fileId=10&/)
 		await expect(row.locator('.mcp-result-preview')).toHaveAttribute('href', /\/apps\/files\/files\/10\?/)
-		await expect(row.getByRole('button', { name: 'Show Chunk' })).toHaveCount(0)
+		await expect(row.getByRole('button', { name: 'Open', exact: true })).toHaveCount(0)
 		// A text row is unchanged: no preview, and its chunk is still viewable.
 		const textRow = page.locator('.mcp-result-item').nth(1)
 		await expect(textRow.locator('.mcp-result-preview')).toHaveCount(0)
-		await expect(textRow.getByRole('button', { name: 'Show Chunk' })).toBeVisible()
+		await expect(textRow.getByRole('button', { name: 'Open', exact: true })).toBeVisible()
 	})
 
 	test('an image hit whose preview fails drops the thumbnail but keeps the row', async ({ authenticatedPage: page }) => {
