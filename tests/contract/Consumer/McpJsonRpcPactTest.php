@@ -80,6 +80,8 @@ final class McpJsonRpcPactTest extends TestCase {
 			->setBody($body);
 	}
 
+	// protocolVersion is pinned on both sides: McpClientFactory pins 2025-11-25.
+	// Moving to another revision changes this pact, which is the point.
 	/**
 	 * The handshake every connection makes: initialize, then the initialized
 	 * notification. The server is stateless, so it sends no Mcp-Session-Id and
@@ -172,8 +174,11 @@ final class McpJsonRpcPactTest extends TestCase {
 			]));
 
 		$client = $this->connect($config);
-		$tools = ViewTools::fromListing($client->listTools()->tools, self::VIEWER);
-		$client->disconnect();
+		try {
+			$tools = ViewTools::fromListing($client->listTools()->tools, self::VIEWER);
+		} finally {
+			$client->disconnect();
+		}
 
 		$this->assertTrue($builder->verify(), 'Pact consumer verification failed');
 		$this->assertContains('chunk_start', $tools['open_document']['params'] ?? []);
@@ -195,7 +200,9 @@ final class McpJsonRpcPactTest extends TestCase {
 				'jsonrpc' => '2.0',
 				'id' => $this->m->integer(2),
 				'method' => 'tools/call',
-				'params' => $this->m->like(['name' => 'open_document', 'arguments' => $arguments]),
+				// The tool name is exact; the arguments are recorded with their real
+				// values, which the provider states are written against.
+				'params' => ['name' => 'open_document', 'arguments' => $this->m->like($arguments)],
 			]))
 			->willRespondWith($this->json([
 				'jsonrpc' => '2.0',
@@ -211,8 +218,11 @@ final class McpJsonRpcPactTest extends TestCase {
 			]));
 
 		$client = $this->connect($config);
-		$result = $client->callTool('open_document', $arguments)->jsonSerialize();
-		$client->disconnect();
+		try {
+			$result = $client->callTool('open_document', $arguments)->jsonSerialize();
+		} finally {
+			$client->disconnect();
+		}
 
 		$this->assertTrue($builder->verify(), 'Pact consumer verification failed');
 		$this->assertIsArray($result['structuredContent'] ?? null);
