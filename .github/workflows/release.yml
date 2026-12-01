@@ -15,7 +15,7 @@ env:
   APP_NAME: astrolabe
 
 jobs:
-  # bump-version pushes its tag with a deploy key, which fires the `push: tags`
+  # bump-version pushes its tag as the release App, which fires the `push: tags`
   # trigger too, but it already releases that tag via workflow_call. Its tags
   # are annotated "bump-version pipeline"; skip those here. Manual tags release
   # (hand-made annotated tags must not reuse that message, or they are skipped).
