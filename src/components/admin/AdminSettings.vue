@@ -4,6 +4,14 @@
 			the server is unreachable and this form is needed. -->
 		<ConnectionSettings :config="connectionConfig" @saved="onConnectionSaved" />
 
+		<!-- Shown whatever the MCP server status: it is about this instance's
+			TaskProcessing providers (ADR-0001 §4). -->
+		<NcSettingsSection v-if="summaryNeedsToolCallingProvider" :name="t('astrolabe', 'AI summaries')">
+			<NcNoteCard type="warning" class="summary-provider-hint">
+				{{ t('astrolabe', 'This instance has a summary provider but no tool-calling provider. Summarize and Ask in the document viewer need a provider for the "Chat with tools" task type, and the older "Summarize section" action is deprecated and will be removed. Install a tool-calling provider to keep summaries available.') }}
+			</NcNoteCard>
+		</NcSettingsSection>
+
 		<NcSettingsSection v-if="loading" :name="t('astrolabe', 'Astrolabe')">
 			<NcLoadingIcon :size="44" class="loading-icon" />
 		</NcSettingsSection>
@@ -381,6 +389,8 @@ const allowUserSelfProvision = ref(initialData.allowUserSelfProvision ?? true)
 // UI warns when that secret is missing or the master switch is off.
 const nativeSyncEnabled = ref(initialData.nativeSyncEnabled ?? true)
 const webhookSecretConfigured = ref(initialData.webhookSecretConfigured ?? false)
+// A summary provider without a tool-calling one (ADR-0001 §4).
+const summaryNeedsToolCallingProvider = initialData.summaryNeedsToolCallingProvider === true
 // The initial state keeps webhookSecretConfigured at the top level (the webhook
 // panel reads it too), so hand it to the connection form alongside `config`.
 const connectionConfig = { ...initialData.config, webhookSecretConfigured: webhookSecretConfigured.value }
