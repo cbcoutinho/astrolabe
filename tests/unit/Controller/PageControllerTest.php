@@ -12,6 +12,8 @@ use OCA\Astrolabe\Service\SearchCapabilities;
 use OCA\Astrolabe\Service\SearchSources;
 use OCP\AppFramework\Services\IInitialState;
 use OCP\IAppConfig;
+use OCP\ICache;
+use OCP\ICacheFactory;
 use OCP\IRequest;
 use OCP\IUser;
 use OCP\IUserSession;
@@ -36,6 +38,17 @@ final class PageControllerTest extends TestCase {
 	 * @return array<string, mixed>
 	 */
 	private function appConfig(\Closure $listing, bool $agentAvailable = false, ?string $uid = 'alice'): array {
+		$viewTools = $this->createMock(ViewTools::class);
+		$listing($viewTools);
+		return $this->render($viewTools, $this->arrayCacheFactory(), $agentAvailable, $uid);
+	}
+
+	/**
+	 * Render the page with the given listing and cache.
+	 *
+	 * @return array<string, mixed>
+	 */
+	private function render(ViewTools $viewTools, ICacheFactory $cacheFactory, bool $agentAvailable = false, ?string $uid = 'alice'): array {
 		$provided = [];
 		$initialState = $this->createMock(IInitialState::class);
 		$initialState->method('provideInitialState')->willReturnCallback(
@@ -46,8 +59,6 @@ final class PageControllerTest extends TestCase {
 		$assistant = $this->createMock(AssistantCapabilities::class);
 		$assistant->method('isAgentAvailable')->willReturn($agentAvailable);
 		$assistant->method('getSummaryModes')->willReturn([]);
-		$viewTools = $this->createMock(ViewTools::class);
-		$listing($viewTools);
 		$userSession = $this->createMock(IUserSession::class);
 		if ($uid !== null) {
 			$user = $this->createMock(IUser::class);
@@ -66,6 +77,7 @@ final class PageControllerTest extends TestCase {
 			$viewTools,
 			$userSession,
 			$this->createMock(LoggerInterface::class),
+			$cacheFactory,
 		);
 		$controller->index();
 
@@ -125,5 +137,87 @@ final class PageControllerTest extends TestCase {
 
 		$this->assertTrue($this->appConfig($none, agentAvailable: true)['agentAvailable']);
 		$this->assertFalse($this->appConfig($none, agentAvailable: false)['agentAvailable']);
+	}
+
+	/** A failed listing is remembered per user, so the next render skips the round trips. */
+	public function testASecondRenderAfterAFailureDoesNotListAgain(): void {
+		$viewTools = $this->createMock(ViewTools::class);
+		$viewTools->expects($this->once())->method('forView')
+			->willThrowException(new McpUnavailableException('Astrolabe could not reach the MCP server.'));
+		$cacheFactory = $this->arrayCacheFactory();
+
+		$this->assertSame([], $this->render($viewTools, $cacheFactory)['mcpAppTools']);
+		$this->assertSame([], $this->render($viewTools, $cacheFactory)['mcpAppTools']);
+		$this->assertSame([ViewTools::EMPTY_TTL], $this->ttls);
+	}
+
+	/** The remembered failure is one user's: another user is still listed. */
+	public function testAFailureIsCachedPerUser(): void {
+		$viewTools = $this->createMock(ViewTools::class);
+		$viewTools->expects($this->exactly(2))->method('forView')
+			->willReturnCallback(static function (string $userId): array {
+				if ($userId === 'alice') {
+					throw new McpUnavailableException('Astrolabe has no token for this user.');
+				}
+				return self::VIEW_TOOLS;
+			});
+		$cacheFactory = $this->arrayCacheFactory();
+
+		$this->assertSame([], $this->render($viewTools, $cacheFactory, uid: 'alice')['mcpAppTools']);
+		$this->assertSame(['open_document', 'apply_changes'], $this->render($viewTools, $cacheFactory, uid: 'bob')['mcpAppTools']);
+		$this->assertSame([], $this->render($viewTools, $cacheFactory, uid: 'alice')['mcpAppTools']);
+	}
+
+	/** A successful listing is not remembered as a failure: ViewTools caches answers. */
+	public function testASuccessfulListingIsNotRememberedAsAFailure(): void {
+		$viewTools = $this->createMock(ViewTools::class);
+		$viewTools->expects($this->exactly(2))->method('forView')->willReturn(self::VIEW_TOOLS);
+		$cacheFactory = $this->arrayCacheFactory();
+
+		$this->render($viewTools, $cacheFactory);
+		$this->assertSame(['open_document', 'apply_changes'], $this->render($viewTools, $cacheFactory)['mcpAppTools']);
+		$this->assertSame([], $this->ttls);
+	}
+
+	/** A cache that throws on read and write still renders the page with the fallback. */
+	public function testABrokenCacheStillRendersThePage(): void {
+		$cache = $this->createMock(ICache::class);
+		$cache->method('get')->willThrowException(new \RuntimeException('cache down'));
+		$cache->method('set')->willThrowException(new \RuntimeException('cache down'));
+		$cacheFactory = $this->createMock(ICacheFactory::class);
+		$cacheFactory->method('createDistributed')->willReturn($cache);
+		$viewTools = $this->createMock(ViewTools::class);
+		$viewTools->method('forView')->willThrowException(new \TypeError('unexpected listing'));
+
+		$this->assertSame([], $this->render($viewTools, $cacheFactory)['mcpAppTools']);
+	}
+
+	/** A cache factory that cannot build the cache still lists and renders. */
+	public function testAFailingCacheFactoryStillRendersThePage(): void {
+		$cacheFactory = $this->createMock(ICacheFactory::class);
+		$cacheFactory->method('createDistributed')->willThrowException(new \RuntimeException('no cache'));
+		$viewTools = $this->createMock(ViewTools::class);
+		$viewTools->method('forView')->willReturn(self::VIEW_TOOLS);
+
+		$this->assertSame(['open_document', 'apply_changes'], $this->render($viewTools, $cacheFactory)['mcpAppTools']);
+	}
+
+	/** @var list<int> the TTLs the array cache was written with */
+	private array $ttls = [];
+
+	private function arrayCacheFactory(): ICacheFactory {
+		$store = [];
+		$cache = $this->createMock(ICache::class);
+		$cache->method('get')->willReturnCallback(static function (string $key) use (&$store): mixed {
+			return $store[$key] ?? null;
+		});
+		$cache->method('set')->willReturnCallback(function (string $key, mixed $value, int $ttl = 0) use (&$store): bool {
+			$store[$key] = $value;
+			$this->ttls[] = $ttl;
+			return true;
+		});
+		$factory = $this->createMock(ICacheFactory::class);
+		$factory->method('createDistributed')->willReturn($cache);
+		return $factory;
 	}
 }

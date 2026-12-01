@@ -19,6 +19,8 @@ use OCP\AppFramework\Http\ContentSecurityPolicy;
 use OCP\AppFramework\Http\TemplateResponse;
 use OCP\AppFramework\Services\IInitialState;
 use OCP\IAppConfig;
+use OCP\ICache;
+use OCP\ICacheFactory;
 use OCP\IRequest;
 use OCP\IUserSession;
 use Psr\Log\LoggerInterface;
@@ -38,6 +40,7 @@ class PageController extends Controller {
 		private ViewTools $viewTools,
 		private IUserSession $userSession,
 		private LoggerInterface $logger,
+		private ICacheFactory $cacheFactory,
 	) {
 		parent::__construct($appName, $request);
 	}
@@ -122,6 +125,13 @@ class PageController extends Controller {
 		if ($userId === null) {
 			return [];
 		}
+		// ViewTools caches only an answer, never a failure. Without this, every
+		// page load while the server is down (or the user has no token) would
+		// repeat the round trips and wait on the connect timeout.
+		$key = hash('sha256', $userId);
+		if ($this->failedListingCached($key)) {
+			return [];
+		}
 		try {
 			return array_keys($this->viewTools->forView($userId, ViewTools::DOCUMENT_VIEWER_URI));
 		} catch (\Throwable $e) {
@@ -129,7 +139,30 @@ class PageController extends Controller {
 				'exception' => $e,
 				'app' => Application::APP_ID,
 			]);
+			$this->cacheFailedListing($key);
 			return [];
 		}
+	}
+
+	private function failedListingCached(string $key): bool {
+		try {
+			return $this->failedListings()->get($key) === true;
+		} catch (\Throwable $e) {
+			$this->logger->debug('Could not read the failed MCP App listing cache', ['exception' => $e, 'app' => Application::APP_ID]);
+			return false;
+		}
+	}
+
+	private function cacheFailedListing(string $key): void {
+		try {
+			// As briefly as an empty listing: a recovered server shows up fast.
+			$this->failedListings()->set($key, true, ViewTools::EMPTY_TTL);
+		} catch (\Throwable $e) {
+			$this->logger->debug('Could not cache the failed MCP App listing', ['exception' => $e, 'app' => Application::APP_ID]);
+		}
+	}
+
+	private function failedListings(): ICache {
+		return $this->cacheFactory->createDistributed('astrolabe-mcp-app-listing-failed-v1');
 	}
 }

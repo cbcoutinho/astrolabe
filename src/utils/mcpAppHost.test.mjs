@@ -98,6 +98,26 @@ test('a tool error maps to the kind its wording names; an HTTP error body is nev
 	}
 })
 
+// Whole open_document error texts as the MCP server's tool layer words them
+// ("Error executing tool <name>: <cause>", the cause often an httpx status
+// error from WebDAV), pinned so a change to the patterns shows up here.
+const OPEN_DOCUMENT_ERRORS = [
+	["Error executing tool open_document: Client error '404 Not Found' for url 'http://internal.example/remote.php/dav/files/alice/a.pdf'", 'not_found'],
+	["Error executing tool open_document: Client error '403 Forbidden' for url 'http://internal.example/remote.php/dav/files/alice/a.pdf'", 'forbidden'],
+	['Error executing tool open_document: File not found: /Documents/a.pdf', 'not_found'],
+	['Error executing tool open_document: File 42 does not exist', 'not_found'],
+	['Error executing tool open_document: Permission denied', 'forbidden'],
+	["Error executing tool open_document: Client error '401 Unauthorized' for url 'http://internal.example/remote.php/dav'", 'other'],
+	["Error executing tool open_document: Server error '500 Internal Server Error' for url 'http://internal.example/remote.php/dav'", 'other'],
+	['Error executing tool open_document: 1 validation error for open_document\nfile_id\n  Input should be a valid integer', 'other'],
+]
+
+test('open_document error texts, pinned', () => {
+	for (const [text, expected] of OPEN_DOCUMENT_ERRORS) {
+		assert.equal(failureKind({ text }), expected, text)
+	}
+})
+
 test("McpAppController's own errors show as written, even when they sound like a lost file", () => {
 	assert.equal(failureKind({ status: 403, error: "Tool 'open_document' is not available to this app" }), 'host')
 	assert.equal(failureKind({ status: 403, error: 'Not allowed to call this tool' }), 'host')
