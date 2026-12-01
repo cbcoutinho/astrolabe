@@ -33,6 +33,8 @@ use OCP\ICacheFactory;
  */
 class ViewTools {
 	public const SCOPES_META_KEY = 'nextcloud-mcp/scopes';
+	/** The document viewer McpAppHost.vue embeds. */
+	public const DOCUMENT_VIEWER_URI = 'ui://nextcloud-mcp/document-viewer.html';
 	/** Longest view URI accepted: each distinct URI costs a lookup and a cache entry. */
 	public const MAX_URI = 512;
 	/**
@@ -43,7 +45,7 @@ class ViewTools {
 	 */
 	private const TTL = 300;
 	/** An empty answer is kept briefly: an upgrade shows up fast, a flood does not reconnect. */
-	private const EMPTY_TTL = 30;
+	public const EMPTY_TTL = 30;
 	/** Room for a tool title in the host's confirmation. */
 	private const MAX_TITLE = 80;
 	/** An OAuth scope token as the MCP server names them (e.g. "files.read"). */

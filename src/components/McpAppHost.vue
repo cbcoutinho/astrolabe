@@ -81,6 +81,7 @@ import NcButton from '@nextcloud/vue/components/NcButton'
 import NcLoadingIcon from '@nextcloud/vue/components/NcLoadingIcon'
 import NcNoteCard from '@nextcloud/vue/components/NcNoteCard'
 import NcRichText from '@nextcloud/vue/components/NcRichText'
+import { failureKind, hostCapabilities, resultText } from '../utils/mcpAppHost.js'
 
 const VIEW_URI = 'ui://nextcloud-mcp/document-viewer.html'
 
@@ -102,6 +103,9 @@ export default {
 		state: { type: Object, default: null },
 		// Opaque id of model-proposed redactions; the server swaps it for redact_text.
 		proposal: { type: String, default: null },
+		// AssistantCapabilities::isAgentAvailable() as this page loaded it: gates
+		// the `message` and `updateModelContext` capabilities (ADR-0001 §5).
+		agentAvailable: { type: Boolean, default: false },
 	},
 
 	emits: ['close'],
@@ -173,10 +177,17 @@ export default {
 		})
 		// The host calls the tool itself, then pushes the result once the view is initialized.
 		this.callTool('open_document', this.toolArgs()).then((r) => {
+			if (r?.isError) {
+				// Not pushed to the view: it would show the raw upstream text.
+				this.error = this.openError({ text: resultText(r) })
+				return
+			}
 			this.openResult = r
 			this.title = r.structuredContent?.title || this.title
 			this.pushResult()
-		}).catch((e) => { this.error = e.message })
+		}).catch((e) => {
+			this.error = this.openError({ status: e.response?.status, error: e.response?.data?.error })
+		})
 	},
 
 	beforeUnmount() {
@@ -191,11 +202,7 @@ export default {
 
 	methods: {
 		createBridge() {
-			const bridge = new AppBridge(null, { name: 'Astrolabe', version: '0' }, {
-				openLinks: {},
-				serverTools: {},
-				updateModelContext: { text: {} },
-			}, {
+			const bridge = new AppBridge(null, { name: 'Astrolabe', version: '0' }, hostCapabilities({ agentAvailable: this.agentAvailable }), {
 				hostContext: {
 					theme: document.body.matches('[data-theme-dark], [data-themes*="dark"]') ? 'dark' : 'light',
 					displayMode: this.displayMode,
@@ -234,18 +241,22 @@ export default {
 					throw new Error(err.response?.data?.error || err.message, { cause: err })
 				}
 			}
-			bridge.onmessage = async (params) => {
-				// Fire and forget: ask() reports its own failure in the side panel.
-				void this.ask(params.content?.map((c) => c.text).filter(Boolean).join('\n') || '')
-				return {}
-			}
-			bridge.onupdatemodelcontext = async (params) => {
-				// Kept server-side so the user's next chat turn sees the viewer's state.
-				const text = params.content?.map((c) => c.text).filter(Boolean).join('\n')
-				if (text) {
-					axios.post(generateUrl('/apps/astrolabe/api/v1/mcp-app/model-context'), { fileId: this.fileId, text }).catch(() => {})
+			// Handled only when advertised (hostCapabilities): without the agent
+			// nothing answers a message or reads the model context.
+			if (this.agentAvailable) {
+				bridge.onmessage = async (params) => {
+					// Fire and forget: ask() reports its own failure in the side panel.
+					void this.ask(params.content?.map((c) => c.text).filter(Boolean).join('\n') || '')
+					return {}
 				}
-				return {}
+				bridge.onupdatemodelcontext = async (params) => {
+					// Kept server-side so the user's next chat turn sees the viewer's state.
+					const text = params.content?.map((c) => c.text).filter(Boolean).join('\n')
+					if (text) {
+						axios.post(generateUrl('/apps/astrolabe/api/v1/mcp-app/model-context'), { fileId: this.fileId, text }).catch(() => {})
+					}
+					return {}
+				}
 			}
 			bridge.onopenlink = async ({ url }) => {
 				if (/^https?:\/\//.test(url || '')) {
@@ -289,6 +300,30 @@ export default {
 			// JSON copies: Vue's reactive proxies are not structured-cloneable.
 			this.bridge.sendToolInput({ arguments: JSON.parse(JSON.stringify(this.toolArgs())) })
 			this.bridge.sendToolResult(JSON.parse(JSON.stringify(this.openResult)))
+		},
+
+		/**
+		 * The message shown when opening the document failed, worded like the
+		 * chunk viewer's (DocumentViewer.vue) rather than the raw upstream text.
+		 *
+		 * @param {{ status?: number, error?: string, text?: string }} failure what failed
+		 * @return {string}
+		 */
+		openError(failure) {
+			switch (failureKind(failure)) {
+				case 'forbidden':
+					return t('astrolabe', 'You no longer have access to this document.')
+				case 'not_found':
+					return t('astrolabe', 'This document is no longer in the search index.')
+				// McpClientFactory's sentence, passed through by McpAppController.
+				case 'unreachable':
+					return failure.error || t('astrolabe', 'Astrolabe could not reach the MCP server, so it cannot search your content. An administrator needs to check the connection settings.')
+				// McpAppController's own errors are written for users.
+				case 'host':
+					return failure.error
+				default:
+					return t('astrolabe', 'The document could not be opened.')
+			}
 		},
 
 		async callTool(name, args, confirmed = false) {

@@ -1,9 +1,11 @@
 // Reference widget: renders the MCP App document viewer inline wherever a
 // …/apps/astrolabe/?app_file_id=N link is shown as a rich reference (POC).
+import { loadState } from '@nextcloud/initial-state'
 import { translatePlural as n, translate as t } from '@nextcloud/l10n'
 import { registerWidget } from '@nextcloud/vue/functions/reference'
 import { createApp, reactive } from 'vue'
 import McpAppHost from './components/McpAppHost.vue'
+import { agentAvailableFrom } from './utils/mcpAppHost.js'
 
 const apps = new WeakMap()
 const hosts = new Set()
@@ -22,6 +24,17 @@ function isSuperseded(el, fileId) {
 	})
 }
 
+// The OCS capability astrolabe.assistant.agent_available, as Nextcloud put it
+// in this page's initial state (what @nextcloud/capabilities reads). Missing
+// or unreadable means no agent: the host then does not advertise `message`.
+function agentAvailable() {
+	try {
+		return agentAvailableFrom(loadState('core', 'capabilities', {}))
+	} catch {
+		return false
+	}
+}
+
 function refresh() {
 	for (const h of hosts) {
 		h.state.superseded = isSuperseded(h.el, h.fileId)
@@ -36,6 +49,7 @@ registerWidget('astrolabe_mcp_app', (el, { richObject }) => {
 		chunkIndex: richObject.chunk_index ?? null,
 		proposal: richObject.proposal ?? null,
 		inline: true,
+		agentAvailable: agentAvailable(),
 	})
 	app.config.globalProperties.t = t
 	app.config.globalProperties.n = n

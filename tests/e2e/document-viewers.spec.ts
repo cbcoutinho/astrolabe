@@ -31,6 +31,7 @@ import type { Frame, Page } from '@playwright/test'
 
 import { readFileSync } from 'node:fs'
 import { expect, test } from './fixtures.ts'
+import { withAppConfig } from './helpers/appConfig.ts'
 import { completeAuthorization } from './helpers/authorize.ts'
 
 const NC = 'http://localhost:8080'
@@ -183,6 +184,10 @@ test.describe('a scanned PDF renders in both document viewers', () => {
 		expect(viewResponse.status(), await viewResponse.text()).toBe(200)
 		expect(viewResponse.headers()['content-security-policy']).toMatch(/script-src[^;]*'wasm-unsafe-eval'/)
 
+		// "Open in App" follows the server's viewer listing (ADR-0001 §5), which
+		// mcp-app-host.spec.ts covers. This test is about the view's CSP, so it
+		// pins the listing rather than depending on the server's.
+		await withAppConfig(page, { mcpAppTools: ['open_document', 'read_document_bytes'] })
 		await searchForScan(page)
 		await page.getByRole('button', { name: 'Open in App' }).click()
 

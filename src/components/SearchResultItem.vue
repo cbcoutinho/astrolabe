@@ -16,7 +16,7 @@
 					{{ t('astrolabe', 'Show Chunk') }}
 				</NcButton>
 				<NcButton
-					v-if="result.doc_type === 'file'"
+					v-if="appViewerListed && result.doc_type === 'file'"
 					variant="tertiary"
 					@click="$emit('openApp', { fileId: parseInt(result.id, 10), chunkIndex: result.chunk_index ?? null })">
 					{{ t('astrolabe', 'Open in App') }}
@@ -137,6 +137,12 @@ export default {
 
 		/** The result is already in the open SAR case. */
 		inSar: {
+			type: Boolean,
+			default: false,
+		},
+
+		/** The server's listing confirms the MCP App viewer: offer "Open in App" on files. */
+		appViewerListed: {
 			type: Boolean,
 			default: false,
 		},
