@@ -154,7 +154,7 @@ test.describe('Focus by offset on the real MCP server', () => {
 
 		// The view fetches the PDF itself, through the host's tool proxy.
 		const bytes = page.waitForResponse((r) => r.url().includes('/api/v1/mcp-app/tools/call')
-			&& (r.request().postData() ?? '').includes('"read_document_bytes"'))
+			&& (r.request().postDataJSON() as { name?: string } | null)?.name === 'read_document_bytes')
 		const focused = await openLink(page, fileId, hit.chunk_start_offset, hit.chunk_end_offset)
 		// Resolved to the very chunk the search hit came from, not just any chunk.
 		expect(focused.focus_chunk).toBe(hit.chunk_index)
@@ -164,9 +164,9 @@ test.describe('Focus by offset on the real MCP server', () => {
 		// whole file: the proxy passes the paged result through unchanged.
 		const read = await bytes
 		expect(read.status()).toBe(200)
-		const page0 = (await read.json()).structuredContent ?? {}
-		expect(page0).toMatchObject({ offset: 0, length: expect.any(Number), size: expect.any(Number), etag: expect.any(String) })
-		expect(page0.length).toBeLessThanOrEqual(page0.size)
+		const firstPage = (await read.json()).structuredContent ?? {}
+		expect(firstPage).toMatchObject({ offset: 0, length: expect.any(Number), size: expect.any(Number), etag: expect.any(String) })
+		expect(firstPage.length).toBeLessThanOrEqual(firstPage.size)
 		await expect(page.locator('.mcp-app-notice')).toHaveCount(0)
 
 		// One past the passage's end: ADR-043 §5 resolves offsets only on an exact
