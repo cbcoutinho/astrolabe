@@ -1,7 +1,7 @@
 // Run: node --test src/utils/mcpAppHost.test.mjs
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { failureKind, hostCapabilities, isViewerListed, resultText, VIEWER_LAUNCH_TOOL } from './mcpAppHost.js'
+import { agentAvailableFrom, failureKind, hostCapabilities, isViewerListed, resultText, VIEWER_LAUNCH_TOOL } from './mcpAppHost.js'
 
 // A small seeded generator: no property library on the JS side, and a fixed
 // seed keeps a failure reproducible.
@@ -45,6 +45,22 @@ test('host capabilities: the two shapes, pinned', () => {
 	assert.deepEqual(hostCapabilities(), { openLinks: {}, serverTools: {} })
 })
 
+test('the widget sees the agent only when the OCS capability is exactly true', () => {
+	const r = rng(6)
+	for (let i = 0; i < RUNS; i++) {
+		const flag = r() < 0.3 ? true : pick(r, ANY)
+		const shape = pick(r, ['full', 'no_assistant', 'no_astrolabe', 'bare'])
+		const caps = {
+			full: { astrolabe: { assistant: { agent_available: flag } } },
+			no_assistant: { astrolabe: {} },
+			no_astrolabe: { files: { assistant: { agent_available: flag } } },
+			bare: pick(r, ANY),
+		}[shape]
+		const expected = shape === 'full' && flag === true
+		assert.equal(agentAvailableFrom(caps), expected, JSON.stringify(caps))
+	}
+})
+
 test('the viewer counts as listed iff the listing names its launch tool exactly', () => {
 	const r = rng(2)
 	for (let i = 0; i < RUNS; i++) {
@@ -67,7 +83,7 @@ const FORBIDDEN_WORDS = ['403 Forbidden', 'Permission denied', 'access denied', 
 const NOT_FOUND_WORDS = ['404 Not Found', 'File not found', 'The file does not exist', 'no such file']
 const NEUTRAL_WORDS = ['Something broke', 'timeout', 'Internal error 500', 'file_id must be an integer']
 
-test('a failure maps to the kind its status or wording names', () => {
+test('a tool error maps to the kind its wording names; an HTTP error body is never classified by wording', () => {
 	const r = rng(3)
 	for (let i = 0; i < RUNS; i++) {
 		const family = pick(r, ['forbidden', 'not_found', 'neutral'])
@@ -77,9 +93,19 @@ test('a failure maps to the kind its status or wording names', () => {
 		const asText = r() < 0.5
 		const status = asText ? undefined : pick(r, [400, 403, 409, 500, 502])
 		const failure = asText ? { text: message } : { status, error: message }
-		const expected = family === 'neutral' ? (asText ? 'other' : 'host') : family
+		const expected = asText ? (family === 'neutral' ? 'other' : family) : 'host'
 		assert.equal(failureKind(failure), expected, JSON.stringify(failure))
 	}
+})
+
+test("McpAppController's own errors show as written, even when they sound like a lost file", () => {
+	assert.equal(failureKind({ status: 403, error: "Tool 'open_document' is not available to this app" }), 'host')
+	assert.equal(failureKind({ status: 403, error: 'Not allowed to call this tool' }), 'host')
+	assert.equal(failureKind({ status: 400, error: 'Tool not found' }), 'host')
+	assert.equal(failureKind({ status: 502, error: 'The MCP server could not complete the request' }), 'host')
+	// An HTTP error with no body text falls back to the generic message.
+	assert.equal(failureKind({ status: 403 }), 'other')
+	assert.equal(failureKind({ status: 401, error: '' }), 'other')
 })
 
 test('503 is the unreachable server and 404 a missing file, whatever the text', () => {

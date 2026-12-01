@@ -23,6 +23,19 @@ export function hostCapabilities({ agentAvailable } = {}) {
 }
 
 /**
+ * The OCS capability astrolabe.assistant.agent_available, read from the
+ * capabilities object Nextcloud puts in a page's initial state. Anything but
+ * an explicit `true` (missing state, another app's page, a malformed value)
+ * means no agent, so the host does not advertise `message`.
+ *
+ * @param {unknown} capabilities the core `capabilities` initial state
+ * @return {boolean}
+ */
+export function agentAvailableFrom(capabilities) {
+	return capabilities?.astrolabe?.assistant?.agent_available === true
+}
+
+/**
  * Whether the server's listing for the viewer confirms its launch tool.
  * Anything else (no listing, a failed one, an empty one) is "not listed", so
  * the page keeps only the chunk viewer.
@@ -46,9 +59,10 @@ const NOT_FOUND = /\b404\b|not found|does not exist|no longer exists|no such fil
  *
  * - `unreachable`: McpAppController answered 503 (the MCP server could not be
  *   reached); its `error` is the user-facing sentence from McpClientFactory.
- * - `forbidden` / `not_found`: the file is no longer readable or no longer there.
+ * - `forbidden` / `not_found`: the file is no longer readable or no longer
+ *   there (HTTP 404, or the wording of a tool error result's text).
  * - `host`: any other HTTP error from McpAppController, whose `error` is
- *   already written for users.
+ *   already written for users; its wording is never classified.
  * - `other`: anything else, such as an unrecognised tool error.
  *
  * @param {{ status?: unknown, error?: unknown, text?: unknown }} failure an HTTP
@@ -62,16 +76,20 @@ export function failureKind({ status, error, text } = {}) {
 	if (status === 404) {
 		return 'not_found'
 	}
-	const raw = [error, text].filter((s) => typeof s === 'string').join('\n')
+	// Any other HTTP error comes from McpAppController itself, whose messages
+	// are written for users and never carry upstream text. Its 403s mean "tool
+	// not available to this view", not a lost file, so the wording below is not
+	// matched against them.
+	if (Number.isInteger(status)) {
+		return typeof error === 'string' && error !== '' ? 'host' : 'other'
+	}
+	const raw = typeof text === 'string' ? text : ''
 	// Checked before NOT_FOUND: an explicit refusal is the more precise answer.
 	if (FORBIDDEN.test(raw)) {
 		return 'forbidden'
 	}
 	if (NOT_FOUND.test(raw)) {
 		return 'not_found'
-	}
-	if (Number.isInteger(status) && typeof error === 'string' && error !== '') {
-		return 'host'
 	}
 	return 'other'
 }

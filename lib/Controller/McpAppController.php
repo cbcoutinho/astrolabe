@@ -203,6 +203,9 @@ final class McpAppController extends Controller {
 		if (self::fileId($fileId) === null) {
 			return new JSONResponse(['error' => 'Invalid file id'], Http::STATUS_BAD_REQUEST);
 		}
+		// Not gated on isAgentAvailable() (unlike message()): this only caches
+		// text for the user's next chat turn and starts nothing, so a stale page
+		// that still advertises updateModelContext does no harm.
 		// saveViewerContext caps the text (CONTEXT_MAX_CHARS) before caching it.
 		$this->proposals->saveViewerContext($this->uid(), $fileId, $text);
 		return new JSONResponse([]);

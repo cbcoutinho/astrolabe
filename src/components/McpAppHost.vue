@@ -315,11 +315,11 @@ export default {
 					return t('astrolabe', 'You no longer have access to this document.')
 				case 'not_found':
 					return t('astrolabe', 'This document is no longer in the search index.')
-				case 'unreachable':
 				// McpClientFactory's sentence, passed through by McpAppController.
+				case 'unreachable':
 					return failure.error || t('astrolabe', 'Astrolabe could not reach the MCP server, so it cannot search your content. An administrator needs to check the connection settings.')
-				case 'host':
 				// McpAppController's own errors are written for users.
+				case 'host':
 					return failure.error
 				default:
 					return t('astrolabe', 'The document could not be opened.')

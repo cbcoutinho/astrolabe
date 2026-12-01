@@ -5,6 +5,7 @@ import { translatePlural as n, translate as t } from '@nextcloud/l10n'
 import { registerWidget } from '@nextcloud/vue/functions/reference'
 import { createApp, reactive } from 'vue'
 import McpAppHost from './components/McpAppHost.vue'
+import { agentAvailableFrom } from './utils/mcpAppHost.js'
 
 const apps = new WeakMap()
 const hosts = new Set()
@@ -28,7 +29,7 @@ function isSuperseded(el, fileId) {
 // or unreadable means no agent: the host then does not advertise `message`.
 function agentAvailable() {
 	try {
-		return loadState('core', 'capabilities', {})?.astrolabe?.assistant?.agent_available === true
+		return agentAvailableFrom(loadState('core', 'capabilities', {}))
 	} catch {
 		return false
 	}
