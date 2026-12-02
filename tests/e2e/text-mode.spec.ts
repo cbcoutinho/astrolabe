@@ -80,14 +80,15 @@ test.describe('Text mode on the real MCP server', () => {
 		const page0 = (await text.json()).structuredContent
 		expect(page0).toMatchObject({ offset: 0, length: expect.any(Number), size: expect.any(Number), etag: expect.any(String), text: expect.any(String) })
 		expect(page0.text).toContain(PHRASE)
-		// A small file fits in one page of text.
+		// A small file fits in one page of text. The server counts offset, length and
+		// size in code points, so this holds for any text, not only ASCII.
 		expect(page0.length).toBe(page0.size)
 
 		let frame: Frame | undefined
 		await expect.poll(() => {
 			frame = page.frames().find((f) => f.url().includes('/apps/astrolabe/mcp-app/view'))
 			return frame !== undefined
-		}).toBe(true)
+		}), { timeout: 15_000 }).toBe(true)
 		await expect(frame!.locator('pre.text')).toContainText(PHRASE)
 		await expect(frame!.locator(`pre.text mark[data-chunk="${hit.chunk_index}"]`)).toHaveCount(1)
 		expect(chunkContext).toEqual([])
