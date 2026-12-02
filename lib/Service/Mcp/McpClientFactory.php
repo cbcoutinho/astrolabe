@@ -21,8 +21,8 @@ use Psr\Log\LoggerInterface;
  * Builds a per-user MCP client against `nextcloud-mcp-server`'s `/mcp` endpoint.
  *
  * Astrolabe talks to that server over two channels, and this is the second one.
- * The management API ({@see \OCA\Astrolabe\Service\McpServerClient}) carries the
- * bbox/page data the chunk viewer needs; `/mcp` carries the tool catalogue —
+ * The management API ({@see \OCA\Astrolabe\Service\McpServerClient}) carries
+ * search, sync and status; `/mcp` carries the tool catalogue —
  * roughly 150 tools spanning notes, files, calendar, deck and the rest — which is
  * what lets a model act on a user's Nextcloud rather than just read search hits.
  *

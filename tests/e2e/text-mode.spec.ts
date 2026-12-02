@@ -6,7 +6,7 @@
  *
  * viewer-routing.spec.ts proves the routing with the listing stubbed. Here
  * nothing is stubbed: the server lists read_document_text (0.235.0+), so a
- * plain-text search result opens the app viewer rather than the chunk viewer.
+ * plain-text search result opens the app viewer.
  * open_document answers with mode "text", and the view reads the file in pages
  * of text through Astrolabe's tool proxy, then marks the passage it was opened on.
  */
@@ -14,7 +14,7 @@
 import { expect, test } from './fixtures.ts'
 import { completeAuthorization } from './helpers/authorize.ts'
 import { deleteFile, indexedPassage, uploadIndexedFile } from './helpers/indexedFile.ts'
-import { toolCall, viewFrame, watchChunkViewer } from './helpers/mcpApp.ts'
+import { toolCall, viewFrame } from './helpers/mcpApp.ts'
 
 const TXT_NAME = 'astrolabe-e2e-text-mode.txt'
 // Words no seeded note uses, so the hit can only be this file.
@@ -37,7 +37,6 @@ test.describe('Text mode on the real MCP server', () => {
 		await completeAuthorization(page)
 		const hit = await indexedPassage(page, fileId, PHRASE)
 
-		const chunkContext = watchChunkViewer(page)
 		await page.goto('/apps/astrolabe')
 		const input = page.getByRole('textbox', { name: 'Search query' })
 		await input.fill(PHRASE)
@@ -66,6 +65,5 @@ test.describe('Text mode on the real MCP server', () => {
 		const frame = await viewFrame(page)
 		await expect(frame.locator('pre.text')).toContainText(PHRASE)
 		await expect(frame.locator(`pre.text mark[data-chunk="${hit.chunk_index}"]`)).toHaveCount(1)
-		expect(chunkContext).toEqual([])
 	})
 })

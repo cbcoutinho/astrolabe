@@ -15,11 +15,9 @@ use Psr\Log\LoggerInterface;
 /**
  * Removes summary scratch folders left behind by tasks that never settled.
  *
- * {@see \OCA\Astrolabe\Listener\SummaryCleanupListener} handles the normal path,
- * firing the moment a task succeeds or fails. This is the backstop for tasks that
- * reach neither — cancelled mid-flight, orphaned by a provider that went away, or
- * lost to a crash — whose pages would otherwise sit in the user's own files
- * indefinitely.
+ * Astrolabe no longer writes these pages: the summary tier was removed. This job
+ * only clears what summaries in flight at upgrade left in the user's own files,
+ * and goes, with ScratchImageStore, in a later release.
  *
  * @psalm-api — scheduled from appinfo/info.xml.
  */

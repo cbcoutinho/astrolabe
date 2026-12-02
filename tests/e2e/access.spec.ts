@@ -2,26 +2,24 @@
  * SPDX-FileCopyrightText: 2025 Astrolabe contributors
  * SPDX-License-Identifier: AGPL-3.0-or-later
  *
- * Integration test for astrolabe-side access checks on the content-fetch
- * endpoints.
+ * A revoked share closes the document viewer to the user it was shared with.
  *
- * The check is a real-time, in-process Nextcloud ACL check (IRootFolder), so it
- * is independent of vector indexing. That lets this test exercise the exact
- * window the feature guards — access CHANGING between indexing and read — with
- * no dependency on the MCP server having indexed anything:
+ * The viewer reads the file as the user (open_document runs under their
+ * token), so Nextcloud's own ACL decides, live, with no dependency on the
+ * index. That covers the window between losing access and the next sync
+ * purging the stale index entry:
  *
- *   1. admin shares a file with bob    → bob's chunk-context request is allowed
- *      (not 403; it proceeds to the MCP backstop)
- *   2. admin revokes the share         → bob's chunk-context request is 403,
- *      returned locally before any MCP call
+ *   1. admin shares a file with bob    → bob's open_document succeeds
+ *   2. admin revokes the share         → bob's open_document fails
  *
- * (Never-had-access is already handled by the MCP query-time ACL prefilter and
- * is not what this feature fixes — hence the share-then-revoke shape.)
+ * (Never-had-access is already handled by the MCP query-time ACL prefilter,
+ * hence the share-then-revoke shape.)
  *
  * Requires the second user "bob" from app-hooks/31-create-second-user.sh.
  */
 
 import { test, expect } from './fixtures.ts'
+import { completeAuthorization } from './helpers/authorize.ts'
 import { login } from './helpers/login.ts'
 
 const NC = 'http://localhost:8080'
@@ -65,32 +63,37 @@ test.describe('Astrolabe access checks', () => {
 		const fileId = String(shareData.file_source ?? shareData.item_source ?? '')
 		expect(fileId).not.toBe('')
 
-		// 2. Log in as bob and fetch the chunk context for the shared file.
+		// 2. Log in as bob, authorize the MCP server, and open the shared file
+		// the way the viewer does.
 		await login(page, BOB.user, BOB.password)
+		await completeAuthorization(page)
 		const requestToken = await page.evaluate(() => (window as unknown as { OC?: { requestToken?: string } }).OC?.requestToken ?? '')
 		expect(requestToken).not.toBe('')
 
-		const chunkContext = (): Promise<import('@playwright/test').APIResponse> =>
-			page.request.get('/apps/astrolabe/api/chunk-context', {
-				params: { doc_type: 'file', doc_id: fileId, start: '0', end: '10' },
+		// The tool result, or the controller's own error as { status }.
+		const openDocument = async (): Promise<{ status: number, isError?: boolean }> => {
+			const response = await page.request.post('/apps/astrolabe/api/v1/mcp-app/tools/call', {
+				data: { uri: 'ui://nextcloud-mcp/document-viewer.html', name: 'open_document', arguments: { file_id: Number(fileId) } },
 				headers: { requesttoken: requestToken },
 			})
+			return { status: response.status(), ...(response.ok() ? await response.json() : {}) }
+		}
 
-		// While shared, the local access check ALLOWS — the request proceeds to
-		// the MCP backstop (which may 200 or error, but must NOT be 403).
-		const allowed = await chunkContext()
-		expect(allowed.status(), 'shared file must not be access-denied').not.toBe(403)
+		// While shared, bob can open it.
+		const allowed = await openDocument()
+		expect(allowed.status, 'the viewer must be listed for bob').toBe(200)
+		expect(allowed.isError ?? false, 'shared file must open').toBe(false)
 
 		// 3. admin revokes the share.
 		const del = await adminFetch(`/ocs/v2.php/apps/files_sharing/api/v1/shares/${shareId}`, { method: 'DELETE' })
 		expect(del.ok, `OCS share delete failed: ${del.status}`).toBeTruthy()
 
-		// 4. bob can no longer access it — astrolabe denies locally with 403,
-		// before the next sync would purge the stale index entry.
-		await expect.poll(async () => (await chunkContext()).status(), {
+		// 4. bob can no longer open it, before the next sync would purge the
+		// stale index entry.
+		await expect.poll(async () => (await openDocument()).isError ?? false, {
 			timeout: 30_000,
 			intervals: [2_000],
-			message: 'chunk-context should return 403 once the share is revoked',
-		}).toBe(403)
+			message: 'open_document should fail once the share is revoked',
+		}).toBe(true)
 	})
 })

@@ -22,19 +22,6 @@ use Psr\Log\LoggerInterface;
  */
 class McpServerClient {
 	/**
-	 * Characters of surrounding text the chunk viewer asks for either side of a
-	 * chunk — enough to read around a hit without pulling the document.
-	 */
-	public const DEFAULT_CHUNK_CONTEXT = 500;
-
-	/**
-	 * The server's own ceiling on the `context` query parameter. Asking for more
-	 * is a 400, so callers wanting "as much as possible" (summarization) clamp to
-	 * this rather than guessing.
-	 */
-	public const MAX_CHUNK_CONTEXT = 10000;
-
-	/**
 	 * The server's cap on `limit` for /api/v1/search, i.e. one page. The page's
 	 * own clamp (App.vue) mirrors it.
 	 */
@@ -979,62 +966,6 @@ class McpServerClient {
 			'Failed to deliver sync event',
 			['event_class' => $eventClass],
 			usesErrorDetection: true,
-		);
-	}
-
-	/**
-	 * Get chunk context (text, surrounding context, page image).
-	 *
-	 * Requires OAuth bearer token for authentication.
-	 *
-	 * @param string $docType Document type
-	 * @param string $docId Document ID
-	 * @param int $start Start offset
-	 * @param int $end End offset
-	 * @param string $token OAuth bearer token
-	 * @param int|null $chunkIndex Zero-based chunk index (optional). When
-	 *                             provided, the MCP server uses the always-indexed chunk_index field
-	 *                             for lookup instead of the offset filter.
-	 * @param int|null $totalChunks Total chunks in document (optional)
-	 * @return array The context, or ['error' => ..., 'status' => HTTP status]
-	 *               (404 when the document is not in the index; 502 when the
-	 *               MCP server could not be reached)
-	 */
-	public function getChunkContext(
-		string $docType,
-		string $docId,
-		int $start,
-		int $end,
-		string $token,
-		?int $chunkIndex = null,
-		?int $totalChunks = null,
-		int $context = self::DEFAULT_CHUNK_CONTEXT,
-	): array {
-		$query = [
-			'doc_type' => $docType,
-			'doc_id' => $docId,
-			'start' => $start,
-			'end' => $end,
-			// Clamped to the server's own ceiling so an over-wide ask degrades to
-			// the widest supported window instead of a 400.
-			'context' => max(0, min($context, self::MAX_CHUNK_CONTEXT)),
-		];
-		if ($chunkIndex !== null) {
-			$query['chunk_index'] = $chunkIndex;
-		}
-		if ($totalChunks !== null) {
-			$query['total_chunks'] = $totalChunks;
-		}
-
-		return $this->sendPassingStatus(
-			fn (): ResponseInterface => $this->send('GET',
-				$this->baseUrl . '/api/v1/chunk-context',
-				$this->withUserAgent([
-					'headers' => ['Authorization' => 'Bearer ' . $token],
-					'query' => $query,
-				]),
-			),
-			'Failed to get chunk context',
 		);
 	}
 

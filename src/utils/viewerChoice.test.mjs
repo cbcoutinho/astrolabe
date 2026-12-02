@@ -64,28 +64,24 @@ function model(result, raw) {
 	if (!isFile) {
 		// What open_record opens as of 0.237.0, stated here rather than imported.
 		const records = ['note', 'deck_card', 'news_item', 'mail_message']
-		return Object.hasOwn(raw, 'open_record') && records.includes(result.doc_type) ? 'record' : 'chunk'
+		return Object.hasOwn(raw, 'open_record') && records.includes(result.doc_type) ? 'record' : 'native'
 	}
-	const listed = Object.hasOwn(raw, LAUNCH_TOOL)
+	if (!Object.hasOwn(raw, LAUNCH_TOOL)) {
+		return 'native'
+	}
 	const paged = Array.isArray(raw[BYTES_TOOL]) && raw[BYTES_TOOL].includes('offset')
 	const m = result.metadata
-	// Image hits never reach the chunk viewer, listed or not.
 	if (m.match === 'image') {
-		return listed && paged ? 'app' : 'thumbnail'
-	}
-	if (!listed) {
-		return 'chunk'
+		return paged ? 'app' : 'native'
 	}
 	const mime = typeof m.mime_type === 'string' ? m.mime_type.toLowerCase() : ''
 	const path = typeof m.path === 'string' ? m.path : ''
 	if (mime === 'application/pdf' || path.toLowerCase().endsWith('.pdf')) {
 		const known = Number.isSafeInteger(m.size) && m.size >= 0
-		return !paged && known && m.size > UNPAGED_PDF_LIMIT ? 'chunk' : 'app'
+		return !paged && known && m.size > UNPAGED_PDF_LIMIT ? 'native' : 'app'
 	}
-	if (mime === 'text/csv' || path.toLowerCase().endsWith('.csv')) {
-		return 'chunk'
-	}
-	return Object.hasOwn(raw, TEXT_TOOL) ? 'app' : 'chunk'
+	// CSV opens in text mode like any other text file.
+	return Object.hasOwn(raw, TEXT_TOOL) ? 'app' : 'native'
 }
 
 test('the viewer choice follows the first-match table', () => {
@@ -99,7 +95,7 @@ test('the viewer choice follows the first-match table', () => {
 		seen.add(got)
 	}
 	// Not vacuous: every outcome is reached.
-	assert.deepEqual([...seen].sort(), ['app', 'chunk', 'record', 'thumbnail'])
+	assert.deepEqual([...seen].sort(), ['app', 'native', 'record'])
 })
 
 test('the viewer choice is total: one outcome for anything, never a throw', () => {
@@ -109,7 +105,7 @@ test('the viewer choice is total: one outcome for anything, never a throw', () =
 	for (let i = 0; i < RUNS; i++) {
 		const result = r() < 0.5 ? pick(r, junk) : genResult(r)
 		const raw = r() < 0.5 ? pick(r, rawJunk) : genTools(r)
-		assert.ok(['app', 'record', 'chunk', 'thumbnail'].includes(chooseViewer(result, listing(raw))))
+		assert.ok(['app', 'record', 'native'].includes(chooseViewer(result, listing(raw))))
 	}
 })
 
@@ -118,36 +114,34 @@ test('the table, pinned per rule', () => {
 	const paged = listing({ [LAUNCH_TOOL]: ['file_id'], [BYTES_TOOL]: ['file_id', 'offset', 'length'] })
 	const text = listing({ [LAUNCH_TOOL]: ['file_id'], [TEXT_TOOL]: ['file_id'] })
 	const pdf = (size) => ({ doc_type: 'file', metadata: { mime_type: 'application/pdf', size } })
-	// 1, 2
-	assert.equal(chooseViewer({ doc_type: 'note', metadata: {} }, paged), 'chunk')
+	// 1
+	assert.equal(chooseViewer({ doc_type: 'note', metadata: {} }, paged), 'native')
 	const records = listing({ [RECORD_TOOL]: ['doc_type', 'doc_id'] })
 	for (const docType of ['note', 'deck_card', 'news_item', 'mail_message']) {
 		assert.equal(chooseViewer({ doc_type: docType, metadata: {} }, records), 'record')
 	}
 	// Calendar is not indexed, so open_record does not take it.
-	assert.equal(chooseViewer({ doc_type: 'calendar', metadata: {} }, records), 'chunk')
+	assert.equal(chooseViewer({ doc_type: 'calendar', metadata: {} }, records), 'native')
 	// The record viewer never opens files.
-	assert.equal(chooseViewer({ doc_type: 'file', metadata: { mime_type: 'text/plain' } }, records), 'chunk')
-	assert.equal(chooseViewer(pdf(1), listing([])), 'chunk')
-	// 3, 4
+	assert.equal(chooseViewer({ doc_type: 'file', metadata: { mime_type: 'text/plain' } }, records), 'native')
+	assert.equal(chooseViewer(pdf(1), listing([])), 'native')
+	// 2
 	assert.equal(chooseViewer({ doc_type: 'file', metadata: { match: 'image', mime_type: 'image/png' } }, paged), 'app')
-	assert.equal(chooseViewer({ doc_type: 'file', metadata: { match: 'image', mime_type: 'image/png' } }, viewer), 'thumbnail')
-	// Without the viewer an image hit is still a thumbnail, never the chunk viewer.
-	assert.equal(chooseViewer({ doc_type: 'file', metadata: { match: 'image' } }, listing([])), 'thumbnail')
-	assert.equal(chooseViewer({ doc_type: 'file', metadata: { match: 'image' } }, listing({ [BYTES_TOOL]: ['offset'] })), 'thumbnail')
-	// 5, 6: the limit is exclusive, an unknown size opens the app viewer, and a paged server ignores size
-	assert.equal(chooseViewer(pdf(UNPAGED_PDF_LIMIT + 1), viewer), 'chunk')
+	assert.equal(chooseViewer({ doc_type: 'file', metadata: { match: 'image', mime_type: 'image/png' } }, viewer), 'native')
+	assert.equal(chooseViewer({ doc_type: 'file', metadata: { match: 'image' } }, listing({ [BYTES_TOOL]: ['offset'] })), 'native')
+	// 3: the limit is exclusive, an unknown size opens the app viewer, and a paged server ignores size
+	assert.equal(chooseViewer(pdf(UNPAGED_PDF_LIMIT + 1), viewer), 'native')
 	assert.equal(chooseViewer(pdf(UNPAGED_PDF_LIMIT), viewer), 'app')
 	assert.equal(chooseViewer(pdf(undefined), viewer), 'app')
 	assert.equal(chooseViewer(pdf(10 ** 9), paged), 'app')
-	// 7
-	assert.equal(chooseViewer({ doc_type: 'file', metadata: { mime_type: 'text/csv' } }, text), 'chunk')
-	// 8, 9
+	// 4: CSV is text like any other
+	assert.equal(chooseViewer({ doc_type: 'file', metadata: { mime_type: 'text/csv' } }, text), 'app')
 	assert.equal(chooseViewer({ doc_type: 'file', metadata: { mime_type: 'text/plain' } }, text), 'app')
-	assert.equal(chooseViewer({ doc_type: 'file', metadata: { mime_type: 'text/plain' } }, viewer), 'chunk')
+	// 5
+	assert.equal(chooseViewer({ doc_type: 'file', metadata: { mime_type: 'text/plain' } }, viewer), 'native')
 })
 
-test('focus: offsets when open_document takes them, else chunk_index, else the chunk viewer', () => {
+test('focus: offsets when open_document takes them, else chunk_index, else unfocused', () => {
 	const r = rng(13)
 	const ints = [null, undefined, 0, 7, 120, -1, 1.5, NaN, '7']
 	const launchParams = [[], ['file_id', 'chunk_index'], ['file_id', 'chunk_index', 'chunk_start', 'chunk_end'], ['chunk_start'], ['Chunk_start', 'chunk_end']]
@@ -163,7 +157,7 @@ test('focus: offsets when open_document takes them, else chunk_index, else the c
 		} else if (int(target.chunkIndex)) {
 			expected = { chunk_index: target.chunkIndex }
 		} else {
-			expected = offsets ? null : {}
+			expected = {}
 		}
 		assert.deepEqual(got, expected, JSON.stringify({ target, params }))
 	}

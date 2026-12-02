@@ -7,7 +7,7 @@
 # minutes. A dedicated worker polls the queue instead, which takes pickup
 # latency down to roughly a second.
 #
-# Several workers run concurrently so one slow multimodal summary cannot block a
+# Several workers run concurrently so one slow task cannot block a
 # chat turn queued behind it.
 #
 # Each worker exits and is restarted periodically because it caches app config

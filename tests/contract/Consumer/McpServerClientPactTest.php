@@ -30,7 +30,7 @@ use Psr\Log\LoggerInterface;
  * the response shape, once for the ``X-Request-Id`` correlation header), plus the
  * bearer-authenticated ``POST /api/v1/vector-sync/purge`` consent-purge call
  * (with a provider state). Full provider verification of the authenticated
- * surface (search, webhooks, apps, chunk-context, purge) needs
+ * surface (search, webhooks, apps, purge) needs
  * provider-state + token handling stood up on the MCP side — the deferred
  * follow-up (see tests/contract/README.md); the published pact rides the
  * broker's pending flow until then.
@@ -520,47 +520,6 @@ final class McpServerClientPactTest extends TestCase {
 		$this->assertTrue($builder->verify(), 'Pact consumer verification failed');
 
 		return $result;
-	}
-
-	/**
-	 * Chunk context for a document the index does not hold: 404, which the app
-	 * passes through so the viewer can say the document is no longer indexed.
-	 */
-	public function testChunkContextForAnUnindexedDocumentIs404(): void {
-		$matcher = new Matcher();
-		$config = $this->mockServerConfig();
-
-		$request = (new ConsumerRequest())
-			->setMethod('GET')
-			->setPath('/api/v1/chunk-context')
-			->setQuery([
-				'doc_type' => 'file',
-				'doc_id' => '999999',
-				'start' => '0',
-				'end' => '10',
-				'context' => '500',
-			])
-			->addHeader('Authorization', $matcher->regex('Bearer mint-token', 'Bearer .+'));
-
-		$response = (new ProviderResponse())
-			->setStatus(404)
-			->addHeader('Content-Type', 'application/json')
-			->setBody([
-				'success' => false,
-				'error' => $matcher->like('Failed to fetch chunk context for file 999999'),
-			]);
-
-		$builder = new InteractionBuilder($config);
-		$builder
-			->given('file 999999 is not in the index')
-			->uponReceiving('a chunk-context request for an unindexed document')
-			->with($request)
-			->willRespondWith($response);
-
-		$result = $this->clientFor($config)->getChunkContext('file', '999999', 0, 10, 'mint-token');
-
-		$this->assertTrue($builder->verify(), 'Pact consumer verification failed');
-		$this->assertSame(404, $result['status'] ?? null);
 	}
 
 	/**

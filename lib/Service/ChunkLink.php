@@ -14,8 +14,8 @@ namespace OCA\Astrolabe\Service;
 final class ChunkLink {
 	/**
 	 * Largest index accepted: the MCP server's own bound on chunk_index
-	 * (nextcloud-mcp-server's /api/v1/chunk-context validates it to
-	 * 0..1,000,000 in api/visualization.py).
+	 * (nextcloud-mcp-server validates chunk_index to 0..1,000,000 in
+	 * api/visualization.py).
 	 */
 	public const MAX_INDEX = 1_000_000;
 

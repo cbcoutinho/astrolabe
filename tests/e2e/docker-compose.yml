@@ -54,7 +54,7 @@ services:
       # Dedicated TaskProcessing workers (see app-hooks/before-starting). Cron
       # drives synchronous providers only every 5 minutes, which is unusable for
       # an Assistant chat turn or a Summarize click; workers cut pickup latency
-      # to about a second. Several run so a slow multimodal summary cannot block
+      # to about a second. Several run so one slow task cannot block
       # a chat turn queued behind it.
       TASKPROCESSING_WORKERS: "4"
       TASKPROCESSING_WORKER_TIMEOUT: "300"

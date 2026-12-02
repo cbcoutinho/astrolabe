@@ -273,10 +273,10 @@ test.describe('Astrolabe search', () => {
 		await input.press('Control+Enter')
 	}
 
-	test('an image hit shows the picture and opens the file, not the chunk viewer', async ({ authenticatedPage: page }) => {
+	test('an image hit the viewer cannot render shows the picture and opens the file', async ({ authenticatedPage: page }) => {
 		// A server without paged byte reads: the app viewer cannot render the
-		// image either (ADR-0001 §2 rule 4), so it stays a thumbnail.
-		await withAppConfig(page, { mcpAppTools: { open_document: ['file_id', 'chunk_index'], read_document_bytes: ['file_id'] } })
+		// image either (ADR-0001 §2 rule 2), so it opens in Files.
+		await withAppConfig(page, { mcpAppTools: { open_document: ['file_id', 'chunk_index'], read_document_bytes: ['file_id'], read_document_text: ['file_id', 'offset', 'window'] } })
 		await mockImageSearch(page, 200)
 
 		const row = page.locator('.mcp-result-item').first()
@@ -285,7 +285,7 @@ test.describe('Astrolabe search', () => {
 		await expect(preview).toHaveAttribute('src', /\/core\/preview\?fileId=10&/)
 		await expect(row.locator('.mcp-result-preview')).toHaveAttribute('href', /\/apps\/files\/files\/10\?/)
 		await expect(row.locator('.mcp-open-result')).toHaveCount(0)
-		// A text row is unchanged: no preview, and its chunk is still viewable.
+		// A text row is unchanged: no preview, and the viewer opens it.
 		const textRow = page.locator('.mcp-result-item').nth(1)
 		await expect(textRow.locator('.mcp-result-preview')).toHaveCount(0)
 		await expect(textRow.locator('.mcp-open-result')).toBeVisible()

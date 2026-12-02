@@ -68,32 +68,19 @@ final class CapabilitiesTest extends TestCase {
 		$this->assertSame([], $caps['astrolabe']['semantic_search']['sources']);
 	}
 
-	public function testAdvertisesAssistantFeatures(): void {
-		$this->searchSources->method('sourcesWithEnabledDocTypes')->willReturn([
-			'sources' => [],
-			'enabledDocTypes' => [],
-		]);
-		$this->assistant->method('getSummaryModes')->willReturn(['analyze-images', 'text2text']);
-
-		$assistant = $this->capabilities()->getCapabilities()['astrolabe']['assistant'];
-
-		$this->assertSame(['analyze-images', 'text2text'], $assistant['summary_modes']);
-	}
-
 	/**
-	 * Astrolabe supplies retrieval, never generation. On an instance with no
-	 * TaskProcessing provider installed the capability must report nothing rather
-	 * than advertise features that would fail on first use.
+	 * The assistant block carries only agent_available: summary_modes went with the
+	 * summary tier (ADR-0001 §4).
 	 */
-	public function testAssistantFeaturesAbsentWithoutProviders(): void {
+	public function testAdvertisesOnlyTheAgent(): void {
 		$this->searchSources->method('sourcesWithEnabledDocTypes')->willReturn([
 			'sources' => [],
 			'enabledDocTypes' => [],
 		]);
-		$this->assistant->method('getSummaryModes')->willReturn([]);
+		$this->assistant->method('isAgentAvailable')->willReturn(true);
 
 		$assistant = $this->capabilities()->getCapabilities()['astrolabe']['assistant'];
 
-		$this->assertSame([], $assistant['summary_modes']);
+		$this->assertSame(['agent_available' => true], $assistant);
 	}
 }

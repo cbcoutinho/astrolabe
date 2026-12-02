@@ -18,7 +18,7 @@ use OCP\IURLGenerator;
  * from a tool's structured result, so a citation exists only if a document was
  * genuinely returned.
  *
- * Deep links reuse the query format the chunk viewer already parses, which is
+ * Deep links reuse the query format the search page already opens, which is
  * the same one {@see \OCA\Astrolabe\Search\SemanticSearchProvider} emits for
  * Unified Search — so a citation lands on the passage, not merely the file.
  */

@@ -61,7 +61,6 @@ final class PageControllerTest extends TestCase {
 		);
 		$assistant = $this->createMock(AssistantCapabilities::class);
 		$assistant->method('isAgentAvailable')->willReturn($agentAvailable);
-		$assistant->method('getSummaryModes')->willReturn([]);
 		$userSession = $this->createMock(IUserSession::class);
 		if ($uid !== null) {
 			$user = $this->createMock(IUser::class);

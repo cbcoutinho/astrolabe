@@ -342,12 +342,6 @@ class SemanticSearchProvider implements IProvider {
 	}
 
 	/**
-	 * Build URL to navigate to Astrolabe with chunk viewer.
-	 *
-	 * Links to Astrolabe app with query parameters that trigger the chunk modal,
-	 * allowing users to preview the chunk before navigating to the full document.
-	 */
-	/**
 	 * Build the DocumentAccessService document shape from a unified-search result
 	 * row. Identifiers live at the top level of the row here (unlike the viz
 	 * result shape, where they're nested under ``metadata``).
@@ -371,6 +365,12 @@ class SemanticSearchProvider implements IProvider {
 		];
 	}
 
+	/**
+	 * Build the URL that opens the result in Astrolabe, focused on its passage.
+	 *
+	 * The page picks the viewer from the query (ADR-0001 §3), or opens the
+	 * document in its own app when no viewer can.
+	 */
 	private function buildResourceUrl(array $result): string {
 		// Build base URL to Astrolabe app
 		$baseUrl = $this->urlGenerator->linkToRoute(Application::APP_ID . '.page.index');

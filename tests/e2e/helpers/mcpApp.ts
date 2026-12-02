@@ -146,14 +146,3 @@ export async function viewFrame(page: Page): Promise<Frame> {
 	}, { timeout: 15_000 }).toBe(true)
 	return frame!
 }
-
-/** Records every chunk-context request: the chunk viewer makes one, the MCP App views never do. */
-export function watchChunkViewer(page: Page): string[] {
-	const requests: string[] = []
-	page.on('request', (r) => {
-		if (r.url().includes('/api/chunk-context')) {
-			requests.push(r.url())
-		}
-	})
-	return requests
-}

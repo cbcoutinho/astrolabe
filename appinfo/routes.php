@@ -84,11 +84,6 @@ return [
 			'url' => '/api/vector-status',
 			'verb' => 'GET',
 		],
-		[
-			'name' => 'api#chunkContext',
-			'url' => '/api/chunk-context',
-			'verb' => 'GET',
-		],
 
 		// SAR cases (proxied to the MCP server's /api/v1/sar/cases)
 		['name' => 'api#sarList', 'url' => '/api/v1/sar/cases', 'verb' => 'GET'],
@@ -116,15 +111,6 @@ return [
 			'url' => '/api/v1/sar/cases/{id}/exports',
 			'verb' => 'POST',
 			'requirements' => ['id' => '\d+'],
-		],
-
-		// Assistant integration. Scheduling returns a TaskProcessing task id; the
-		// frontend then polls core's own OCS endpoint
-		// (/ocs/v2.php/taskprocessing/task/{id}) rather than a route of ours.
-		[
-			'name' => 'assistant#summarize',
-			'url' => '/api/v1/summary',
-			'verb' => 'POST',
 		],
 
 		// Admin settings

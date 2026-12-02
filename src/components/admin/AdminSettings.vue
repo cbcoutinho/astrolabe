@@ -8,7 +8,7 @@
 			TaskProcessing providers (ADR-0001 §4). -->
 		<NcSettingsSection v-if="summaryNeedsToolCallingProvider" :name="t('astrolabe', 'AI summaries')">
 			<NcNoteCard type="warning" class="summary-provider-hint">
-				{{ t('astrolabe', 'This instance has a summary provider but no tool-calling provider. Summarize and Ask in the document viewer need a provider for the "Chat with tools" task type. The older "Summarize section" action is deprecated and will be removed. Install a tool-calling provider to keep summaries available.') }}
+				{{ t('astrolabe', 'This instance has a summary provider but no tool-calling provider. Summarize and Ask in the document and record viewers need a provider for the "Chat with tools" task type, so summaries are unavailable until one is installed.') }}
 			</NcNoteCard>
 		</NcSettingsSection>
 

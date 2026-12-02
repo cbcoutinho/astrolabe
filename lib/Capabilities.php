@@ -40,7 +40,7 @@ final class Capabilities implements ICapability {
 	 *     enabled_doc_types: list<string>,
 	 *     sources: list<array{app: string, doc_types: list<string>, enabled: bool}>
 	 *   },
-	 *   assistant: array{summary_modes: list<string>, agent_available: bool}
+	 *   assistant: array{agent_available: bool}
 	 * }}
 	 */
 	#[\Override]
@@ -73,9 +73,6 @@ final class Capabilities implements ICapability {
 				// admin installed separately — clients must gate on it rather than
 				// assume the feature exists.
 				'assistant' => [
-					// Deprecated (ADR-0001 §4): still served, unchanged, until the record
-					// view is listed. New clients should gate on agent_available.
-					'summary_modes' => $this->assistant->getSummaryModes(),
 					// Whether Astrolabe is currently answering Assistant's agent
 					// chat: admin opt-in plus a tool-calling model.
 					'agent_available' => $this->assistant->isAgentAvailable(),
