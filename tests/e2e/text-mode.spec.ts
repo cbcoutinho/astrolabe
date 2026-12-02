@@ -88,7 +88,7 @@ test.describe('Text mode on the real MCP server', () => {
 		await expect.poll(() => {
 			frame = page.frames().find((f) => f.url().includes('/apps/astrolabe/mcp-app/view'))
 			return frame !== undefined
-		}), { timeout: 15_000 }).toBe(true)
+		}, { timeout: 15_000 }).toBe(true)
 		await expect(frame!.locator('pre.text')).toContainText(PHRASE)
 		await expect(frame!.locator(`pre.text mark[data-chunk="${hit.chunk_index}"]`)).toHaveCount(1)
 		expect(chunkContext).toEqual([])
