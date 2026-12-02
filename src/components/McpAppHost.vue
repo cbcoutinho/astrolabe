@@ -85,9 +85,7 @@ import NcLoadingIcon from '@nextcloud/vue/components/NcLoadingIcon'
 import NcNoteCard from '@nextcloud/vue/components/NcNoteCard'
 import NcRichText from '@nextcloud/vue/components/NcRichText'
 import { failureKind, hostCapabilities, resultText } from '../utils/mcpAppHost.js'
-import { focusMissed } from '../utils/viewerChoice.js'
-
-const VIEW_URI = 'ui://nextcloud-mcp/document-viewer.html'
+import { DOCUMENT_VIEW_URI, focusMissed, RECORD_TOOL, RECORD_VIEW_URI, recordFocusMissed } from '../utils/viewerChoice.js'
 
 // Below this width (px) an inline viewer is too cramped to use (the Assistant
 // modal's chat column is ~270px), so the widget shows a card that opens it
@@ -99,11 +97,15 @@ export default {
 	name: 'McpAppHost',
 	components: { NcButton, NcLoadingIcon, NcNoteCard, NcRichText },
 	props: {
-		fileId: { type: Number, required: true },
+		// The document viewer's file, or null when `record` is set.
+		fileId: { type: Number, default: null },
+		// The record viewer's record, { docType, docId }: opens it instead of a file.
+		record: { type: Object, default: null },
 		// The reference widget's focus (reference.js reads it from the link).
 		chunkIndex: { type: Number, default: null },
-		// open_document's focus arguments, as appFocus() returns them
-		// ({ chunk_start, chunk_end } or { chunk_index }); overrides chunkIndex.
+		// The launch tool's focus arguments, as appFocus() returns them for
+		// open_document ({ chunk_start, chunk_end } or { chunk_index }) and
+		// recordFocus() for open_record; overrides chunkIndex.
 		focus: { type: Object, default: null },
 		// Embedded as a reference widget (e.g. Assistant chat) instead of a modal.
 		inline: { type: Boolean, default: false },
@@ -119,7 +121,7 @@ export default {
 	emits: ['close'],
 	data() {
 		return {
-			viewUrl: generateUrl('/apps/astrolabe/mcp-app/view?uri={uri}', { uri: VIEW_URI }),
+			viewUrl: generateUrl('/apps/astrolabe/mcp-app/view?uri={uri}', { uri: this.record ? RECORD_VIEW_URI : DOCUMENT_VIEW_URI }),
 			title: t('astrolabe', 'Document'),
 			displayMode: 'inline',
 			narrow: false,
@@ -143,6 +145,11 @@ export default {
 		compact() {
 			return this.inline && this.narrow && this.displayMode !== 'fullscreen'
 		},
+
+		// The view this host embeds, which also names the tools it may call.
+		viewUri() {
+			return this.record ? RECORD_VIEW_URI : DOCUMENT_VIEW_URI
+		},
 	},
 
 	watch: {
@@ -165,8 +172,8 @@ export default {
 	},
 
 	mounted() {
-		if (!Number.isInteger(this.fileId)) {
-			this.error = t('astrolabe', 'This result has no file id to open.')
+		if (this.record ? !(Number.isInteger(this.record.docId) && typeof this.record.docType === 'string') : !Number.isInteger(this.fileId)) {
+			this.error = t('astrolabe', 'This result has no id to open.')
 			return
 		}
 		if (this.inline) {
@@ -185,7 +192,7 @@ export default {
 			this.error = e.message
 		})
 		// The host calls the tool itself, then pushes the result once the view is initialized.
-		this.callTool('open_document', this.toolArgs()).then((r) => {
+		this.callTool(this.record ? RECORD_TOOL : 'open_document', this.toolArgs()).then((r) => {
 			if (r?.isError) {
 				// Not pushed to the view: it would show the raw upstream text.
 				this.error = this.openError({ text: resultText(r) })
@@ -197,8 +204,9 @@ export default {
 			// they may match nothing. The view then opens unfocused; say so
 			// rather than leave the user looking for the passage (ADR-0001 §3).
 			// Relies on ADR-043 §5: a server that takes offsets echoes the chunk
-			// it resolved as focus_chunk. Pinned by board 11 card #1769.
-			if (focusMissed(this.requestedFocus(), r)) {
+			// it resolved as focus_chunk. Pinned by board 11 card #1769. The record
+			// viewer answers `focus` instead (ADR-043 §10).
+			if ((this.record ? recordFocusMissed : focusMissed)(this.requestedFocus(), r)) {
 				this.notice = t('astrolabe', 'The passage this link points to could not be found in the current version of the document.')
 			}
 			this.pushResult()
@@ -219,7 +227,7 @@ export default {
 
 	methods: {
 		createBridge() {
-			const bridge = new AppBridge(null, { name: 'Astrolabe', version: '0' }, hostCapabilities({ agentAvailable: this.agentAvailable }), {
+			const bridge = new AppBridge(null, { name: 'Astrolabe', version: '0' }, hostCapabilities({ agentAvailable: this.agentAvailable, modelContext: !this.record }), {
 				hostContext: {
 					theme: document.body.matches('[data-theme-dark], [data-themes*="dark"]') ? 'dark' : 'light',
 					displayMode: this.displayMode,
@@ -266,6 +274,9 @@ export default {
 					void this.ask(params.content?.map((c) => c.text).filter(Boolean).join('\n') || '')
 					return {}
 				}
+			}
+			// Stored against the file, so only the document viewer has a context to keep.
+			if (this.agentAvailable && !this.record) {
 				bridge.onupdatemodelcontext = async (params) => {
 					// Kept server-side so the user's next chat turn sees the viewer's state.
 					const text = params.content?.map((c) => c.text).filter(Boolean).join('\n')
@@ -308,6 +319,9 @@ export default {
 		},
 
 		toolArgs() {
+			if (this.record) {
+				return { doc_type: this.record.docType, doc_id: this.record.docId, ...this.requestedFocus() }
+			}
 			const args = { file_id: this.fileId, ...this.requestedFocus() }
 			if (this.proposal) {
 				args.proposal = this.proposal
@@ -349,7 +363,7 @@ export default {
 		},
 
 		async callTool(name, args, confirmed = false) {
-			const { data } = await axios.post(generateUrl('/apps/astrolabe/api/v1/mcp-app/tools/call'), { name, arguments: args, uri: VIEW_URI, confirmed })
+			const { data } = await axios.post(generateUrl('/apps/astrolabe/api/v1/mcp-app/tools/call'), { name, arguments: args, uri: this.viewUri, confirmed })
 			return data
 		},
 

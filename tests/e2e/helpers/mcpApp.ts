@@ -9,7 +9,7 @@
  * the host sent.
  */
 
-import type { Frame, Page } from '@playwright/test'
+import type { Frame, Page, Response } from '@playwright/test'
 
 import { expect } from '@playwright/test'
 
@@ -121,4 +121,39 @@ export async function initializedView(page: Page): Promise<Frame> {
 
 export function hostCapabilities(frame: Frame): Promise<Record<string, unknown>> {
 	return frame.evaluate(() => (window as unknown as { initResult: { hostCapabilities: Record<string, unknown> } }).initResult.hostCapabilities)
+}
+
+/** Matches the response to a view's tools/call for one tool. A body that is not JSON is not a match. */
+export function toolCall(name: string): (r: Response) => boolean {
+	return (r) => {
+		if (!r.url().includes('/api/v1/mcp-app/tools/call')) {
+			return false
+		}
+		try {
+			return (r.request().postDataJSON() as { name?: string } | null)?.name === name
+		} catch {
+			return false
+		}
+	}
+}
+
+/** The embedded view's frame, once it has loaded. */
+export async function viewFrame(page: Page): Promise<Frame> {
+	let frame: Frame | undefined
+	await expect.poll(() => {
+		frame = page.frames().find((f) => f.url().includes('/apps/astrolabe/mcp-app/view'))
+		return frame !== undefined
+	}, { timeout: 15_000 }).toBe(true)
+	return frame!
+}
+
+/** Records every chunk-context request: the chunk viewer makes one, the MCP App views never do. */
+export function watchChunkViewer(page: Page): string[] {
+	const requests: string[] = []
+	page.on('request', (r) => {
+		if (r.url().includes('/api/chunk-context')) {
+			requests.push(r.url())
+		}
+	})
+	return requests
 }

@@ -47,6 +47,10 @@ final class McpAppControllerTest extends TestCase {
 		'preview_changes' => ['scopes' => 'files.read', 'write' => false, 'title' => 'Preview Changes', 'params' => []],
 		'apply_changes' => ['scopes' => 'files.read files.write', 'write' => true, 'title' => 'Save a Changed Copy', 'params' => []],
 	];
+	/** What the server publishes for the record viewer (0.237.0+). */
+	private const RECORD_TOOLS = [
+		'open_record' => ['scopes' => 'deck.read mail.read news.read notes.read', 'write' => false, 'title' => 'Open Record', 'params' => ['doc_type', 'doc_id', 'chunk_start', 'chunk_end']],
+	];
 
 	private Client&MockObject $client;
 	private RedactionProposals $proposals;
@@ -89,7 +93,11 @@ final class McpAppControllerTest extends TestCase {
 		});
 		$viewTools = $this->createMock(ViewTools::class);
 		$viewTools->method('forView')->willReturnCallback(
-			static fn (string $uid, string $uri): array => $uri === self::URI ? self::VIEW_TOOLS : [],
+			static fn (string $uid, string $uri): array => match ($uri) {
+				self::URI => self::VIEW_TOOLS,
+				ViewTools::RECORD_VIEWER_URI => self::RECORD_TOOLS,
+				default => [],
+			},
 		);
 
 		$user = $this->createMock(IUser::class);
@@ -293,6 +301,31 @@ final class McpAppControllerTest extends TestCase {
 		$this->controller->callTool('apply_changes', ['file_id' => '7', 'etag' => 'e1'], self::URI, true);
 
 		$this->assertSame([['apply_changes', ['file_id' => 7, 'etag' => 'e1']]], $this->calls);
+	}
+
+	/** The record viewer's tools take a doc_id, minted with the record scopes. */
+	public function testARecordCallTakesADocIdAsAnInt(): void {
+		$this->controller->callTool('open_record', ['doc_type' => 'note', 'doc_id' => '42', 'chunk_start' => 0, 'chunk_end' => 10], ViewTools::RECORD_VIEWER_URI);
+
+		$this->assertSame([['open_record', ['doc_type' => 'note', 'doc_id' => 42, 'chunk_start' => 0, 'chunk_end' => 10]]], $this->calls);
+		$this->assertSame(['deck.read mail.read news.read notes.read'], $this->minted);
+	}
+
+	/** A record call needs a doc_id, not a file_id, and a bad one never reaches the server. */
+	public function testARecordCallWithoutAValidDocIdIsRefused(): void {
+		foreach ([['file_id' => 42], ['doc_id' => '1e3'], ['doc_id' => 0], []] as $arguments) {
+			$response = $this->controller->callTool('open_record', $arguments + ['doc_type' => 'note'], ViewTools::RECORD_VIEWER_URI);
+			$this->assertSame(Http::STATUS_BAD_REQUEST, $response->getStatus(), var_export($arguments, true));
+		}
+		$this->assertSame([], $this->calls);
+	}
+
+	/** A record tool is only callable from the record viewer. */
+	public function testTheDocumentViewerCannotCallARecordTool(): void {
+		$response = $this->controller->callTool('open_record', ['doc_type' => 'note', 'doc_id' => 42, 'file_id' => 42], self::URI);
+
+		$this->assertSame(Http::STATUS_FORBIDDEN, $response->getStatus());
+		$this->assertSame([], $this->calls);
 	}
 
 	public function testAnUpstreamFailureIsLoggedAndNotRelayed(): void {

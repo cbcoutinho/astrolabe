@@ -35,6 +35,11 @@ class ViewTools {
 	public const SCOPES_META_KEY = 'nextcloud-mcp/scopes';
 	/** The document viewer McpAppHost.vue embeds. */
 	public const DOCUMENT_VIEWER_URI = 'ui://nextcloud-mcp/document-viewer.html';
+	/**
+	 * The record viewer (nextcloud-mcp-server 0.237.0+) for notes, Deck cards,
+	 * news items and mail: its launch tool open_record takes a doc_type and doc_id.
+	 */
+	public const RECORD_VIEWER_URI = 'ui://nextcloud-mcp/record-viewer.html';
 	/** Longest view URI accepted: each distinct URI costs a lookup and a cache entry. */
 	public const MAX_URI = 512;
 	/**

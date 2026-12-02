@@ -254,8 +254,9 @@
 
 		<McpAppHost
 			v-if="mcpApp"
-			:key="mcpApp.fileId + ':' + JSON.stringify(mcpApp.focus)"
-			:fileId="mcpApp.fileId"
+			:key="JSON.stringify(mcpApp)"
+			:fileId="mcpApp.fileId ?? null"
+			:record="mcpApp.record ?? null"
 			:focus="mcpApp.focus"
 			:agentAvailable="agentAvailable"
 			@close="mcpApp = null" />
@@ -295,7 +296,7 @@ import SearchResultsPlot from './components/SearchResultsPlot.vue'
 import { documentUrl } from './utils/documentUrl.js'
 import { hasUncalibrated as anyUncalibrated, scoreRange as computeScoreRange, displayRelevance, relevancePredicate, UNCALIBRATED } from './utils/relevance.js'
 import { pathFilterApplicable, toRfc3339 } from './utils/searchFilters.js'
-import { appFocus, chooseViewer, listing, parseLink } from './utils/viewerChoice.js'
+import { appFocus, chooseViewer, listing, parseLink, recordFocus } from './utils/viewerChoice.js'
 
 // The active SAR case is a per-browser convenience; the case itself is on the
 // server. Storage can be unavailable (private windows), so both are guarded.
@@ -436,12 +437,14 @@ export default {
 			coordinates: [],
 			queryCoords: [],
 			showQueryPoint: true,
-			// The open MCP App viewer: { fileId, focus } (focus as appFocus() returns it), or null.
+			// The open MCP App viewer, or null: { fileId, focus } for the document
+			// viewer (focus as appFocus() returns it), { record: { docType, docId }, focus }
+			// for the record viewer (focus as recordFocus() returns it).
 			mcpApp: null,
-			// The server's cached viewer listing (tool => argument names), from
-			// which chooseViewer() picks each result's viewer (ADR-0001 §2). A
-			// failed or empty listing keeps every result on the chunk viewer.
-			viewerTools: markRaw(listing(appConfig.mcpAppTools)),
+			// The server's cached listings for both views (tool => argument names),
+			// from which chooseViewer() picks each result's viewer (ADR-0001 §2). A
+			// failed or empty listing keeps its results on the chunk viewer.
+			viewerTools: markRaw(new Map([...listing(appConfig.mcpAppTools), ...listing(appConfig.mcpRecordTools)])),
 			// Whether the agent answers the viewer's Summarize/Ask, as this page
 			// loaded it (kept until reload; a stale value fails in the answers panel).
 			agentAvailable: appConfig.agentAvailable === true,
@@ -1164,7 +1167,7 @@ export default {
 		 * Which viewer a result's Open action opens (ADR-0001 §2).
 		 *
 		 * @param {object} result a search result
-		 * @return {'app'|'chunk'|'thumbnail'}
+		 * @return {'app'|'record'|'chunk'|'thumbnail'}
 		 */
 		viewerFor(result) {
 			const viewer = chooseViewer(result, this.viewerTools)
@@ -1172,6 +1175,10 @@ export default {
 			// (§3); otherwise the chunk viewer, which focuses by offset, does.
 			// A file id is plain digits: Number('') or Number(true) would read as 0 or 1.
 			if (viewer === 'app' && (this.focusFor(result) === null || !/^\d{1,15}$/.test(String(result.id)))) {
+				return 'chunk'
+			}
+			// open_record takes a doc_id of at least 1, as plain digits.
+			if (viewer === 'record' && (!/^\d{1,15}$/.test(String(result.id)) || Number(result.id) < 1)) {
 				return 'chunk'
 			}
 			return viewer
@@ -1204,6 +1211,11 @@ export default {
 				window.open(documentUrl(result, generateUrl), '_blank', 'noopener')
 			} else if (viewer === 'app') {
 				this.mcpApp = { fileId: Number(result.id), focus: this.focusFor(result) }
+			} else if (viewer === 'record') {
+				this.mcpApp = {
+					record: { docType: result.doc_type, docId: Number(result.id) },
+					focus: recordFocus({ chunkStart: result.chunk_start_offset ?? null, chunkEnd: result.chunk_end_offset ?? null }),
+				}
 			} else {
 				this.$refs.documentViewer.open(result)
 			}

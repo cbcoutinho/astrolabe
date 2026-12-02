@@ -11,30 +11,15 @@
  * of text through Astrolabe's tool proxy, then marks the passage it was opened on.
  */
 
-import type { Frame, Response } from '@playwright/test'
-
 import { expect, test } from './fixtures.ts'
 import { completeAuthorization } from './helpers/authorize.ts'
 import { deleteFile, indexedPassage, uploadIndexedFile } from './helpers/indexedFile.ts'
+import { toolCall, viewFrame, watchChunkViewer } from './helpers/mcpApp.ts'
 
 const TXT_NAME = 'astrolabe-e2e-text-mode.txt'
 // Words no seeded note uses, so the hit can only be this file.
 const PHRASE = 'Vellichor tidewater ledger reconciliation'
 const TEXT = `${PHRASE}.\n\nThe ${PHRASE} runs every quarter and keeps its totals stable.\n`
-
-/** Matches the response to the view's tools/call for one tool. A body that is not JSON is not a match. */
-function toolCall(name: string): (r: Response) => boolean {
-	return (r) => {
-		if (!r.url().includes('/api/v1/mcp-app/tools/call')) {
-			return false
-		}
-		try {
-			return (r.request().postDataJSON() as { name?: string } | null)?.name === name
-		} catch {
-			return false
-		}
-	}
-}
 
 test.describe('Text mode on the real MCP server', () => {
 	let fileId: number
@@ -52,13 +37,7 @@ test.describe('Text mode on the real MCP server', () => {
 		await completeAuthorization(page)
 		const hit = await indexedPassage(page, fileId, PHRASE)
 
-		// The chunk viewer fetches its passage from chunk-context; the app viewer never does.
-		const chunkContext: string[] = []
-		page.on('request', (r) => {
-			if (r.url().includes('/api/chunk-context')) {
-				chunkContext.push(r.url())
-			}
-		})
+		const chunkContext = watchChunkViewer(page)
 		await page.goto('/apps/astrolabe')
 		const input = page.getByRole('textbox', { name: 'Search query' })
 		await input.fill(PHRASE)
@@ -84,13 +63,9 @@ test.describe('Text mode on the real MCP server', () => {
 		// size in code points, so this holds for any text, not only ASCII.
 		expect(page0.length).toBe(page0.size)
 
-		let frame: Frame | undefined
-		await expect.poll(() => {
-			frame = page.frames().find((f) => f.url().includes('/apps/astrolabe/mcp-app/view'))
-			return frame !== undefined
-		}, { timeout: 15_000 }).toBe(true)
-		await expect(frame!.locator('pre.text')).toContainText(PHRASE)
-		await expect(frame!.locator(`pre.text mark[data-chunk="${hit.chunk_index}"]`)).toHaveCount(1)
+		const frame = await viewFrame(page)
+		await expect(frame.locator('pre.text')).toContainText(PHRASE)
+		await expect(frame.locator(`pre.text mark[data-chunk="${hit.chunk_index}"]`)).toHaveCount(1)
 		expect(chunkContext).toEqual([])
 	})
 })

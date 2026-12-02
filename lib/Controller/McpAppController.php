@@ -86,13 +86,14 @@ final class McpAppController extends Controller {
 		if ($tool === null) {
 			return new JSONResponse(['error' => "Tool '$name' is not available to this app"], Http::STATUS_FORBIDDEN);
 		}
-		// Every view this host serves is a file view: its tools take a file_id.
-		// Checked before confirming, so a bad call never asks the user.
-		$fileId = self::fileId($arguments['file_id'] ?? null);
-		if ($fileId === null) {
-			return new JSONResponse(['error' => 'file_id must be an integer'], Http::STATUS_BAD_REQUEST);
+		// The record viewer's tools take a doc_id, and every other view's tools a
+		// file_id. Checked before confirming, so a bad call never asks the user.
+		$idArg = $uri === ViewTools::RECORD_VIEWER_URI ? 'doc_id' : 'file_id';
+		$id = self::fileId($arguments[$idArg] ?? null);
+		if ($id === null) {
+			return new JSONResponse(['error' => "$idArg must be an integer"], Http::STATUS_BAD_REQUEST);
 		}
-		$arguments['file_id'] = $fileId;
+		$arguments[$idArg] = $id;
 		if ($tool['write'] && !$confirmed) {
 			return new JSONResponse(['error' => 'This change needs your confirmation', 'confirm' => true, 'title' => $tool['title']], Http::STATUS_CONFLICT);
 		}

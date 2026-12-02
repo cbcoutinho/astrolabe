@@ -84,7 +84,11 @@ class PageController extends Controller {
 			// its argument names. The page decides the viewer from these
 			// (ADR-0001 §2); any failure is an empty listing, which keeps every
 			// result on the chunk viewer.
-			'mcpAppTools' => $this->viewerTools(),
+			'mcpAppTools' => $this->viewerTools(ViewTools::DOCUMENT_VIEWER_URI),
+			// The same for the record viewer, which opens notes, Deck cards,
+			// news and mail when listed (0.237.0+). Listed separately, so a
+			// server without it still offers the document viewer.
+			'mcpRecordTools' => $this->viewerTools(ViewTools::RECORD_VIEWER_URI),
 		]);
 
 		$response = new TemplateResponse(
@@ -116,17 +120,18 @@ class PageController extends Controller {
 
 	/**
 	 * Tool name => argument names, from the cached {@see ViewTools} listing for
-	 * the document viewer. Never throws: an unreachable server, a user without a token, or
+	 * the view at `$uri`. Never throws: an unreachable server, a user without a token, or
 	 * any other failure is "not listed", so rendering the page cannot fail.
 	 *
 	 * @return array<string, list<string>>
 	 */
-	private function viewerTools(): array {
+	private function viewerTools(string $uri): array {
 		$userId = $this->userSession->getUser()?->getUID();
 		// ViewTools caches only an answer, never a failure. Without this, every
 		// page load while the server is down (or the user has no token) would
 		// repeat the round trips and wait on the connect timeout.
-		$key = hash('sha256', $userId ?? '');
+		// Per view: a server without the record viewer still lists the document viewer.
+		$key = hash('sha256', json_encode([$userId ?? '', $uri], JSON_THROW_ON_ERROR));
 		if ($userId === null || $this->failedListingCached($key)) {
 			return [];
 		}
@@ -134,10 +139,11 @@ class PageController extends Controller {
 			// array_map keeps the tool names as keys: { name: [argument names] }.
 			return array_map(
 				static fn (array $tool): array => $tool['params'],
-				$this->viewTools->forView($userId, ViewTools::DOCUMENT_VIEWER_URI),
+				$this->viewTools->forView($userId, $uri),
 			);
 		} catch (\Throwable $e) {
-			$this->logger->info('The MCP App viewer is not offered: its tools could not be listed', [
+			$this->logger->info('The MCP App view {uri} is not offered: its tools could not be listed', [
+				'uri' => $uri,
 				'exception' => $e,
 				'app' => Application::APP_ID,
 			]);
