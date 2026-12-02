@@ -25,6 +25,27 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Requires external MCP server deployment
 - See documentation for setup: https://github.com/cbcoutinho/nextcloud-mcp-server
 
+## v0.56.0 (2026-12-02)
+
+### BREAKING CHANGE
+
+- requires nextcloud-mcp-server 0.237.0 or later, which lists
+the document and record viewers; against an older server every result opens
+in its own Nextcloud app, so do not upgrade Astrolabe before the MCP server.
+Removed API surface: GET /apps/astrolabe/api/chunk-context,
+POST /apps/astrolabe/api/v1/summary, and the assistant.summary_modes OCS
+capability. Summaries need the agent (a Chat with tools provider plus the
+admin opt-in); summary-only and image-analysis providers are no longer used.
+
+### Feat
+
+- **viewer**: remove the chunk viewer and the summary tier
+- **viewer**: open notes, Deck cards, news and mail in the record viewer
+
+### Fix
+
+- **viewer**: restore App.vue's template opening and drop stale summary comments
+
 ## v0.55.0 (2026-12-02)
 
 ### Feat
