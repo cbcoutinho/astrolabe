@@ -12,11 +12,11 @@ on:
 
 jobs:
   claude-review:
-    # Optional: Filter by PR author
-    # if: |
-    #   github.event.pull_request.user.login == 'external-contributor' ||
-    #   github.event.pull_request.user.login == 'new-developer' ||
-    #   github.event.pull_request.author_association == 'FIRST_TIME_CONTRIBUTOR'
+    # Same-repo PRs only. A fork PR's diff is untrusted input, and this job
+    # hands it to an agent holding CLAUDE_CODE_OAUTH_TOKEN, so contributor PRs
+    # are reviewed by a human instead. Fork runs get no OIDC token either, so
+    # they would only leave a failing check. Mirrors nextcloud-mcp-server.
+    if: github.event.pull_request.head.repo.full_name == github.repository
 
     runs-on: ubuntu-latest
     permissions:
