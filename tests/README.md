@@ -86,7 +86,7 @@ The whole PHP unit tier runs in well under a second. Keep it that way:
   belongs in e2e.
 - **Logic buried in a service with injected dependencies** should be extracted
   into a pure static function (e.g. `ToolCallParser::parse`,
-  `WebhookEventFilter::matches`, `ScratchImageStore::assertToken`), so it can be
+  `WebhookEventFilter::matches`), so it can be
   property-tested directly without building mocks per example.
 - The slowest unit tests are properties, at 10–140 ms each. That's fine. A
   property that takes seconds usually has an unbounded nested generator (see
@@ -116,11 +116,11 @@ cases, `Generators::map` over a `tuple` can return `[$input, $expected]`.
   single rule, together with the expected verdict;
 - *throws only the documented exception* over arbitrary input.
 
-`ScratchImageStoreTest::testAnAcceptedTokenIsAlwaysASafePathSegment` mixes
+The token check in the summary scratch store (since removed) mixed
 three generators to do this: mostly-valid characters, a valid token with one
 bad character at the start, middle or end, and valid characters at any length.
 Only the near-miss generator found the PCRE `$` bug (it also matches before a
-trailing `\n`). That bug is now pinned as `testATrailingNewlineIsNotAToken`.
+trailing `\n`). That bug was pinned as an example test until the code went.
 
 **While a found bug is unfixed**, pin it as a separate example test that
 asserts the *correct* behaviour and starts with

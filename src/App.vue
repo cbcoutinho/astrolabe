@@ -1,4 +1,4 @@
-title: urlParams.get('title') ?? '',<template>
+<template>
 	<NcContent appName="astrolabe">
 		<NcAppNavigation>
 			<template #list>
@@ -681,7 +681,7 @@ export default {
 					id: link.docId,
 					chunk_start_offset: link.chunkStart,
 					chunk_end_offset: link.chunkEnd,
-					title: urlParams.get('title') || this.t('astrolabe', 'Chunk Viewer'),
+					title: urlParams.get('title') ?? '',
 					metadata: {},
 				}
 

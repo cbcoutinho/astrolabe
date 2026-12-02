@@ -55,8 +55,8 @@ See [documentation](https://github.com/cbcoutinho/astrolabe) for configuration d
 		<command>OCA\Astrolabe\Command\McpProbe</command>
 	</commands>
 	<background-jobs>
-		<!-- Backstop for summary scratch pages whose task never reached a terminal
-		     state; SummaryCleanupListener handles the normal path. -->
+		<!-- Clears summary scratch pages left from before the summary tier was
+		     removed; goes in a later release. -->
 		<job>OCA\Astrolabe\BackgroundJob\SweepSummaryScratchJob</job>
 		<!-- Agent chats are never explicitly ended, so nothing else would ever
 		     delete the stored transcripts. -->
