@@ -2,17 +2,16 @@
  * SPDX-FileCopyrightText: 2026 Astrolabe contributors
  * SPDX-License-Identifier: AGPL-3.0-or-later
  *
- * A scanned PDF renders in both document viewers.
+ * A scanned PDF renders in the document viewer.
  *
  * Scanners write page images as JPEG 2000 (or JBIG2), and pdf.js 4+ only
- * decodes those with WebAssembly. Each viewer runs under its own CSP, and a CSP
- * that refuses wasm leaves every scanned page blank, while text PDFs still
- * look fine. That is why these tests use a scan. "Show Chunk" runs under the
- * page CSP from PageController. "Open in App" runs the MCP server's viewer in a sandboxed
- * frame under the CSP from McpAppController::viewCsp(), which lacked
- * 'wasm-unsafe-eval' before this test was added.
+ * decodes those with WebAssembly. A CSP that refuses wasm leaves every scanned
+ * page blank, while text PDFs still look fine. That is why this test uses a
+ * scan. The MCP server's viewer runs in a sandboxed frame under the CSP from
+ * McpAppController::viewCsp(), which lacked 'wasm-unsafe-eval' before this test
+ * was added.
  *
- * Search, chunk-context and the viewer's tool calls are faked: the stack has
+ * Search and the viewer's tool calls are faked: the stack has
  * no OCR, so a scan cannot be indexed. What stays real is what broke: the PDF
  * bytes, the viewer HTML served by the MCP server, the view route and its CSP
  * header, pdf.js and its decoders.
@@ -113,7 +112,7 @@ function watchDecoderFailures(page: Page): string[] {
 	return failures
 }
 
-test.describe('a scanned PDF renders in both document viewers', () => {
+test.describe('a scanned PDF renders in the document viewer', () => {
 	test.beforeAll(async () => {
 		const put = await fetch(`${NC}/remote.php/dav/files/admin/${PDF_PATH}`, {
 			method: 'PUT',
@@ -136,28 +135,6 @@ test.describe('a scanned PDF renders in both document viewers', () => {
 			method: 'DELETE',
 			headers: { Authorization: ADMIN_AUTH },
 		})
-	})
-
-	test('the chunk viewer draws the scanned page', async ({ authenticatedPage: page }) => {
-		const failures = watchDecoderFailures(page)
-		// No viewer in the listing, so the PDF opens in the chunk viewer
-		// (ADR-0001 §2 rule 2) whatever the stack's server lists.
-		await withAppConfig(page, { mcpAppTools: {} })
-		await page.route('**/apps/astrolabe/api/chunk-context?**', async (route) => {
-			await route.fulfill({
-				status: 200,
-				contentType: 'application/json',
-				body: JSON.stringify({ success: true, page_number: 1, chunk_text: 'A scanned page.', chunk_bbox: [] }),
-			})
-		})
-		await searchForScan(page)
-
-		await page.locator('.mcp-open-result').click()
-
-		await expect(page.locator('.pdf-viewer canvas.pdf-page-image')).toBeVisible()
-		await expect.poll(() => page.evaluate(navyPixels), { timeout: 30_000 }).toBeGreaterThan(500)
-		// No warning: the page CSP allows wasm, so pdf.js never needs its slower JS fallback.
-		expect(failures).toEqual([])
 	})
 
 	test('the app viewer draws the scanned page inside the sandbox', async ({ authenticatedPage: page }) => {

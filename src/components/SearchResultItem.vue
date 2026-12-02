@@ -6,10 +6,10 @@
 			<span class="mcp-result-type">{{ result.doc_type || 'unknown' }}</span>
 			<div class="mcp-result-actions">
 				<!-- One action; which viewer it opens is decided in one place
-					(ADR-0001 §2). An image hit the app viewer cannot render has
-					none: its thumbnail opens the file instead. -->
+					(ADR-0001 §2). A result no viewer opens has none: its title
+					link opens it in its own app. -->
 				<NcButton
-					v-if="viewer !== 'thumbnail'"
+					v-if="viewer !== 'native'"
 					variant="tertiary"
 					class="mcp-open-result"
 					:aria-label="t('astrolabe', 'Open {title}', { title: result.title || t('astrolabe', 'Untitled') })"
@@ -143,7 +143,7 @@ export default {
 		/** Which viewer the Open action opens: chooseViewer() in utils/viewerChoice.js. */
 		viewer: {
 			type: String,
-			default: 'chunk',
+			default: 'native',
 		},
 
 		/** The image preview failed to load before: show no thumbnail. */

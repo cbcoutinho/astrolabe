@@ -56,39 +56,6 @@ class ApiController extends Controller {
 	}
 
 	/**
-	 * Uniform 403 for a document the current user no longer has access to.
-	 *
-	 * Returned by the content-fetch endpoints when the local access check
-	 * (DocumentAccessService) denies — e.g. a file that was shared at index time
-	 * but has since been unshared. ``code`` is machine-readable so the frontend
-	 * can show a graceful "access revoked" message instead of a generic error.
-	 */
-	private function accessDeniedResponse(): JSONResponse {
-		return new JSONResponse([
-			'success' => false,
-			'error' => 'You no longer have access to this document.',
-			'code' => 'access_denied',
-		], Http::STATUS_FORBIDDEN);
-	}
-
-	/**
-	 * Build the normalized document shape DocumentAccessService expects from the
-	 * content endpoints' scalar params (only non-null identifiers are included).
-	 *
-	 * @param array<string, int|string|null> $identifiers
-	 * @return array{doc_type: string, id: string, metadata: array<string, int|string>}
-	 */
-	private function docForAccessCheck(string $docType, string $id, array $identifiers): array {
-		$metadata = [];
-		foreach ($identifiers as $key => $value) {
-			if ($value !== null && $value !== '') {
-				$metadata[$key] = $value;
-			}
-		}
-		return ['doc_type' => $docType, 'id' => $id, 'metadata' => $metadata];
-	}
-
-	/**
 	 * Drop search results the current user can no longer access, keeping the
 	 * parallel ``coordinates_3d`` array index-aligned so the 3D plot stays
 	 * consistent. Only DENIED results are dropped; ALLOWED and DELEGATE (types we
@@ -924,68 +891,6 @@ class ApiController extends Controller {
 			AdminSettings::SETTING_ENABLED_SYNC_PRESETS,
 			json_encode(array_values(array_unique($presetIds)), JSON_THROW_ON_ERROR),
 		);
-	}
-
-	/**
-	 * Get chunk context for visualization.
-	 */
-	#[NoAdminRequired]
-	public function chunkContext(
-		string $doc_type,
-		string $doc_id,
-		int $start,
-		int $end,
-		?int $chunk_index = null,
-		?int $total_chunks = null,
-		?int $board_id = null,
-		?int $mailbox_id = null,
-		?string $calendar_uri = null,
-		?string $path = null,
-	): JSONResponse {
-		// Local, authoritative access check BEFORE minting a token or calling the
-		// MCP server. Guards the staleness window (access revoked since indexing)
-		// and stale deep-links that reopen this endpoint directly, bypassing a
-		// fresh search. Types we can't verify locally DELEGATE to the MCP backstop.
-		$user = $this->userSession->getUser();
-		if ($user === null) {
-			return new JSONResponse(['success' => false, 'error' => 'User not authenticated'], Http::STATUS_UNAUTHORIZED);
-		}
-		$doc = $this->docForAccessCheck($doc_type, $doc_id, [
-			'board_id' => $board_id,
-			'mailbox_id' => $mailbox_id,
-			'calendar_uri' => $calendar_uri,
-			'path' => $path,
-		]);
-		if ($this->documentAccess->check($user->getUID(), $doc) === AccessDecision::DENIED) {
-			return $this->accessDeniedResponse();
-		}
-
-		$accessToken = $this->tokenForCurrentUser();
-		if ($accessToken instanceof JSONResponse) {
-			return $accessToken;
-		}
-
-		$result = $this->client->getChunkContext(
-			$doc_type,
-			$doc_id,
-			$start,
-			$end,
-			$accessToken,
-			$chunk_index,
-			$total_chunks,
-		);
-
-		if (isset($result['error'])) {
-			// A document the index no longer holds (deleted, unindexed, a stale
-			// deep link) is a 404, not a server fault; the viewer says so.
-			$notIndexed = ($result['status'] ?? null) === Http::STATUS_NOT_FOUND;
-			return new JSONResponse([
-				'success' => false,
-				'error' => $result['error'],
-			], $notIndexed ? Http::STATUS_NOT_FOUND : Http::STATUS_INTERNAL_SERVER_ERROR);
-		}
-
-		return new JSONResponse($result);
 	}
 
 	/*

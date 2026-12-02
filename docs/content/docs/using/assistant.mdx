@@ -166,35 +166,27 @@ note, event or card it came from.
 
 </Steps>
 
-## Summarize a section without opening the Assistant
+## Summarize or ask about a document without opening the Assistant
 
-The agent chat is not the only way to get AI help on a document. Open any search
-result's **Show Chunk** view and the chunk viewer shows *why* it matched — for a
-PDF, the page is rendered with the matched passage highlighted — with a
-**Summarize section** button in its header.
+The agent chat is not the only way to get AI help on a document. Opening a
+search result shows it in Astrolabe's viewer, focused on the passage that
+matched: the document viewer for files (a PDF is rendered with the passage
+marked), the record viewer for notes, Deck cards, news items and mail. Both
+viewers have **Summarize** and **Ask** buttons.
 
-That button summarizes **the passage you are looking at**, in place. No Assistant
-modal, no chat conversation, no re-finding the document: you are already looking
-at the right part of it.
+They answer about the document you are looking at, in a panel beside it. No
+Assistant modal, no re-finding the document: you are already looking at the
+right part of it.
 
-<Screenshot
-  label="Astrolabe's chunk viewer showing a PDF page with the matched passage highlighted, and a Summarize section button in the header."
-  src="/chunk-viewer-summarize.png"
-  width={904}
-  height={724}
-  caption="The summary appears inline, below the header, and says which tier produced it."
-/>
+Summarize and Ask run through the same agent as the chat, so they need it turned
+on and a provider for the **Chat with tools** task type (see
+[Turn it on](#turn-it-on)). Without both, the buttons are not offered. A
+provider that only offers plain summaries (`core:text2text:summary`) is not
+enough; the admin settings say so when that is all an instance has.
 
-Two tiers, picked automatically from what your instance can serve:
-
-- **Layout-aware** (`core:analyze-images`) — the pages go to a multimodal model
-  as images, so tables, figures and stamps survive.
-- **Text** (`core:text2text:summary`) — built from the already-extracted text.
-  The fallback when no vision model is installed.
-
-The summary states which tier it used, so a text-tier summary tells you plainly
-that layout and images were not read. With no summarization provider installed at
-all, the button is hidden rather than offered and then failing.
+The viewers come from the MCP server and need **nextcloud-mcp-server 0.237.0
+or later**. Against an older server, or when the server cannot be reached, a
+result opens in its own Nextcloud app instead (Files, Notes, Deck, …).
 
 ## Per-user prerequisites
 

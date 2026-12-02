@@ -15,7 +15,6 @@ use OCP\AppFramework\Http\Attribute\FrontpageRoute;
 use OCP\AppFramework\Http\Attribute\NoAdminRequired;
 use OCP\AppFramework\Http\Attribute\NoCSRFRequired;
 use OCP\AppFramework\Http\Attribute\OpenAPI;
-use OCP\AppFramework\Http\ContentSecurityPolicy;
 use OCP\AppFramework\Http\TemplateResponse;
 use OCP\AppFramework\Services\IInitialState;
 use OCP\IAppConfig;
@@ -68,11 +67,6 @@ class PageController extends Controller {
 			// sync off). The search backend rejects unsupported requests (422) as
 			// the backstop.
 			'supportedSearchTypes' => $this->searchCapabilities->getSupportedSearchTypes(),
-			// Summary tiers a TaskProcessing provider can actually serve, so the
-			// chunk viewer only offers the action when something can answer it.
-			// Empty ⇒ the button is hidden entirely. Provided here as well as on
-			// the OCS capabilities endpoint so the page needs no extra round-trip.
-			'summaryModes' => $this->assistantCapabilities->getSummaryModes(),
 			// Whether the MCP server builds redacted SAR export archives. False
 			// hides the SAR basket and view entirely (fails closed).
 			'sarAvailable' => $this->searchCapabilities->isSarAvailable(),
@@ -82,8 +76,8 @@ class PageController extends Controller {
 			'agentAvailable' => $this->assistantCapabilities->isAgentAvailable(),
 			// The tools the MCP server lists for the document viewer, each with
 			// its argument names. The page decides the viewer from these
-			// (ADR-0001 §2); any failure is an empty listing, which keeps every
-			// result on the chunk viewer.
+			// (ADR-0001 §2); any failure is an empty listing, and results then
+			// open in their own Nextcloud app.
 			'mcpAppTools' => $this->viewerTools(ViewTools::DOCUMENT_VIEWER_URI),
 			// The same for the record viewer, which opens notes, Deck cards,
 			// news and mail when listed (0.237.0+). Listed separately, so a
@@ -91,31 +85,7 @@ class PageController extends Controller {
 			'mcpRecordTools' => $this->viewerTools(ViewTools::RECORD_VIEWER_URI),
 		]);
 
-		$response = new TemplateResponse(
-			Application::APP_ID,
-			'index',
-		);
-
-		// PDF chunk previews are rasterized in the browser by PDF.js, which runs
-		// its parser in a Web Worker. Nextcloud's default policy sets no
-		// worker-src, so it falls back through child-src to a nonce-only
-		// script-src — and a worker URL cannot carry a nonce, so the worker is
-		// blocked outright. That block is what previously forced page rendering
-		// onto the MCP server, where reading whole documents into memory
-		// OOMKilled the API pod.
-		//
-		// blob: is what the bundled worker actually uses: Vite's inline-worker
-		// helper builds a Blob and calls createObjectURL, only falling back to a
-		// data: URL if Blob is unavailable. Allowing blob: keeps that fallback
-		// off the table, so data: is deliberately not permitted here.
-		$csp = new ContentSecurityPolicy();
-		$csp->addAllowedWorkerSrcDomain('blob:');
-		// Scanned pages (JPEG 2000, JBIG2) decode in wasm; without this PDF.js
-		// falls back to a slower JS decoder. Allows compiling wasm, not eval().
-		$csp->allowEvalWasm();
-		$response->setContentSecurityPolicy($csp);
-
-		return $response;
+		return new TemplateResponse(Application::APP_ID, 'index');
 	}
 
 	/**

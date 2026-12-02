@@ -4,7 +4,7 @@
  *
  * MCP App host gating (ADR-0001 rollout step 1): the app-viewer action follows
  * the server's listing, the host advertises only what is wired up, upstream
- * failures read like the chunk viewer's, and a stale `message` advertisement
+ * failures read as plain messages, and a stale `message` advertisement
  * ends in an error rather than a spinner.
  *
  * Server variants the docker-compose stack cannot produce are made with
@@ -28,12 +28,12 @@ test.describe('MCP App host gating', () => {
 		await expect(page.locator('.mcp-open-result')).toHaveAttribute('data-viewer', 'app')
 	})
 
-	test('without the viewer tool in the listing, results fall back to the chunk viewer', async ({ authenticatedPage: page }) => {
+	test('without the viewer tool in the listing, results open in their own app', async ({ authenticatedPage: page }) => {
 		await withAppConfig(page, { mcpAppTools: { preview_changes: [] } })
 		await stubSearch(page)
 		await search(page)
 
-		await expect(page.locator('.mcp-open-result')).toHaveAttribute('data-viewer', 'chunk')
+		await expect(page.locator('.mcp-open-result')).toHaveCount(0)
 	})
 
 	test('with the agent disabled, the host does not advertise message', async ({ authenticatedPage: page }) => {

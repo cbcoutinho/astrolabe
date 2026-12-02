@@ -84,7 +84,6 @@ assemble: clean install-deps build-frontend
 		--include='/css/***' \
 		--include='/img/***' \
 		--include='/assets/***' \
-		--include='/pdfjs/***' \
 		--include='/l10n/***' \
 		--include='/openapi.json' \
 		--include='/README.md' \

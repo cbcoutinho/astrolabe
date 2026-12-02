@@ -2,7 +2,7 @@
 
 ## Status
 
-Proposed — 2026-11-30. Tracked on Deck board 12, card #1762.
+Proposed — 2026-11-30; chunk viewer removed 2026-12-02 (§6 outcome). Tracked on Deck board 12, card #1762.
 
 **Companion to** nextcloud-mcp-server ADR-043, *MCP Apps — what "general"
 means for views, hosts and the contract* (`docs/ADR-043-mcp-apps-generalisation.md`
@@ -92,47 +92,33 @@ It lives in `src/utils/` and gets unit and property tests.
 
 | # | Result | Server listing | Opens |
 |---|---|---|---|
-| 1 | non-file | `open_record` listed (record viewer, nextcloud-mcp-server 0.237.0+) and the doc type is one it opens: note, Deck card, news item, mail | Record viewer; otherwise the chunk viewer |
-| 2 | file, not an image hit | viewer not listed, or the listing failed | Chunk viewer |
-| 3 | file, image hit | viewer listed, with paged `read_document_bytes` (`offset` in its `inputSchema`) | App viewer (renders the image) |
-| 4 | file, image hit | otherwise | Thumbnail only, no Open action (as today: the chunk viewer never opens image hits) |
-| 5 | file, PDF, known size > 25 MB | `read_document_bytes` without `offset` | Chunk viewer |
-| 6 | file, PDF | otherwise | App viewer |
-| 7 | file, CSV | the view doesn't yet render tables | Chunk viewer (keeps the table) |
-| 8 | file, other | `read_document_text` listed | App viewer (text mode) |
-| 9 | file, other | otherwise | Chunk viewer (it shows more than excerpts) |
+| 1 | non-file | `open_record` listed (record viewer, nextcloud-mcp-server 0.237.0+) and the doc type is one it opens: note, Deck card, news item, mail | Record viewer |
+| 2 | file, image hit | viewer listed, with paged `read_document_bytes` (`offset` in its `inputSchema`) | App viewer (renders the image) |
+| 3 | file, PDF | viewer listed, unless the known size is > 25 MB and `read_document_bytes` has no `offset` | App viewer |
+| 4 | file, other (CSV included) | viewer and `read_document_text` listed | App viewer (text mode) |
+| 5 | anything else | — | Native: no Open action; the title link opens the result in its own Nextcloud app |
+
+*Amended 2026-12-02 by the chunk viewer's removal (§6 step 4).* The table
+above replaces the original nine rules, whose fallbacks all ended in the chunk
+viewer. Every fallback is now rule 5.
 
 Notes on the rules:
-- **Rule 2 excludes image hits.** An image hit has no passage, so the chunk
-  viewer never opens it. Without the exclusion, rule 2 would send image hits
-  to the chunk viewer on every server that doesn't list the viewer, which
-  contradicts rule 4. Those hits fall through to rule 4 and stay thumbnails.
-- **The 25 MB in rule 5** is the server's limit for an *unpaged* read
+- **The 25 MB in rule 3** is the server's limit for an *unpaged* read
   (`MAX_BYTES` in nextcloud-mcp-server's `document_viewer.py`, as of commit
-  `97043539`). No schema
-  publishes it, so Astrolabe hardcodes it as a constant naming that source.
-  The rule only applies to pre-paging servers, so the constant doesn't need to
-  track later changes. When the result carries no size, rule 6 applies.
-  On a pre-paging server, an unknown-size PDF over 25 MB therefore opens the
-  app viewer and gets its size error. That degraded case exists from the
-  start, not only after §6 step 3.
-- **On a paged server, size never matters.** Rule 5 can't match there, so a
-  PDF of any size reaches rule 6.
-- **Rule 8 covers every other file type**, Office documents included. The
-  chunk viewer shows them as the text extracted at indexing, rendered as
-  markdown. `read_document_text` serves that same extracted text, so this is
-  accepted as parity, not a regression. Per-format layout (tables, slides)
-  comes later, like CSV.
-- **"Renders tables" in rule 7** is a probe that the ADR-043 CSV card defines.
-  Until it exists, the probe evaluates to "doesn't render tables", so CSV
-  always goes to the chunk viewer. That is the unit-test model's default.
+  `97043539`). No schema publishes it, so Astrolabe hardcodes it as a
+  constant naming that source. It only applies to pre-paging servers. On a
+  paged server, size never matters.
+- **Rule 4 covers every other file type**, Office documents and CSV included,
+  as the text extracted at indexing. Per-format layout (tables, slides) comes
+  later in the view.
 
-**Without a confirmed listing, Astrolabe falls back to the chunk viewer.** The listing reaches
-the page in initial state, so there is no loading window. A file result
-always has an Open action (rule 4 excepted); without a confirmed listing it
-opens the chunk viewer. The reference widget, which can only show the app
-viewer, keeps today's behaviour and shows an error when the viewer can't be
-reached.
+**Without a confirmed listing, results open natively.** The listing reaches
+the page in initial state, so there is no loading window. A result that no
+viewer opens has no Open action, and its title link opens it in Files, Notes,
+Deck and so on. A shared link to such a result navigates there in the same tab
+(a new tab opened on page load would be a blocked popup). The reference widget,
+which can only show the app viewer, keeps today's behaviour and shows an error
+when the viewer can't be reached.
 
 ### 3. Links already in the wild
 
@@ -287,6 +273,20 @@ reached.
    `api#chunkContext` route and `McpServerClient::getChunkContext`. The MCP
    server keeps `/api/v1/chunk-context` for older Astrolabe installs. Astrolabe
    just stops calling it.
+
+**Outcome (2026-12-02).** Steps 2–4 shipped together, in one breaking change,
+once nextcloud-mcp-server 0.237.0 listed both views. The user decision was that
+a breaking change is acceptable when the commit's `BREAKING CHANGE:` footer
+puts it in the changelog, and that admins with an older server do not upgrade
+Astrolabe. So the step 3 caveats about older servers no longer apply: against a
+server without the viewers, results open in their own apps (§2 rule 5). The
+CSV viewer went too; CSV opens in text mode. Also removed: the summary tier
+(§4), `PDFViewer.vue`, `pdfRangeTransport.js`, `CsvViewer.vue`,
+`csvTable.js`, the PDF.js dependency and its CSP, and Astrolabe's local access
+re-check on chunk context. The app viewer reads files as the user, so
+Nextcloud's own ACL refuses a revoked share (`tests/e2e/access.spec.ts`).
+The scratch-folder sweep (`SweepSummaryScratchJob`) stays one more release to
+clean up after summaries in flight at upgrade.
 
 ## Testing
 

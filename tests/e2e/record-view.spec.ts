@@ -5,7 +5,7 @@
  * The record viewer against the real MCP server (ADR-0001 §2 rule 1, ADR-043 §10).
  *
  * Nothing is stubbed. The server lists open_record (0.237.0+), so a note result
- * opens the record viewer rather than the chunk viewer. The host launches
+ * opens the record viewer. The host launches
  * open_record with the passage's offsets; the server answers the note's live
  * text with `focus` on that passage, and the view marks it.
  *
@@ -17,7 +17,7 @@ import { expect, test } from './fixtures.ts'
 import { completeAuthorization } from './helpers/authorize.ts'
 import { searchUntil } from './helpers/indexedFile.ts'
 import { waitForIndexing } from './helpers/indexing.ts'
-import { toolCall, viewFrame, watchChunkViewer } from './helpers/mcpApp.ts'
+import { toolCall, viewFrame } from './helpers/mcpApp.ts'
 
 const NOTE_TITLE = 'Kubernetes Cluster Architecture'
 // From that note's Networking section, so the passage is the note's own.
@@ -30,7 +30,6 @@ test.describe('The record viewer on the real MCP server', () => {
 		await waitForIndexing()
 		const hit = await searchUntil(page, QUERY, (r) => r.doc_type === 'note' && r.title === NOTE_TITLE)
 
-		const chunkContext = watchChunkViewer(page)
 		await page.goto('/apps/astrolabe')
 		const input = page.getByRole('textbox', { name: 'Search query' })
 		await input.fill(QUERY)
@@ -58,6 +57,5 @@ test.describe('The record viewer on the real MCP server', () => {
 		await expect(frame.locator('pre#text')).toContainText('Cilium')
 		await expect(frame.locator('pre#text mark')).toHaveCount(1)
 		await expect(page.locator('.mcp-app-notice')).toHaveCount(0)
-		expect(chunkContext).toEqual([])
 	})
 })

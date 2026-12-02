@@ -80,10 +80,6 @@ function isPdf(result) {
 	return mimeType(result) === 'application/pdf' || /\.pdf$/i.test(path(result))
 }
 
-function isCsv(result) {
-	return mimeType(result) === 'text/csv' || /\.csv$/i.test(path(result))
-}
-
 /**
  * The file's size in bytes, when the result carries one (Deck #1765).
  *
@@ -96,73 +92,51 @@ function size(result) {
 }
 
 /**
- * Whether the view renders tables. The ADR-043 CSV card defines this probe;
- * until it exists, the answer is no, so CSV stays on the chunk viewer.
- *
- * @return {boolean}
- */
-function rendersTables() {
-	return false
-}
-
-/**
  * Which viewer opens a search result. First match wins:
  *
- * 1. non-file → record viewer, when it is listed and opens that doc type;
- *    otherwise the chunk viewer
- * 2. file that is not an image hit, viewer not listed (or the listing failed) → chunk viewer
- * 3. image hit, viewer listed with paged byte reads → app viewer
- * 4. image hit otherwise → thumbnail only, no Open action
- * 5. PDF over the unpaged limit on an unpaged server → chunk viewer
- * 6. PDF → app viewer
- * 7. CSV while the view renders no tables → chunk viewer
- * 8. other file with text mode listed → app viewer
- * 9. other file → chunk viewer
+ * 1. non-file → record viewer, when it is listed and opens that doc type
+ * 2. image hit → app viewer, when it is listed with paged byte reads
+ * 3. PDF → app viewer, when it is listed, unless the PDF is over the unpaged
+ *    limit and the server reads bytes unpaged
+ * 4. other file → app viewer, when it is listed with text mode
+ * 5. anything else → native: no viewer opens it, and the result opens in its
+ *    own Nextcloud app (Files, Notes, Deck, …)
  *
- * Image hits are checked first in code, which matches rule 2 excluding them:
- * an image hit has no passage, so the chunk viewer never opens it, whatever
- * the server lists.
+ * Native is also where every result goes when the listing failed or the
+ * server predates the viewers (ADR-0001 §2); there is no in-app fallback.
  *
  * @param {object} result a search result (or the minimal one a link builds)
  * @param {Map<string, Set<string>>} tools from listing()
- * @return {'app'|'record'|'chunk'|'thumbnail'}
+ * @return {'app'|'record'|'native'}
  */
 export function chooseViewer(result, tools) {
 	if (result?.doc_type !== 'file') {
-		return tools.has(RECORD_TOOL) && RECORD_TYPES.has(result?.doc_type) ? 'record' : 'chunk'
+		return tools.has(RECORD_TOOL) && RECORD_TYPES.has(result?.doc_type) ? 'record' : 'native'
 	}
-	const listed = tools.has(LAUNCH_TOOL)
+	if (!tools.has(LAUNCH_TOOL)) {
+		return 'native'
+	}
 	const paged = takes(tools, BYTES_TOOL, 'offset')
 	if (result.metadata?.match === 'image') {
-		return listed && paged ? 'app' : 'thumbnail'
-	}
-	if (!listed) {
-		return 'chunk'
+		return paged ? 'app' : 'native'
 	}
 	if (isPdf(result)) {
 		const bytes = size(result)
-		return !paged && bytes !== null && bytes > UNPAGED_PDF_LIMIT ? 'chunk' : 'app'
+		return !paged && bytes !== null && bytes > UNPAGED_PDF_LIMIT ? 'native' : 'app'
 	}
-	if (isCsv(result) && !rendersTables()) {
-		return 'chunk'
-	}
-	return tools.has(TEXT_TOOL) ? 'app' : 'chunk'
+	return tools.has(TEXT_TOOL) ? 'app' : 'native'
 }
 
 /**
- * The focus the app viewer opens with, or null when it cannot keep the
- * passage, in which case the caller opens the chunk viewer instead (§3).
+ * The focus the app viewer opens with (§3):
  *
  * - offsets, when open_document takes them (ADR-043 §5);
  * - otherwise chunk_index, which open_document has taken since the POC;
- * - otherwise nothing: an unfocused app viewer would lose the passage.
- *
- * A target with neither (an image hit, or a link to a whole file) needs no
- * focus and opens unfocused.
+ * - otherwise nothing: the document opens unfocused.
  *
  * @param {{ chunkStart?: number|null, chunkEnd?: number|null, chunkIndex?: number|null }} target what the link or result carries
  * @param {Map<string, Set<string>>} tools from listing()
- * @return {{ chunk_start: number, chunk_end: number }|{ chunk_index: number }|{}|null}
+ * @return {{ chunk_start: number, chunk_end: number }|{ chunk_index: number }|{}}
  */
 export function appFocus({ chunkStart = null, chunkEnd = null, chunkIndex = null } = {}, tools) {
 	const hasOffsets = Number.isSafeInteger(chunkStart) && Number.isSafeInteger(chunkEnd)
@@ -172,7 +146,7 @@ export function appFocus({ chunkStart = null, chunkEnd = null, chunkIndex = null
 	if (Number.isSafeInteger(chunkIndex)) {
 		return { chunk_index: chunkIndex }
 	}
-	return hasOffsets ? null : {}
+	return {}
 }
 
 /**

@@ -14,8 +14,6 @@
  * ADR-043 §9A pact once it exists.
  */
 
-import type { Page } from '@playwright/test'
-
 import { expect, test } from './fixtures.ts'
 import { withAppConfig } from './helpers/appConfig.ts'
 import { FILE_ID, initializedView, OPENED, search, stubSearch, stubViewer } from './helpers/mcpApp.ts'
@@ -56,21 +54,6 @@ const IMAGE_HIT = {
 	metadata: { path: '/diagram.png', mime_type: 'image/png', match: 'image' },
 }
 
-/** Answer the chunk viewer's context request, so it renders a note or text chunk. */
-async function stubChunkContext(page: Page): Promise<string[]> {
-	const urls: string[] = []
-	await page.route('**/apps/astrolabe/api/chunk-context?**', async (route) => {
-		urls.push(route.request().url())
-		await route.fulfill({
-			status: 200,
-			contentType: 'application/json',
-			// No page_number: the chunk viewer shows the text passage, with no PDF to fetch.
-			body: JSON.stringify({ success: true, chunk_text: 'The passage.', before_context: '', after_context: '' }),
-		})
-	})
-	return urls
-}
-
 /** The arguments of the host's open_document call, once it has been made. */
 async function openDocumentArgs(calls: { name: string, arguments: Record<string, unknown> }[]): Promise<Record<string, unknown>> {
 	await expect.poll(() => calls.some((c) => c.name === 'open_document')).toBe(true)
@@ -101,22 +84,17 @@ test.describe('Viewer choice and routing', () => {
 
 		await initializedView(page)
 		expect(await openDocumentArgs(calls)).toMatchObject({ file_id: FILE_ID })
-		await expect(page.locator('.mcp-modal-overlay')).toHaveCount(0)
 	})
 
-	test('a note result opens the chunk viewer on a server without the record viewer', async ({ authenticatedPage: page }) => {
+	test('a note on a server without the record viewer has no Open action; its title opens Notes', async ({ authenticatedPage: page }) => {
 		// Pinned: the stack's server lists the record viewer (record-view.spec.ts).
 		await withAppConfig(page, { mcpAppTools: CURRENT_SERVER, mcpRecordTools: {} })
-		const calls = await stubViewer(page, OPENED)
-		const context = await stubChunkContext(page)
 		await stubSearch(page, [NOTE_HIT])
 		await search(page)
 
-		await page.locator('.mcp-open-result').click()
-
-		await expect(page.locator('.mcp-modal-overlay')).toBeVisible()
-		await expect.poll(() => context.length).toBeGreaterThan(0)
-		expect(calls).toEqual([])
+		const row = page.locator('.mcp-result-item').first()
+		await expect(row.locator('.mcp-result-title')).toHaveAttribute('href', /\/apps\/notes\/#\/note\/77$/)
+		await expect(row.locator('.mcp-open-result')).toHaveCount(0)
 	})
 
 	test('an image hit on a paged server opens the app viewer', async ({ authenticatedPage: page }) => {
@@ -143,19 +121,36 @@ test.describe('Viewer choice and routing', () => {
 		await expect(page.locator('.mcp-app-notice')).toHaveCount(0)
 	})
 
-	test('on a server without offsets, a legacy link without chunk_index opens the chunk viewer focused', async ({ authenticatedPage: page }) => {
+	test('on a server without offsets, a legacy link without chunk_index opens the app viewer unfocused', async ({ authenticatedPage: page }) => {
 		await withAppConfig(page, { mcpAppTools: PRE_OFFSET_SERVER })
 		const calls = await stubViewer(page, OPENED)
-		const context = await stubChunkContext(page)
 
 		await page.goto(legacyLink())
 
-		await expect(page.locator('.mcp-modal-overlay')).toBeVisible()
-		await expect.poll(() => context.length).toBeGreaterThan(0)
-		// The chunk viewer focuses by the link's own offsets.
-		const asked = new URL(context[0]).searchParams
-		expect([asked.get('start'), asked.get('end')]).toEqual(['120', '480'])
-		expect(calls).toEqual([])
+		await initializedView(page)
+		expect(await openDocumentArgs(calls)).toEqual({ file_id: FILE_ID })
+		// Nothing was asked for, so nothing was missed.
+		await expect(page.locator('.mcp-app-notice')).toHaveCount(0)
+	})
+
+	test('a legacy link no viewer opens goes to the file in Files', async ({ authenticatedPage: page }) => {
+		await withAppConfig(page, { mcpAppTools: {} })
+
+		await page.goto(legacyLink())
+
+		await page.waitForURL(new RegExp(`/apps/files/files/${FILE_ID}\\?`))
+	})
+
+	test('the chunk viewer and summary routes are gone', async ({ authenticatedPage: page }) => {
+		await page.goto('/apps/astrolabe')
+		const statuses = await page.evaluate(async () => {
+			const token = (window as unknown as { OC: { requestToken: string } }).OC.requestToken
+			const headers = { requesttoken: token }
+			const context = await fetch('/apps/astrolabe/api/chunk-context?doc_type=file&doc_id=1&start=0&end=1', { headers })
+			const summary = await fetch('/apps/astrolabe/api/v1/summary', { method: 'POST', headers })
+			return [context.status, summary.status]
+		})
+		expect(statuses).toEqual([404, 404])
 	})
 
 	test('stale offsets open unfocused with a notice', async ({ authenticatedPage: page }) => {

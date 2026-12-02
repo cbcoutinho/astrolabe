@@ -76,16 +76,9 @@
                             "assistant": {
                                 "type": "object",
                                 "required": [
-                                    "summary_modes",
                                     "agent_available"
                                 ],
                                 "properties": {
-                                    "summary_modes": {
-                                        "type": "array",
-                                        "items": {
-                                            "type": "string"
-                                        }
-                                    },
                                     "agent_available": {
                                         "type": "boolean"
                                     }
@@ -104,12 +97,12 @@
             "description": "Controller for managing background sync credentials (app passwords). Two provisioning paths share {@see AppPasswordProvisioningService}: - self-service ({@see storeAppPassword}): the user mints a token via core/getapppassword and hands it to us; we validate, store and sync it. - admin ({@see adminProvisionUser}): an admin mints a token on a user's behalf. Admin-only methods carry no #[NoAdminRequired] attribute, so Nextcloud's SecurityMiddleware restricts them to admins."
         },
         {
-            "name": "api",
-            "description": "API controller for MCP Server UI. Handles form submissions and AJAX requests from settings panels. Authenticates to the MCP server by minting a short-lived JWT for the current Nextcloud session user via McpTokenMinter — no per-user OAuth tokens are persisted by this controller or the app at large."
+            "name": "pact_provider_state",
+            "description": "Pact provider-state hook (ADR-029): seeds the states the nextcloud-mcp-server consumer pacts declare, so tests/contract/Provider/CredentialsPactVerifyTest can replay them against a running Nextcloud. TEST-ONLY. Every request answers 404 unless the system config (config.php) flag `astrolabe.pact_state_endpoint_enabled` is true. That flag cannot be set from the UI or app config, so the endpoint cannot be switched on by accident in production. It is public because the verifier POSTs here without credentials. Never set the flag outside a throwaway CI stack: anyone who can reach the instance could then rewrite this app's settings."
         },
         {
-            "name": "assistant",
-            "description": "Assistant-backed features over Astrolabe's indexed content. Scheduling only: the response carries a TaskProcessing task id, and the client polls core's own OCS endpoint (/ocs/v2.php/taskprocessing/task/{id}) for the result. Nothing here proxies model output, so there is no polling route of ours to secure or rate-limit."
+            "name": "api",
+            "description": "API controller for MCP Server UI. Handles form submissions and AJAX requests from settings panels. Authenticates to the MCP server by minting a short-lived JWT for the current Nextcloud session user via McpTokenMinter — no per-user OAuth tokens are persisted by this controller or the app at large."
         }
     ]
 }

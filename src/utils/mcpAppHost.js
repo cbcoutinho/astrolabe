@@ -45,7 +45,7 @@ export function agentAvailableFrom(capabilities) {
 /**
  * Whether the server's listing for the viewer confirms its launch tool.
  * Anything else (no listing, a failed one, an empty one) is "not listed", so
- * the page keeps only the chunk viewer.
+ * the page opens results in their own apps.
  *
  * @param {unknown} tools the `mcpAppTools` initial state (name => argument
  *   names, or a list of names)

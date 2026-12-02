@@ -371,7 +371,7 @@ class AgentLoop {
 	): array {
 		// appId is the app, plain: it is what Nextcloud attributes the task to in
 		// admin task lists and accounting. What kind of task it is belongs in
-		// customId, which is what SummaryService does with its own tasks.
+		// customId.
 		$task = new Task(
 			TextToTextChatWithTools::ID,
 			[

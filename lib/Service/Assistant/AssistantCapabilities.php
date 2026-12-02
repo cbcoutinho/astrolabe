@@ -8,7 +8,6 @@ use OCA\Astrolabe\AppInfo\Application;
 use OCA\Astrolabe\Settings\Admin as AdminSettings;
 use OCP\IAppConfig;
 use OCP\TaskProcessing\IManager;
-use OCP\TaskProcessing\TaskTypes\AnalyzeImages;
 use OCP\TaskProcessing\TaskTypes\TextToTextChatWithTools;
 use OCP\TaskProcessing\TaskTypes\TextToTextSummary;
 use Psr\Log\LoggerInterface;
@@ -24,8 +23,8 @@ use Psr\Log\LoggerInterface;
  *
  * That makes availability a per-instance question rather than a per-release one,
  * which is why this is advertised as a capability instead of assumed: an admin
- * running no text provider must get a hidden button, and one running a text
- * provider but no vision model must silently get the text tier.
+ * running no tool-calling provider must get no Summarize or Ask, not a button
+ * that always fails.
  *
  * A task type is "available" iff some provider registered for it, so these checks
  * read directly off {@see IManager::getAvailableTaskTypeIds()}.
@@ -34,19 +33,6 @@ use Psr\Log\LoggerInterface;
  *   controller unit tests, mirroring the other Service classes.
  */
 class AssistantCapabilities {
-	/**
-	 * Rich, layout-aware summaries: the document's pages go to a multimodal model
-	 * as images, so tables, figures and stamps survive. Backed by
-	 * `core:analyze-images`.
-	 */
-	public const SUMMARY_MODE_IMAGES = 'analyze-images';
-
-	/**
-	 * Plain-text summaries built from already-extracted text. Backed by
-	 * `core:text2text:summary`. The fallback when no vision model is installed.
-	 */
-	public const SUMMARY_MODE_TEXT = 'text2text';
-
 	/** @psalm-suppress PossiblyUnusedMethod — constructed via DI. */
 	public function __construct(
 		private IManager $taskProcessing,
@@ -88,40 +74,14 @@ class AssistantCapabilities {
 	/**
 	 * Whether a summary provider exists but no tool-calling one does.
 	 *
-	 * On such an instance the deprecated summary tier still answers, but its
-	 * replacement, Summarize and Ask in the MCP App viewer, needs
-	 * `core:text2text:chatwithtools` (ADR-0001 §4). The admin settings say so.
+	 * Astrolabe no longer uses summary providers: Summarize and Ask in the MCP
+	 * App viewers need `core:text2text:chatwithtools` (ADR-0001 §4). Such an
+	 * instance has no summaries at all, and the admin settings say why.
 	 */
 	public function summaryNeedsToolCallingProvider(): bool {
 		$available = $this->availableTaskTypeIds();
 		return in_array(TextToTextSummary::ID, $available, true)
 			&& !in_array(TextToTextChatWithTools::ID, $available, true);
-	}
-
-	/**
-	 * Summary tiers this instance can serve, best-first.
-	 *
-	 * Empty means no provider can summarize anything, and the UI must hide the
-	 * action outright rather than offering a button that always fails.
-	 *
-	 * Deprecated (ADR-0001 §4), together with the `assistant.summary_modes`
-	 * capability and `POST /api/v1/summary`. All three stay, unchanged, until the
-	 * record view is listed; then they are removed with a BREAKING CHANGE footer.
-	 * Not tagged @deprecated, because Astrolabe still calls it on purpose.
-	 *
-	 * @return list<string>
-	 */
-	public function getSummaryModes(): array {
-		$available = $this->availableTaskTypeIds();
-
-		$modes = [];
-		if (in_array(AnalyzeImages::ID, $available, true)) {
-			$modes[] = self::SUMMARY_MODE_IMAGES;
-		}
-		if (in_array(TextToTextSummary::ID, $available, true)) {
-			$modes[] = self::SUMMARY_MODE_TEXT;
-		}
-		return $modes;
 	}
 
 	/**

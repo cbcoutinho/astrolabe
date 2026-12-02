@@ -1,35 +1,7 @@
 import { defineConfig } from 'vite'
 import vue from '@vitejs/plugin-vue'
 import { resolve } from 'path'
-import { cpSync, readFileSync } from 'fs'
-
-/**
- * Ship the PDF.js runtime assets that are loaded at run time rather than
- * bundled.
- *
- * Scanned PDFs — the ones this app is mostly asked to preview — store pages as
- * JPEG 2000 or JBIG2, which PDF.js decodes with an OpenJPEG/JBIG2 WASM module
- * fetched from `wasmUrl`. Without these files the decoder fails to initialise
- * and every scanned page renders as a correctly-sized but completely blank
- * canvas, with only a console warning to show for it. cmaps/standard_fonts/iccs
- * are the same story for CJK text, non-embedded fonts and colour profiles.
- */
-function pdfjsAssets() {
-  const dirs = ['wasm', 'cmaps', 'standard_fonts', 'iccs']
-  return {
-    name: 'astrolabe:pdfjs-assets',
-    apply: 'build',
-    closeBundle() {
-      for (const dir of dirs) {
-        cpSync(
-          resolve(__dirname, 'node_modules/pdfjs-dist', dir),
-          resolve(__dirname, 'pdfjs', dir),
-          { recursive: true },
-        )
-      }
-    },
-  }
-}
+import { readFileSync } from 'fs'
 
 // Read app info from info.xml for @nextcloud/vue
 const infoXml = readFileSync(resolve(__dirname, 'appinfo/info.xml'), 'utf-8')
@@ -37,7 +9,7 @@ const appName = infoXml.match(/<id>([^<]+)<\/id>/)?.[1] || 'astrolabe'
 const appVersion = infoXml.match(/<version>([^<]+)<\/version>/)?.[1] || ''
 
 export default defineConfig({
-  plugins: [vue(), pdfjsAssets()],
+  plugins: [vue()],
   // Nextcloud serves an app from /custom_apps/<app>/ (or /apps/<app>/), never
   // from the server root. With the default base of '/', Vite emits
   // root-absolute URLs for dynamically imported chunks, so every one of them is

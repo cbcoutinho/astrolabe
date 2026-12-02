@@ -1,4 +1,4 @@
-<template>
+title: urlParams.get('title') ?? '',<template>
 	<NcContent appName="astrolabe">
 		<NcAppNavigation>
 			<template #list>
@@ -246,12 +246,6 @@
 				@changed="onSarCaseChanged" />
 		</NcAppSidebar>
 
-		<!-- PDF/Chunk Viewer Modal -->
-		<DocumentViewer
-			ref="documentViewer"
-			:summaryModes="summaryModes"
-			@error="error = $event" />
-
 		<McpAppHost
 			v-if="mcpApp"
 			:key="JSON.stringify(mcpApp)"
@@ -285,7 +279,6 @@ import Cog from 'vue-material-design-icons/Cog.vue'
 import Magnify from 'vue-material-design-icons/Magnify.vue'
 import PlaylistPlus from 'vue-material-design-icons/PlaylistPlus.vue'
 import ShieldAccount from 'vue-material-design-icons/ShieldAccount.vue'
-import DocumentViewer from './components/DocumentViewer.vue'
 import IndexStatus from './components/IndexStatus.vue'
 import McpAppHost from './components/McpAppHost.vue'
 import SarCasePanel from './components/SarCasePanel.vue'
@@ -342,7 +335,6 @@ export default {
 		NcLoadingIcon,
 		NcNoteCard,
 		NcEmptyContent,
-		DocumentViewer,
 		IndexStatus,
 		SarCasePanel,
 		SarCases,
@@ -443,16 +435,11 @@ export default {
 			mcpApp: null,
 			// The server's cached listings for both views (tool => argument names),
 			// from which chooseViewer() picks each result's viewer (ADR-0001 §2). A
-			// failed or empty listing keeps its results on the chunk viewer.
+			// failed or empty listing opens results in their own Nextcloud apps.
 			viewerTools: markRaw(new Map([...listing(appConfig.mcpAppTools), ...listing(appConfig.mcpRecordTools)])),
 			// Whether the agent answers the viewer's Summarize/Ask, as this page
 			// loaded it (kept until reload; a stale value fails in the answers panel).
 			agentAvailable: appConfig.agentAvailable === true,
-			// Summary state. `summaryModes` comes from the backend and lists the
-			// tiers a TaskProcessing provider can actually serve — empty means no
-			// provider is installed, so the action is hidden rather than offered
-			// and always failing.
-			summaryModes: Array.isArray(appConfig.summaryModes) ? appConfig.summaryModes : [],
 
 			// SAR cases (ADR-040). Hidden entirely unless the MCP server
 			// advertises them. `activeSarCase` ({id, name}) is the case shown in
@@ -655,7 +642,7 @@ export default {
 	},
 
 	mounted() {
-		// Check for URL parameters to open chunk viewer
+		// A shared link opens its result (ADR-0001 §3)
 		this.handleUrlParameters()
 		// A case remembered from an earlier visit: check it is still open.
 		if (this.sarAvailable && this.activeSarCase) {
@@ -730,13 +717,18 @@ export default {
 					result.metadata.calendar_uri = calendarUri
 				}
 
+				// Clear URL parameters to avoid reopening on navigation
+				window.history.replaceState({}, '', window.location.pathname)
+
+				// No viewer opens it: go to its own app in this tab. A new tab
+				// opened on page load, with no click, would be a blocked popup.
+				if (this.viewerFor(result) === 'native') {
+					window.location.assign(documentUrl(result, generateUrl))
+					return
+				}
 				this.$nextTick(() => {
 					this.openResult(result)
 				})
-
-				// Clear URL parameters to avoid reopening on navigation
-				const newUrl = window.location.pathname
-				window.history.replaceState({}, '', newUrl)
 			}
 		},
 
@@ -1167,29 +1159,23 @@ export default {
 		 * Which viewer a result's Open action opens (ADR-0001 §2).
 		 *
 		 * @param {object} result a search result
-		 * @return {'app'|'record'|'chunk'|'thumbnail'}
+		 * @return {'app'|'record'|'native'}
 		 */
 		viewerFor(result) {
 			const viewer = chooseViewer(result, this.viewerTools)
-			// The app viewer opens only when it can keep the passage in focus
-			// (§3); otherwise the chunk viewer, which focuses by offset, does.
-			// A file id is plain digits: Number('') or Number(true) would read as 0 or 1.
-			if (viewer === 'app' && (this.focusFor(result) === null || !/^\d{1,15}$/.test(String(result.id)))) {
-				return 'chunk'
-			}
-			// open_record takes a doc_id of at least 1, as plain digits.
-			if (viewer === 'record' && (!/^\d{1,15}$/.test(String(result.id)) || Number(result.id) < 1)) {
-				return 'chunk'
+			// Both views take an id of at least 1, as plain digits: Number('') or
+			// Number(true) would read as 0 or 1. Anything else opens natively.
+			if ((viewer === 'app' || viewer === 'record') && (!/^\d{1,15}$/.test(String(result.id)) || Number(result.id) < 1)) {
+				return 'native'
 			}
 			return viewer
 		},
 
 		/**
-		 * The focus open_document gets for a result, or null when it cannot keep
-		 * the result's passage (§3).
+		 * The focus open_document gets for a result (§3).
 		 *
 		 * @param {object} result a search result, or the minimal one a link builds
-		 * @return {object|null}
+		 * @return {object}
 		 */
 		focusFor(result) {
 			return appFocus({
@@ -1206,10 +1192,7 @@ export default {
 		 */
 		openResult(result) {
 			const viewer = this.viewerFor(result)
-			if (viewer === 'thumbnail') {
-				// As the thumbnail does: no viewer renders it, so open the file.
-				window.open(documentUrl(result, generateUrl), '_blank', 'noopener')
-			} else if (viewer === 'app') {
+			if (viewer === 'app') {
 				this.mcpApp = { fileId: Number(result.id), focus: this.focusFor(result) }
 			} else if (viewer === 'record') {
 				this.mcpApp = {
@@ -1217,7 +1200,8 @@ export default {
 					focus: recordFocus({ chunkStart: result.chunk_start_offset ?? null, chunkEnd: result.chunk_end_offset ?? null }),
 				}
 			} else {
-				this.$refs.documentViewer.open(result)
+				// No viewer opens it: open it in its own app, as the title link does.
+				window.open(documentUrl(result, generateUrl), '_blank', 'noopener')
 			}
 		},
 	},

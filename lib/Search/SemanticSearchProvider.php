@@ -342,10 +342,10 @@ class SemanticSearchProvider implements IProvider {
 	}
 
 	/**
-	 * Build URL to navigate to Astrolabe with chunk viewer.
+	 * Build the URL that opens the result in Astrolabe, focused on its passage.
 	 *
-	 * Links to Astrolabe app with query parameters that trigger the chunk modal,
-	 * allowing users to preview the chunk before navigating to the full document.
+	 * The page picks the viewer from the query (ADR-0001 §3), or opens the
+	 * document in its own app when no viewer can.
 	 */
 	/**
 	 * Build the DocumentAccessService document shape from a unified-search result

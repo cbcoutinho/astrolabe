@@ -339,8 +339,8 @@ export default {
 		},
 
 		/**
-		 * The message shown when opening the document failed, worded like the
-		 * chunk viewer's (DocumentViewer.vue) rather than the raw upstream text.
+		 * The message shown when opening the document failed, worded for people
+		 * rather than the raw upstream text.
 		 *
 		 * @param {{ status?: number, error?: string, text?: string }} failure what failed
 		 * @return {string}

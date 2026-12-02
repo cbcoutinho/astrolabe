@@ -196,8 +196,8 @@ class Admin implements ISettings {
 			'allowUserSelfProvision' => $allowUserSelfProvision,
 			'nativeSyncEnabled' => $nativeSyncEnabled,
 			'webhookSecretConfigured' => $webhookSecretConfigured,
-			// A summary provider without a tool-calling one: the deprecated summary
-			// tier still works, but its replacement needs the agent (ADR-0001 §4).
+			// A summary provider without a tool-calling one: Astrolabe has no
+			// summaries on such an instance (ADR-0001 §4).
 			'summaryNeedsToolCallingProvider' => $this->assistantCapabilities->summaryNeedsToolCallingProvider(),
 		]);
 
