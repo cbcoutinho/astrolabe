@@ -12,14 +12,19 @@ export const VIEWER_LAUNCH_TOOL = LAUNCH_TOOL
  * advertised only when it is available. `serverResources` is never advertised:
  * there is no resource-read proxy with a URI allowlist.
  *
- * @param {{ agentAvailable?: unknown }} flags what this page knows about the instance
+ * `updateModelContext` is also left out when the view has no file to store the
+ * context against (`modelContext: false`, the record viewer).
+ *
+ * @param {{ agentAvailable?: unknown, modelContext?: boolean }} flags what this page knows about the instance and view
  * @return {object} McpUiHostCapabilities
  */
-export function hostCapabilities({ agentAvailable } = {}) {
+export function hostCapabilities({ agentAvailable, modelContext = true } = {}) {
 	const caps = { openLinks: {}, serverTools: {} }
 	if (agentAvailable === true) {
 		caps.message = { text: {} }
-		caps.updateModelContext = { text: {} }
+		if (modelContext !== false) {
+			caps.updateModelContext = { text: {} }
+		}
 	}
 	return caps
 }

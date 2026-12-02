@@ -43,6 +43,7 @@ use Psr\Log\NullLogger;
 final class McpJsonRpcPactTest extends TestCase {
 	private const VIEWER = 'ui://nextcloud-mcp/document-viewer.html';
 	private const FILE_ID = 4242;
+	private const NOTE_ID = 77;
 
 	private Matcher $m;
 
@@ -136,7 +137,7 @@ final class McpJsonRpcPactTest extends TestCase {
 	}
 
 	/** One viewer tool as tools/list returns it: the argument names astrolabe probes, matched by presence. */
-	private function viewerTool(string $name, array $properties): array {
+	private function viewerTool(string $name, array $properties, string $view = self::VIEWER, string $scope = 'files.read'): array {
 		return [
 			'name' => $name,
 			'inputSchema' => [
@@ -146,9 +147,9 @@ final class McpJsonRpcPactTest extends TestCase {
 			// Read-only, so the host runs it without asking the user to confirm.
 			'annotations' => ['readOnlyHint' => true],
 			'_meta' => [
-				'ui' => ['resourceUri' => self::VIEWER],
+				'ui' => ['resourceUri' => $view],
 				// Without published scopes astrolabe drops the tool (fail closed).
-				ViewTools::SCOPES_META_KEY => $this->m->eachLike($this->m->regex('files.read', '^[a-z][a-z0-9_]*\.[a-z][a-z0-9_]*$')),
+				ViewTools::SCOPES_META_KEY => $this->m->eachLike($this->m->regex($scope, '^[a-z][a-z0-9_]*\.[a-z][a-z0-9_]*$')),
 			],
 		];
 	}
@@ -190,6 +191,21 @@ final class McpJsonRpcPactTest extends TestCase {
 
 	/** @return array<string, mixed> open_document's structuredContent from the mock. */
 	private function openDocument(string $state, string $description, array $arguments, mixed $focus): array {
+		return $this->launch($state, $description, 'open_document', $arguments, [
+			'file_id' => self::FILE_ID,
+			'focus_chunk' => $focus,
+			'chunks' => $this->m->eachLike(['index' => 1, 'start' => 120, 'end' => 480]),
+		]);
+	}
+
+	/**
+	 * One launch-tool call, as McpAppController relays the host's: the tool name
+	 * is exact, the arguments are recorded with their real values.
+	 *
+	 * @param array<string, mixed> $structuredContent the answer the consumer relies on
+	 * @return array<string, mixed> the structuredContent from the mock
+	 */
+	private function launch(string $state, string $description, string $tool, array $arguments, array $structuredContent): array {
 		$config = $this->config();
 		$builder = new InteractionBuilder($config);
 		$this->handshake($builder);
@@ -202,24 +218,20 @@ final class McpJsonRpcPactTest extends TestCase {
 				'method' => 'tools/call',
 				// The tool name is exact; the arguments are recorded with their real
 				// values, which the provider states are written against.
-				'params' => ['name' => 'open_document', 'arguments' => $this->m->like($arguments)],
+				'params' => ['name' => $tool, 'arguments' => $this->m->like($arguments)],
 			]))
 			->willRespondWith($this->json([
 				'jsonrpc' => '2.0',
 				'id' => $this->m->integer(2),
 				'result' => [
-					'content' => $this->m->eachLike(['type' => 'text', 'text' => 'Opened the document.']),
-					'structuredContent' => [
-						'file_id' => self::FILE_ID,
-						'focus_chunk' => $focus,
-						'chunks' => $this->m->eachLike(['index' => 1, 'start' => 120, 'end' => 480]),
-					],
+					'content' => $this->m->eachLike(['type' => 'text', 'text' => 'Opened.']),
+					'structuredContent' => $structuredContent,
 				],
 			]));
 
 		$client = $this->connect($config);
 		try {
-			$result = $client->callTool('open_document', $arguments)->jsonSerialize();
+			$result = $client->callTool($tool, $arguments)->jsonSerialize();
 		} finally {
 			$client->disconnect();
 		}
@@ -257,5 +269,71 @@ final class McpJsonRpcPactTest extends TestCase {
 			2,
 		);
 		$this->assertSame(2, $content['focus_chunk']);
+	}
+
+	public function testToolsListNamesTheRecordViewerTool(): void {
+		$config = $this->config();
+		$builder = new InteractionBuilder($config);
+		$this->handshake($builder);
+		$builder
+			->given('the record viewer tools are listed')
+			->uponReceiving('a tools/list request from astrolabe for the record viewer')
+			->with($this->post(['jsonrpc' => '2.0', 'id' => $this->m->integer(2), 'method' => 'tools/list']))
+			->willRespondWith($this->json([
+				'jsonrpc' => '2.0',
+				'id' => $this->m->integer(2),
+				'result' => [
+					'tools' => $this->m->arrayContaining([
+						$this->viewerTool('open_record', ['doc_type', 'doc_id', 'chunk_start', 'chunk_end'], ViewTools::RECORD_VIEWER_URI, 'notes.read'),
+					]),
+				],
+			]));
+
+		$client = $this->connect($config);
+		try {
+			$tools = ViewTools::fromListing($client->listTools()->tools, ViewTools::RECORD_VIEWER_URI);
+		} finally {
+			$client->disconnect();
+		}
+
+		$this->assertTrue($builder->verify(), 'Pact consumer verification failed');
+		// Astrolabe launches it with these, and mints its published scopes.
+		$this->assertEqualsCanonicalizing(['doc_type', 'doc_id', 'chunk_start', 'chunk_end'], $tools['open_record']['params'] ?? null);
+		$this->assertNotSame('', $tools['open_record']['scopes'] ?? '');
+		$this->assertFalse($tools['open_record']['write'] ?? true);
+	}
+
+	/** @return array<string, mixed> open_record's structuredContent from the mock. */
+	private function openRecord(string $state, string $description, array $arguments, mixed $focus): array {
+		return $this->launch($state, $description, 'open_record', $arguments, [
+			'doc_type' => 'note',
+			'doc_id' => self::NOTE_ID,
+			'title' => $this->m->like('Homelab notes'),
+			'text' => $this->m->like('The cluster runs three control-plane nodes.'),
+			'size' => $this->m->integer(43),
+			'truncated' => $this->m->boolean(false),
+			'focus' => $focus,
+		]);
+	}
+
+	public function testOpenRecordResolvesMatchingOffsetsToAPassage(): void {
+		$content = $this->openRecord(
+			'note 77 is indexed with a passage at offsets 0..43',
+			'an open_record call with offsets that match a passage',
+			['doc_type' => 'note', 'doc_id' => self::NOTE_ID, 'chunk_start' => 0, 'chunk_end' => 43],
+			['start' => $this->m->integer(0), 'end' => $this->m->integer(43)],
+		);
+		$this->assertIsInt($content['focus']['start'] ?? null);
+		$this->assertIsInt($content['focus']['end'] ?? null);
+	}
+
+	public function testOpenRecordAnswersNullForOffsetsMatchingNoPassage(): void {
+		$content = $this->openRecord(
+			'note 77 is indexed but no passage has offsets 1..43',
+			'an open_record call with offsets that match no passage',
+			['doc_type' => 'note', 'doc_id' => self::NOTE_ID, 'chunk_start' => 1, 'chunk_end' => 43],
+			null,
+		);
+		$this->assertNull($content['focus']);
 	}
 }

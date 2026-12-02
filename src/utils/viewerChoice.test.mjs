@@ -1,7 +1,7 @@
 // Run: node --test src/utils/viewerChoice.test.mjs
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { appFocus, BYTES_TOOL, chooseViewer, focusMissed, LAUNCH_TOOL, listing, parseLink, TEXT_TOOL, UNPAGED_PDF_LIMIT } from './viewerChoice.js'
+import { appFocus, BYTES_TOOL, chooseViewer, focusMissed, LAUNCH_TOOL, listing, parseLink, RECORD_TOOL, recordFocus, recordFocusMissed, TEXT_TOOL, UNPAGED_PDF_LIMIT } from './viewerChoice.js'
 
 // Seeded, as in mcpAppHost.test.mjs: no property library on the JS side.
 function rng(seed) {
@@ -16,7 +16,7 @@ const pick = (r, xs) => xs[Math.floor(r() * xs.length)]
 
 // Near-misses included: a doc_type differing only in case or spacing, a MIME
 // type in another case, a path whose extension is almost right.
-const DOC_TYPES = ['file', 'File', 'FILE', 'file ', 'note', 'deck_card', 'mail', undefined, null, '']
+const DOC_TYPES = ['file', 'File', 'FILE', 'file ', 'note', 'Note', 'deck_card', 'deck_card ', 'news_item', 'mail_message', 'mail', 'calendar', 'calendar_event', 'contact', undefined, null, '']
 const MIMES = ['application/pdf', 'Application/PDF', 'application/pdfx', 'text/csv', 'TEXT/CSV', 'text/plain', 'text/markdown', 'image/png', 'application/vnd.oasis.opendocument.text', undefined, '', 42]
 const PATHS = ['/a/report.pdf', '/a/REPORT.PDF', '/a/report.pdf.txt', '/a/table.csv', '/a/table.csvx', '/a/notes.md', '/a/x', undefined, '']
 const MATCHES = ['image', 'Image', 'text', undefined, null]
@@ -52,6 +52,9 @@ function genTools(r) {
 	if (r() < 0.5) {
 		raw[TEXT_TOOL] = ['file_id', 'offset', 'window']
 	}
+	if (r() < 0.5) {
+		raw[pick(r, ['open_record', 'open_record', 'Open_record', 'open_records'])] = ['doc_type', 'doc_id', 'chunk_start', 'chunk_end']
+	}
 	return raw
 }
 
@@ -59,7 +62,9 @@ function genTools(r) {
 function model(result, raw) {
 	const isFile = result.doc_type === 'file'
 	if (!isFile) {
-		return 'chunk'
+		// What open_record opens as of 0.237.0, stated here rather than imported.
+		const records = ['note', 'deck_card', 'news_item', 'mail_message']
+		return Object.hasOwn(raw, 'open_record') && records.includes(result.doc_type) ? 'record' : 'chunk'
 	}
 	const listed = Object.hasOwn(raw, LAUNCH_TOOL)
 	const paged = Array.isArray(raw[BYTES_TOOL]) && raw[BYTES_TOOL].includes('offset')
@@ -94,7 +99,7 @@ test('the viewer choice follows the first-match table', () => {
 		seen.add(got)
 	}
 	// Not vacuous: every outcome is reached.
-	assert.deepEqual([...seen].sort(), ['app', 'chunk', 'thumbnail'])
+	assert.deepEqual([...seen].sort(), ['app', 'chunk', 'record', 'thumbnail'])
 })
 
 test('the viewer choice is total: one outcome for anything, never a throw', () => {
@@ -104,7 +109,7 @@ test('the viewer choice is total: one outcome for anything, never a throw', () =
 	for (let i = 0; i < RUNS; i++) {
 		const result = r() < 0.5 ? pick(r, junk) : genResult(r)
 		const raw = r() < 0.5 ? pick(r, rawJunk) : genTools(r)
-		assert.ok(['app', 'chunk', 'thumbnail'].includes(chooseViewer(result, listing(raw))))
+		assert.ok(['app', 'record', 'chunk', 'thumbnail'].includes(chooseViewer(result, listing(raw))))
 	}
 })
 
@@ -115,6 +120,14 @@ test('the table, pinned per rule', () => {
 	const pdf = (size) => ({ doc_type: 'file', metadata: { mime_type: 'application/pdf', size } })
 	// 1, 2
 	assert.equal(chooseViewer({ doc_type: 'note', metadata: {} }, paged), 'chunk')
+	const records = listing({ [RECORD_TOOL]: ['doc_type', 'doc_id'] })
+	for (const docType of ['note', 'deck_card', 'news_item', 'mail_message']) {
+		assert.equal(chooseViewer({ doc_type: docType, metadata: {} }, records), 'record')
+	}
+	// Calendar is not indexed, so open_record does not take it.
+	assert.equal(chooseViewer({ doc_type: 'calendar', metadata: {} }, records), 'chunk')
+	// The record viewer never opens files.
+	assert.equal(chooseViewer({ doc_type: 'file', metadata: { mime_type: 'text/plain' } }, records), 'chunk')
 	assert.equal(chooseViewer(pdf(1), listing([])), 'chunk')
 	// 3, 4
 	assert.equal(chooseViewer({ doc_type: 'file', metadata: { match: 'image', mime_type: 'image/png' } }, paged), 'app')
@@ -231,4 +244,25 @@ test('parseLink never throws and returns a link or null for any query', () => {
 		const link = parseLink(params)
 		assert.ok(link === null || link.kind === 'chunk' || link.kind === 'file', params.toString())
 	}
+})
+
+test('record focus: offsets when both are valid, else the whole record', () => {
+	assert.deepEqual(recordFocus({ chunkStart: 0, chunkEnd: 10 }), { chunk_start: 0, chunk_end: 10 })
+	assert.deepEqual(recordFocus({ chunkStart: 5, chunkEnd: 5 }), { chunk_start: 5, chunk_end: 5 })
+	for (const [chunkStart, chunkEnd] of [[null, 10], [0, null], [-1, 10], [10, 9], [1.5, 10], [0, NaN], ['0', '10'], [undefined, undefined]]) {
+		assert.deepEqual(recordFocus({ chunkStart, chunkEnd }), {}, JSON.stringify([chunkStart, chunkEnd]))
+	}
+	assert.deepEqual(recordFocus(), {})
+})
+
+test('a record focus is missed only when offsets were asked for and no passage came back', () => {
+	const asked = { chunk_start: 0, chunk_end: 10 }
+	const result = (focus) => ({ structuredContent: { focus } })
+	assert.equal(recordFocusMissed(asked, result({ start: 0, end: 10 })), false)
+	assert.equal(recordFocusMissed(asked, result(null)), true)
+	assert.equal(recordFocusMissed(asked, {}), true)
+	assert.equal(recordFocusMissed(asked, result({ start: '0', end: 10 })), true)
+	// A whole-record open asked for nothing, so nothing was missed.
+	assert.equal(recordFocusMissed({}, result(null)), false)
+	assert.equal(recordFocusMissed(null, result(null)), false)
 })

@@ -30,6 +30,9 @@ final class PageControllerTest extends TestCase {
 		'open_document' => ['scopes' => 'files.read', 'write' => false, 'title' => 'Open Document', 'params' => ['file_id', 'chunk_index']],
 		'apply_changes' => ['scopes' => 'files.read files.write', 'write' => true, 'title' => 'Save a Changed Copy', 'params' => []],
 	];
+	private const RECORD_TOOLS = [
+		'open_record' => ['scopes' => 'deck.read mail.read news.read notes.read', 'write' => false, 'title' => 'Open Record', 'params' => ['doc_type', 'doc_id', 'chunk_start', 'chunk_end']],
+	];
 
 	/**
 	 * Render the page and return the app-config it provided.
@@ -87,14 +90,38 @@ final class PageControllerTest extends TestCase {
 		return $provided['app-config'];
 	}
 
-	public function testListsTheViewerToolsForTheDocumentViewer(): void {
-		$config = $this->appConfig(function (ViewTools $viewTools): void {
-			$viewTools->expects($this->once())->method('forView')
-				->with('alice', ViewTools::DOCUMENT_VIEWER_URI)
-				->willReturn(self::VIEW_TOOLS);
+	public function testListsTheToolsOfEachViewUnderItsOwnKey(): void {
+		$listed = [];
+		$config = $this->appConfig(function (ViewTools $viewTools) use (&$listed): void {
+			$viewTools->expects($this->exactly(2))->method('forView')
+				->willReturnCallback(static function (string $userId, string $uri) use (&$listed): array {
+					$listed[] = [$userId, $uri];
+					return $uri === ViewTools::RECORD_VIEWER_URI ? self::RECORD_TOOLS : self::VIEW_TOOLS;
+				});
 		});
 
+		$this->assertSame([['alice', ViewTools::DOCUMENT_VIEWER_URI], ['alice', ViewTools::RECORD_VIEWER_URI]], $listed);
 		$this->assertSame(['open_document' => ['file_id', 'chunk_index'], 'apply_changes' => []], $config['mcpAppTools']);
+		$this->assertSame(['open_record' => ['doc_type', 'doc_id', 'chunk_start', 'chunk_end']], $config['mcpRecordTools']);
+	}
+
+	/** A server without the record viewer (before 0.237.0) still offers the document viewer. */
+	public function testAFailedRecordListingKeepsTheDocumentViewer(): void {
+		$viewTools = $this->createMock(ViewTools::class);
+		$viewTools->method('forView')->willReturnCallback(static function (string $userId, string $uri): array {
+			if ($uri === ViewTools::RECORD_VIEWER_URI) {
+				throw new \RuntimeException('Resource not found');
+			}
+			return self::VIEW_TOOLS;
+		});
+		$cacheFactory = $this->arrayCacheFactory();
+
+		$config = $this->render($viewTools, $cacheFactory);
+		$this->assertSame([], $config['mcpRecordTools']);
+		$this->assertSame(['open_document' => ['file_id', 'chunk_index'], 'apply_changes' => []], $config['mcpAppTools']);
+		// Only the record view's failure is remembered: the next render still lists documents.
+		$this->assertSame(['open_document' => ['file_id', 'chunk_index'], 'apply_changes' => []], $this->render($viewTools, $cacheFactory)['mcpAppTools']);
+		$this->assertSame([ViewTools::EMPTY_TTL], $this->ttls);
 	}
 
 	public function testAnEmptyListingOffersNoViewer(): void {
@@ -142,19 +169,21 @@ final class PageControllerTest extends TestCase {
 	/** A failed listing is remembered per user, so the next render skips the round trips. */
 	public function testASecondRenderAfterAFailureDoesNotListAgain(): void {
 		$viewTools = $this->createMock(ViewTools::class);
-		$viewTools->expects($this->once())->method('forView')
+		// Once per view on the first render, then not at all.
+		$viewTools->expects($this->exactly(2))->method('forView')
 			->willThrowException(new McpUnavailableException('Astrolabe could not reach the MCP server.'));
 		$cacheFactory = $this->arrayCacheFactory();
 
 		$this->assertSame([], $this->render($viewTools, $cacheFactory)['mcpAppTools']);
 		$this->assertSame([], $this->render($viewTools, $cacheFactory)['mcpAppTools']);
-		$this->assertSame([ViewTools::EMPTY_TTL], $this->ttls);
+		$this->assertSame([ViewTools::EMPTY_TTL, ViewTools::EMPTY_TTL], $this->ttls);
 	}
 
 	/** The remembered failure is one user's: another user is still listed. */
 	public function testAFailureIsCachedPerUser(): void {
 		$viewTools = $this->createMock(ViewTools::class);
-		$viewTools->expects($this->exactly(2))->method('forView')
+		// Two views each for alice and bob; alice's second render is skipped.
+		$viewTools->expects($this->exactly(4))->method('forView')
 			->willReturnCallback(static function (string $userId): array {
 				if ($userId === 'alice') {
 					throw new McpUnavailableException('Astrolabe has no token for this user.');
@@ -171,7 +200,7 @@ final class PageControllerTest extends TestCase {
 	/** A successful listing is not remembered as a failure: ViewTools caches answers. */
 	public function testASuccessfulListingIsNotRememberedAsAFailure(): void {
 		$viewTools = $this->createMock(ViewTools::class);
-		$viewTools->expects($this->exactly(2))->method('forView')->willReturn(self::VIEW_TOOLS);
+		$viewTools->expects($this->exactly(4))->method('forView')->willReturn(self::VIEW_TOOLS);
 		$cacheFactory = $this->arrayCacheFactory();
 
 		$this->render($viewTools, $cacheFactory);

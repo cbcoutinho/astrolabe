@@ -104,8 +104,9 @@ test.describe('Viewer choice and routing', () => {
 		await expect(page.locator('.mcp-modal-overlay')).toHaveCount(0)
 	})
 
-	test('a note result opens the chunk viewer', async ({ authenticatedPage: page }) => {
-		await withAppConfig(page, { mcpAppTools: CURRENT_SERVER })
+	test('a note result opens the chunk viewer on a server without the record viewer', async ({ authenticatedPage: page }) => {
+		// Pinned: the stack's server lists the record viewer (record-view.spec.ts).
+		await withAppConfig(page, { mcpAppTools: CURRENT_SERVER, mcpRecordTools: {} })
 		const calls = await stubViewer(page, OPENED)
 		const context = await stubChunkContext(page)
 		await stubSearch(page, [NOTE_HIT])

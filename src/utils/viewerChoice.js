@@ -8,6 +8,17 @@ export const LAUNCH_TOOL = 'open_document'
 export const BYTES_TOOL = 'read_document_bytes'
 /** Text mode for files other than PDFs and images (ADR-043 §5). */
 export const TEXT_TOOL = 'read_document_text'
+/** The record viewer's launch tool (nextcloud-mcp-server 0.237.0+, ADR-043 §10). */
+export const RECORD_TOOL = 'open_record'
+/**
+ * The doc types open_record opens: its `doc_type` enum as of 0.237.0. Calendar
+ * is not indexed, so it is not one of them.
+ */
+export const RECORD_TYPES = new Set(['note', 'deck_card', 'news_item', 'mail_message'])
+
+/** The views McpAppHost embeds, one per launch tool. */
+export const DOCUMENT_VIEW_URI = 'ui://nextcloud-mcp/document-viewer.html'
+export const RECORD_VIEW_URI = 'ui://nextcloud-mcp/record-viewer.html'
 
 /**
  * The largest PDF an unpaged server reads: `MAX_BYTES` in nextcloud-mcp-server's
@@ -97,7 +108,8 @@ function rendersTables() {
 /**
  * Which viewer opens a search result. First match wins:
  *
- * 1. non-file → chunk viewer (until the record view is listed)
+ * 1. non-file → record viewer, when it is listed and opens that doc type;
+ *    otherwise the chunk viewer
  * 2. file that is not an image hit, viewer not listed (or the listing failed) → chunk viewer
  * 3. image hit, viewer listed with paged byte reads → app viewer
  * 4. image hit otherwise → thumbnail only, no Open action
@@ -113,11 +125,11 @@ function rendersTables() {
  *
  * @param {object} result a search result (or the minimal one a link builds)
  * @param {Map<string, Set<string>>} tools from listing()
- * @return {'app'|'chunk'|'thumbnail'}
+ * @return {'app'|'record'|'chunk'|'thumbnail'}
  */
 export function chooseViewer(result, tools) {
 	if (result?.doc_type !== 'file') {
-		return 'chunk'
+		return tools.has(RECORD_TOOL) && RECORD_TYPES.has(result?.doc_type) ? 'record' : 'chunk'
 	}
 	const listed = tools.has(LAUNCH_TOOL)
 	const paged = takes(tools, BYTES_TOOL, 'offset')
@@ -161,6 +173,19 @@ export function appFocus({ chunkStart = null, chunkEnd = null, chunkIndex = null
 		return { chunk_index: chunkIndex }
 	}
 	return hasOffsets ? null : {}
+}
+
+/**
+ * The focus the record viewer opens with: a passage's offsets, which
+ * open_record always takes, or nothing for the whole record.
+ *
+ * @param {{ chunkStart?: number|null, chunkEnd?: number|null }} target what the link or result carries
+ * @return {{ chunk_start: number, chunk_end: number }|{}}
+ */
+export function recordFocus({ chunkStart = null, chunkEnd = null } = {}) {
+	return Number.isSafeInteger(chunkStart) && Number.isSafeInteger(chunkEnd) && chunkStart >= 0 && chunkEnd >= chunkStart
+		? { chunk_start: chunkStart, chunk_end: chunkEnd }
+		: {}
 }
 
 /**
@@ -219,4 +244,19 @@ export function parseLink(params) {
 export function focusMissed(focus, result) {
 	const asked = Boolean(focus) && typeof focus === 'object' && 'chunk_start' in focus
 	return asked && !Number.isSafeInteger(result?.structuredContent?.focus_chunk)
+}
+
+/**
+ * The same for the record viewer: `open_record` answers `focus` as
+ * `{ start, end }` in the record's live text, or null when the offsets
+ * matched no indexed passage (ADR-043 §10).
+ *
+ * @param {object} focus the arguments recordFocus() returned
+ * @param {unknown} result the open_record CallToolResult
+ * @return {boolean}
+ */
+export function recordFocusMissed(focus, result) {
+	const asked = Boolean(focus) && typeof focus === 'object' && 'chunk_start' in focus
+	const found = result?.structuredContent?.focus
+	return asked && !(found && typeof found === 'object' && Number.isSafeInteger(found.start) && Number.isSafeInteger(found.end))
 }

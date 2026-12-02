@@ -92,7 +92,7 @@ It lives in `src/utils/` and gets unit and property tests.
 
 | # | Result | Server listing | Opens |
 |---|---|---|---|
-| 1 | non-file | anything | Chunk viewer, until the record view is listed |
+| 1 | non-file | `open_record` listed (record viewer, nextcloud-mcp-server 0.237.0+) and the doc type is one it opens: note, Deck card, news item, mail | Record viewer; otherwise the chunk viewer |
 | 2 | file, not an image hit | viewer not listed, or the listing failed | Chunk viewer |
 | 3 | file, image hit | viewer listed, with paged `read_document_bytes` (`offset` in its `inputSchema`) | App viewer (renders the image) |
 | 4 | file, image hit | otherwise | Thumbnail only, no Open action (as today: the chunk viewer never opens image hits) |

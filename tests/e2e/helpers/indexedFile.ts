@@ -71,6 +71,7 @@ export async function deleteFile(name: string): Promise<void> {
 }
 
 export interface Hit {
+	title?: string
 	id: number | string
 	doc_type: string
 	chunk_index: number
@@ -78,8 +79,8 @@ export interface Hit {
 	chunk_end_offset: number
 }
 
-/** Search until the server has indexed the file, and return its first passage. */
-export async function indexedPassage(page: Page, fileId: number, query: string): Promise<Hit> {
+/** Search until a result matches, and return the first that does. */
+export async function searchUntil(page: Page, query: string, matches: (hit: Hit) => boolean): Promise<Hit> {
 	let hit: Hit | undefined
 	await expect.poll(async () => {
 		const results: Hit[] = await page.evaluate(async (q) => {
@@ -88,8 +89,13 @@ export async function indexedPassage(page: Page, fileId: number, query: string):
 			})
 			return res.ok ? (await res.json()).results ?? [] : []
 		}, query)
-		hit = results.find((r) => r.doc_type === 'file' && Number(r.id) === fileId)
+		hit = results.find(matches)
 		return hit !== undefined
 	}, { timeout: 240_000, intervals: [5_000] }).toBe(true)
 	return hit!
+}
+
+/** Search until the server has indexed the file, and return its first passage. */
+export async function indexedPassage(page: Page, fileId: number, query: string): Promise<Hit> {
+	return searchUntil(page, query, (r) => r.doc_type === 'file' && Number(r.id) === fileId)
 }

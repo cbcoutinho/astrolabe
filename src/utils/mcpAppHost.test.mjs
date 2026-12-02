@@ -43,6 +43,13 @@ test('host capabilities: the two shapes, pinned', () => {
 	})
 	assert.deepEqual(hostCapabilities({ agentAvailable: false }), { openLinks: {}, serverTools: {} })
 	assert.deepEqual(hostCapabilities(), { openLinks: {}, serverTools: {} })
+	// The record viewer: Summarize and Ask, but no file to keep a model context for.
+	assert.deepEqual(hostCapabilities({ agentAvailable: true, modelContext: false }), {
+		openLinks: {},
+		serverTools: {},
+		message: { text: {} },
+	})
+	assert.deepEqual(hostCapabilities({ agentAvailable: false, modelContext: false }), { openLinks: {}, serverTools: {} })
 })
 
 test('the widget sees the agent only when the OCS capability is exactly true', () => {
