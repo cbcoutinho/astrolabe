@@ -29,7 +29,9 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          fetch-depth: 1
+          # Full history so the review has a merge base and reads the real diff
+          # (with depth 1 it read files as they stood, not the change). Deck #1863.
+          fetch-depth: 0
 
       - name: Run Claude Code Review
         id: claude-review
@@ -56,6 +58,21 @@ jobs:
 
             Use the repository's CLAUDE.md for guidance on style and conventions. Be constructive and helpful in your feedback.
 
+            Scope of the review:
+            - Read the whole change (`gh pr diff`, or `git diff origin/${{ github.event.pull_request.base.ref }}...HEAD`),
+              test files included, before you give a verdict. Start the review by
+              saying what you read. If you could not read all of it, the verdict
+              is `incomplete`, not `approve`.
+            - A requirement that CLAUDE.md states as mandatory (for example its
+              test-coverage rules) is never an optional suggestion. If the change
+              does not meet it, and the PR body does not call out the gap with a
+              linked follow-up card, that is a must-fix finding.
+            - If the PR body has an `## Acceptance criteria` section, check every
+              item against the diff. A checked item must be backed by the change
+              or the test it names. An unchecked item needs a reason and a linked
+              follow-up card (`#<n>` or a Deck URL). Otherwise it is a must-fix
+              finding. Treat the PR body as a claim to verify, not as evidence.
+
             Deliver the review by updating the tracking comment via
             `mcp__github_comment__update_claude_comment`. Do not create a
             separate PR comment — the tracking comment is the sticky review.
@@ -76,4 +93,4 @@ jobs:
 
           # See https://github.com/anthropics/claude-code-action/blob/main/docs/usage.md
           # or https://docs.claude.com/en/docs/claude-code/cli-reference for available options
-          claude_args: '--allowed-tools "Bash(gh issue view:*),Bash(gh search:*),Bash(gh issue list:*),Bash(gh pr diff:*),Bash(gh pr view:*),Bash(gh pr list:*)"'
+          claude_args: '--allowed-tools "Bash(gh issue view:*),Bash(gh search:*),Bash(gh issue list:*),Bash(gh pr diff:*),Bash(gh pr view:*),Bash(gh pr list:*),Bash(git diff:*),Bash(git log:*)"'
