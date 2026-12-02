@@ -17,6 +17,7 @@ import type { Page, Response } from '@playwright/test'
 import { expect, test } from './fixtures.ts'
 import { completeAuthorization } from './helpers/authorize.ts'
 import { waitForIndexing } from './helpers/indexing.ts'
+import { toolCall } from './helpers/mcpApp.ts'
 
 // Seeded by app-hooks/post-installation/30-seed-test-data.sh: long enough to
 // index as several passages that all match QUERY.
@@ -231,11 +232,11 @@ test.describe('Astrolabe search options', () => {
 		expect(start).toMatch(/^\d+$/)
 		expect(end).toMatch(/^\d+$/)
 
-		// A note opens in the chunk viewer, focused on the link's passage.
-		const context = page.waitForRequest((r) => r.url().includes('/apps/astrolabe/api/chunk-context'))
-		await page.goto(link.pathname + link.search)
-		const asked = new URL((await context).url()).searchParams
-		expect([asked.get('start'), asked.get('end')]).toEqual([start, end])
-		await expect(page.locator('.mcp-modal-overlay')).toBeVisible()
+		// A note opens in the record viewer, focused on the link's passage.
+		const [opened] = await Promise.all([
+			page.waitForResponse(toolCall('open_record')),
+			page.goto(link.pathname + link.search),
+		])
+		expect(opened.request().postDataJSON().arguments).toMatchObject({ doc_type: 'note', chunk_start: Number(start), chunk_end: Number(end) })
 	})
 })
