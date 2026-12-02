@@ -25,6 +25,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Requires external MCP server deployment
 - See documentation for setup: https://github.com/cbcoutinho/nextcloud-mcp-server
 
+## v0.55.0 (2026-12-02)
+
+### Feat
+
+- **sar**: show export rendering method counts on the case panel
+
 ## v0.54.0 (2026-12-01)
 
 ### Feat
