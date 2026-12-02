@@ -172,9 +172,12 @@ test.describe('a scanned PDF renders in both document viewers', () => {
 		// under test.
 		await page.route('**/apps/astrolabe/api/v1/mcp-app/tools/call', async (route) => {
 			const { name } = route.request().postDataJSON() as { name: string }
+			// The whole file as one page, in the paged shape (ADR-043 §5): a paged
+			// view loops until offset reaches size, and an older view reads only
+			// data_b64.
 			const structuredContent = name === 'read_document_bytes'
-				? { file_id: fileId, data_b64: PDF.toString('base64') }
-				: { file_id: fileId, title: PDF_PATH, path: `/${PDF_PATH}`, mime_type: 'application/pdf', chunks: [] }
+				? { file_id: fileId, offset: 0, length: PDF.length, size: PDF.length, etag: 'e2e', mime_type: 'application/pdf', data_b64: PDF.toString('base64') }
+				: { file_id: fileId, title: PDF_PATH, path: `/${PDF_PATH}`, mime_type: 'application/pdf', etag: 'e2e', chunks: [] }
 			await route.fulfill({
 				status: 200,
 				contentType: 'application/json',
