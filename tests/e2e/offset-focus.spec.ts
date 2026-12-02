@@ -20,13 +20,9 @@ import type { Page } from '@playwright/test'
 
 import { expect, test } from './fixtures.ts'
 import { completeAuthorization } from './helpers/authorize.ts'
+import { deleteFile, indexedPassage, uploadIndexedFile } from './helpers/indexedFile.ts'
 
-declare const OC: { requestToken: string }
-
-const NC = 'http://localhost:8080'
-const ADMIN_AUTH = 'Basic ' + Buffer.from('admin:admin').toString('base64')
 const PDF_NAME = 'astrolabe-e2e-offset-focus.pdf'
-const INDEX_TAG = 'vector-index'
 // Words no seeded note uses, so the hit can only be this file.
 const PHRASE = 'Quillworth barometric lattice calibration'
 
@@ -53,70 +49,6 @@ function textPdf(text: string): Buffer {
 	return Buffer.from(out, 'latin1')
 }
 
-async function dav(path: string, init: RequestInit): Promise<Response> {
-	return fetch(`${NC}/remote.php/dav${path}`, { ...init, headers: { Authorization: ADMIN_AUTH, ...init.headers } })
-}
-
-/**
- * The id of the `vector-index` tag, created if the instance has none yet. The
- * server matches the tag by name only (VECTOR_SYNC_TAG); visibility doesn't
- * matter to it, and a visible tag is what a user would apply in Files.
- */
-async function indexTagId(): Promise<string> {
-	const created = await dav('/systemtags/', {
-		method: 'POST',
-		headers: { 'Content-Type': 'application/json' },
-		body: JSON.stringify({ name: INDEX_TAG, userVisible: true, userAssignable: true }),
-	})
-	if (created.status === 201) {
-		return created.headers.get('Content-Location')!.split('/').pop()!
-	}
-	expect(created.status, 'the tag exists already').toBe(409)
-	const list = await dav('/systemtags/', {
-		method: 'PROPFIND',
-		headers: { Depth: '1', 'Content-Type': 'application/xml' },
-		body: '<?xml version="1.0"?><d:propfind xmlns:d="DAV:" xmlns:oc="http://owncloud.org/ns"><d:prop><oc:id/><oc:display-name/></d:prop></d:propfind>',
-	})
-	const xml = await list.text()
-	const match = [...xml.matchAll(/<oc:id>(\d+)<\/oc:id>\s*<oc:display-name>([^<]*)<\/oc:display-name>/g)]
-		.find((m) => m[2] === INDEX_TAG)
-	expect(match, 'the existing tag is listed').toBeTruthy()
-	return match![1]
-}
-
-/** Upload the PDF, tag it for indexing, and return its file id. */
-async function uploadTaggedPdf(): Promise<number> {
-	const put = await dav(`/files/admin/${PDF_NAME}`, {
-		method: 'PUT',
-		headers: { 'Content-Type': 'application/pdf' },
-		body: new Uint8Array(textPdf(`${PHRASE}. ${PHRASE} keeps its readings stable.`)),
-	})
-	expect([201, 204]).toContain(put.status)
-	const fileId = Number(put.headers.get('OC-FileId')?.replace(/^0*/, '').replace(/oc.*$/, ''))
-	expect(fileId).toBeGreaterThan(0)
-	const tag = await dav(`/systemtags-relations/files/${fileId}/${await indexTagId()}`, { method: 'PUT' })
-	expect([201, 409]).toContain(tag.status)
-	return fileId
-}
-
-interface Hit { id: number | string, doc_type: string, chunk_index: number, chunk_start_offset: number, chunk_end_offset: number }
-
-/** Search until the server has indexed the PDF, and return its first passage. */
-async function indexedPassage(page: Page, fileId: number): Promise<Hit> {
-	let hit: Hit | undefined
-	await expect.poll(async () => {
-		const results: Hit[] = await page.evaluate(async (query) => {
-			const res = await fetch(`/apps/astrolabe/api/search?${new URLSearchParams({ query, algorithm: 'hybrid', limit: '20' })}`, {
-				headers: { requesttoken: OC.requestToken },
-			})
-			return res.ok ? (await res.json()).results ?? [] : []
-		}, PHRASE)
-		hit = results.find((r) => r.doc_type === 'file' && Number(r.id) === fileId)
-		return hit !== undefined
-	}, { timeout: 240_000, intervals: [5_000] }).toBe(true)
-	return hit!
-}
-
 /** Open the legacy passage link and return open_document's real structuredContent. */
 async function openLink(page: Page, fileId: number, start: number, end: number): Promise<Record<string, unknown>> {
 	const opened = page.waitForResponse((r) => r.url().includes('/api/v1/mcp-app/tools/call')
@@ -140,17 +72,17 @@ test.describe('Focus by offset on the real MCP server', () => {
 	let fileId: number
 
 	test.beforeAll(async () => {
-		fileId = await uploadTaggedPdf()
+		fileId = await uploadIndexedFile(PDF_NAME, textPdf(`${PHRASE}. ${PHRASE} keeps its readings stable.`), 'application/pdf')
 	})
 
 	test.afterAll(async () => {
-		await dav(`/files/admin/${PDF_NAME}`, { method: 'DELETE' })
+		await deleteFile(PDF_NAME)
 	})
 
 	test('a passage link resolves its offsets; offsets matching no chunk show the notice', async ({ authenticatedPage: page }) => {
 		test.setTimeout(360_000)
 		await completeAuthorization(page)
-		const hit = await indexedPassage(page, fileId)
+		const hit = await indexedPassage(page, fileId, PHRASE)
 
 		// The view fetches the PDF itself, through the host's tool proxy.
 		const bytes = page.waitForResponse((r) => r.url().includes('/api/v1/mcp-app/tools/call')

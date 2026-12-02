@@ -174,10 +174,11 @@ test.describe('a scanned PDF renders in both document viewers', () => {
 			const { name } = route.request().postDataJSON() as { name: string }
 			// The whole file as one page, in the paged shape (ADR-043 §5): a paged
 			// view loops until offset reaches size, and an older view reads only
-			// data_b64.
+			// data_b64. open_document names the mode (0.235.0+): the view draws
+			// pages only for "pdf".
 			const structuredContent = name === 'read_document_bytes'
 				? { file_id: fileId, offset: 0, length: PDF.length, size: PDF.length, etag: 'e2e', mime_type: 'application/pdf', data_b64: PDF.toString('base64') }
-				: { file_id: fileId, title: PDF_PATH, path: `/${PDF_PATH}`, mime_type: 'application/pdf', etag: 'e2e', chunks: [] }
+				: { file_id: fileId, title: PDF_PATH, path: `/${PDF_PATH}`, mime_type: 'application/pdf', mode: 'pdf', etag: 'e2e', chunks: [] }
 			await route.fulfill({
 				status: 200,
 				contentType: 'application/json',
