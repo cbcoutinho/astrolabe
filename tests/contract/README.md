@@ -8,6 +8,7 @@ integration is **bidirectional**, so astrolabe plays both Pact roles:
 | credentials status API (`GET /apps/astrolabe/api/v1/background-sync/credentials/{userId}`) | nextcloud-mcp-server | **astrolabe** | **provider verification** (`Provider/CredentialsPactVerifyTest.php`) |
 | OCS capabilities (`GET /ocs/v2.php/cloud/capabilities` → `astrolabe.semantic_search.enabled_doc_types`, from `OCA\Astrolabe\Capabilities`) | nextcloud-mcp-server | **astrolabe** | **provider verification** (states below; verifier wiring is the phase-4 follow-up) |
 | MCP `/api/v1/*` (search, webhooks, apps, status, `vector-sync/purge`, …) consumed by `McpServerClient` | **astrolabe** | nextcloud-mcp-server | **consumer pacts** (`Consumer/McpServerClientPactTest.php`) |
+| MCP JSON-RPC `POST /mcp` (handshake, `tools/list` viewer tools, `tools/call open_document`) used by the MCP App host (`McpClientFactory`, `ViewTools`) | **astrolabe** | nextcloud-mcp-server-mcp | **consumer pacts** (`Consumer/McpJsonRpcPactTest.php`). A separate provider pacticipant: the MCP server verifies it against an in-process app with faked states, not the live stack (board 11 card #1769) |
 
 The shared broker is homelab-hosted and reachable over Tailscale (board card
 #298). Architecture + the MCP-server side live in ADR-029 in the

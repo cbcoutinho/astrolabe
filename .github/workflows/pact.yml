@@ -63,7 +63,7 @@ jobs:
         run: composer install --no-progress
 
       - name: Generate consumer pacts
-        run: ./vendor/bin/phpunit -c tests/contract/phpunit.xml --filter McpServerClientPactTest --colors=never
+        run: ./vendor/bin/phpunit -c tests/contract/phpunit.xml --filter 'McpServerClientPactTest|McpJsonRpcPactTest' --colors=never
 
       # Publish only from non-fork builds that have the broker secrets.
       - name: Join tailnet
