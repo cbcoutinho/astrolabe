@@ -16,6 +16,7 @@ use OCA\Astrolabe\Service\Assistant\AgentException;
 use OCA\Astrolabe\Service\Assistant\AgentLoop;
 use OCA\Astrolabe\Service\Assistant\AssistantCapabilities;
 use OCA\Astrolabe\Service\Mcp\McpClientFactory;
+use OCA\Astrolabe\Service\Mcp\McpUnavailableException;
 use OCA\Astrolabe\Service\McpApp\RedactionProposals;
 use OCA\Astrolabe\Service\McpApp\ViewTools;
 use OCA\Astrolabe\Tests\Unit\PropertyGenerators;
@@ -63,6 +64,10 @@ final class McpAppControllerTest extends TestCase {
 	private array $calls = [];
 	/** @var list<string> scopes of each minted client */
 	private array $minted = [];
+	/** @var array<string, array{scopes: string, write: bool, title: string, params: list<string>}> what forView() lists for the document viewer */
+	private array $documentTools = self::VIEW_TOOLS;
+	/** Scopes no token can be minted for, as when the user lost a scope since the listing was cached. */
+	private ?string $unmintable = null;
 
 	protected function setUp(): void {
 		parent::setUp();
@@ -89,12 +94,15 @@ final class McpAppControllerTest extends TestCase {
 		$clientFactory = $this->createMock(McpClientFactory::class);
 		$clientFactory->method('connect')->willReturnCallback(function (string $uid, string $scopes): Client {
 			$this->minted[] = $scopes;
+			if ($scopes === $this->unmintable) {
+				throw new McpUnavailableException('no token');
+			}
 			return $this->client;
 		});
 		$viewTools = $this->createMock(ViewTools::class);
 		$viewTools->method('forView')->willReturnCallback(
-			static fn (string $uid, string $uri): array => match ($uri) {
-				self::URI => self::VIEW_TOOLS,
+			fn (string $uid, string $uri): array => match ($uri) {
+				self::URI => $this->documentTools,
 				ViewTools::RECORD_VIEWER_URI => self::RECORD_TOOLS,
 				default => [],
 			},
@@ -179,6 +187,67 @@ final class McpAppControllerTest extends TestCase {
 		$this->controller->callTool('apply_changes', ['file_id' => 7, 'etag' => 'e1'], self::URI, true);
 
 		$this->assertSame(['files.read', 'files.read files.write'], $this->minted);
+	}
+
+	/** The launch result's `can.save` needs files.write on its token, so it gets the view's scopes. */
+	public function testTheLaunchCallIsMintedWithTheViewsScopes(): void {
+		$response = $this->controller->callTool('open_document', ['file_id' => 7], self::URI);
+
+		$this->assertSame(Http::STATUS_OK, $response->getStatus());
+		$this->assertSame(['files.read files.write'], $this->minted);
+	}
+
+	/** Only the launch tool is widened: the view's other tools keep their own scopes. */
+	public function testOnlyTheLaunchCallGetsTheViewsScopes(): void {
+		$this->controller->callTool('preview_changes', ['file_id' => 7], self::URI);
+		$this->controller->callTool('open_document', ['file_id' => 7], self::URI);
+		$this->controller->callTool('preview_changes', ['file_id' => 7], self::URI);
+
+		$this->assertSame(['files.read', 'files.read files.write', 'files.read'], $this->minted);
+	}
+
+	/** Without files.write the server lists no apply_changes, and the viewer still opens, read-only. */
+	public function testAUserWithoutFilesWriteStillOpensReadOnly(): void {
+		$this->documentTools = array_diff_key(self::VIEW_TOOLS, ['apply_changes' => true]);
+
+		$response = $this->controller->callTool('open_document', ['file_id' => 7], self::URI);
+
+		$this->assertSame(Http::STATUS_OK, $response->getStatus());
+		$this->assertSame(['files.read'], $this->minted);
+		$this->assertSame([['open_document', ['file_id' => 7]]], $this->calls);
+	}
+
+	/** A stale listing may name a scope the user lost: the launch falls back to its own scopes. */
+	public function testALaunchWhoseViewScopesCannotBeMintedOpensWithItsOwn(): void {
+		$this->unmintable = 'files.read files.write';
+
+		$response = $this->controller->callTool('open_document', ['file_id' => 7], self::URI);
+
+		$this->assertSame(Http::STATUS_OK, $response->getStatus());
+		$this->assertSame(['files.read files.write', 'files.read'], $this->minted);
+		$this->assertSame([['open_document', ['file_id' => 7]]], $this->calls);
+	}
+
+	/** Other tools have no fallback: a write never retries with fewer scopes. */
+	public function testANonLaunchCallIsNotRetried(): void {
+		$this->unmintable = 'files.read files.write';
+
+		$response = $this->controller->callTool('apply_changes', ['file_id' => 7, 'etag' => 'e1'], self::URI, true);
+
+		$this->assertSame(Http::STATUS_SERVICE_UNAVAILABLE, $response->getStatus());
+		$this->assertSame(['files.read files.write'], $this->minted);
+		$this->assertSame([], $this->calls);
+	}
+
+	/** A redaction proposal still reaches the launch call made with the view's scopes. */
+	public function testAProposalOpensWithTheViewsScopes(): void {
+		$id = $this->proposals->store('alice', 7, ['Jane Doe']);
+
+		$this->controller->callTool('open_document', ['file_id' => 7, 'proposal' => $id], self::URI);
+
+		$this->assertSame(['files.read files.write'], $this->minted);
+		$this->assertSame('open_document', $this->calls[0][0]);
+		$this->assertArrayHasKey('redact_text', $this->calls[0][1]);
 	}
 
 	public function testADiscoveryFailureIsLoggedAndNotRelayed(): void {

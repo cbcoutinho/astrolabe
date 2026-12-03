@@ -19,7 +19,8 @@ use OCP\ICacheFactory;
  * hides a tool whose scopes the token lacks, so the view's tools are listed with
  * a token requesting that union; the IdP narrows it to what this user may have,
  * which is how a user without files.write never gets apply_changes. Each call is
- * then made with a token for that tool's own scopes.
+ * then made with a token for that tool's own scopes, except the view's launch
+ * tool, which gets the scopes of all the tools listed ({@see self::scopesFor()}).
  *
  * Trust: this trusts the configured MCP server to say which of its tools a
  * view may call and which scopes they need, as it is already trusted with
@@ -40,6 +41,14 @@ class ViewTools {
 	 * news items and mail: its launch tool open_record takes a doc_type and doc_id.
 	 */
 	public const RECORD_VIEWER_URI = 'ui://nextcloud-mcp/record-viewer.html';
+	/**
+	 * Each view's launch tool, whose result describes the whole view: it is
+	 * minted with the scopes of all the view's tools ({@see self::scopesFor()}).
+	 */
+	public const LAUNCH_TOOLS = [
+		self::DOCUMENT_VIEWER_URI => 'open_document',
+		self::RECORD_VIEWER_URI => 'open_record',
+	];
 	/** Longest view URI accepted: each distinct URI costs a lookup and a cache entry. */
 	public const MAX_URI = 512;
 	/**
@@ -207,6 +216,37 @@ class ViewTools {
 			}
 		}
 		return true;
+	}
+
+	/**
+	 * The scopes to mint for calling `$name` from `$uri`, given the view's tools
+	 * as forView() returned them.
+	 *
+	 * Every tool gets its own scopes, except the view's launch tool
+	 * ({@see self::LAUNCH_TOOLS}): its result's `can` (e.g. `can.save`) tells the
+	 * view what the user may do in the whole view, which the server derives from
+	 * the token's scopes. So it gets the union of the scopes of the tools listed
+	 * for this user. That listing was made with a token the IdP had already
+	 * narrowed to the user's grant, and tools/list hides a tool whose scopes the
+	 * token lacks, so the union never names a scope the user lacks: a user
+	 * without files.write has no apply_changes, and opens read-only.
+	 *
+	 * @param array<string, array{scopes: string, write: bool, title: string, params: list<string>}> $tools
+	 */
+	public static function scopesFor(array $tools, string $uri, string $name): string {
+		$own = $tools[$name]['scopes'] ?? '';
+		if ($own === '' || (self::LAUNCH_TOOLS[$uri] ?? null) !== $name) {
+			return $own;
+		}
+		$union = [];
+		foreach ([$tools[$name], ...array_values($tools)] as $tool) {
+			foreach (explode(' ', $tool['scopes']) as $scope) {
+				if ($scope !== '') {
+					$union[$scope] = true;
+				}
+			}
+		}
+		return implode(' ', array_keys($union));
 	}
 
 	/**
