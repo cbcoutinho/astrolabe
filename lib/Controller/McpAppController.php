@@ -100,7 +100,14 @@ final class McpAppController extends Controller {
 		if ($name === 'open_document') {
 			$arguments = $this->withProposal($arguments);
 		}
-		return $this->withClient($tool['scopes'], fn ($c) => $c->callTool($name, $arguments)->jsonSerialize());
+		// The launch tool gets the view's scopes, so its `can` matches the view.
+		// Its own scopes are the fallback: the listing is cached for minutes, and
+		// a user who lost a scope since still opens the view, read-only.
+		return $this->withClient(
+			ViewTools::scopesFor($tools, $uri, $name),
+			fn ($c) => $c->callTool($name, $arguments)->jsonSerialize(),
+			$tool['scopes'],
+		);
 	}
 
 	/**
@@ -247,12 +254,18 @@ final class McpAppController extends Controller {
 		return $this->userSession->getUser()?->getUID() ?? '';
 	}
 
-	/** @param callable(\Mcp\Client\Client): array<array-key, mixed> $fn */
-	private function withClient(string $scopes, callable $fn): JSONResponse {
+	/**
+	 * @param callable(\Mcp\Client\Client): array<array-key, mixed> $fn
+	 * @param string $fallback scopes to retry with when no token for `$scopes` can be minted
+	 */
+	private function withClient(string $scopes, callable $fn, string $fallback = ''): JSONResponse {
 		try {
 			$client = $this->clientFactory->connect($this->uid(), $scopes, true);
 		} catch (McpUnavailableException $e) {
-			return new JSONResponse(['error' => $e->getMessage()], Http::STATUS_SERVICE_UNAVAILABLE);
+			if ($fallback === '' || $fallback === $scopes) {
+				return new JSONResponse(['error' => $e->getMessage()], Http::STATUS_SERVICE_UNAVAILABLE);
+			}
+			return $this->withClient($fallback, $fn);
 		}
 		try {
 			return new JSONResponse($fn($client));

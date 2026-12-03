@@ -106,6 +106,27 @@ final class ViewToolsTest extends TestCase {
 		}
 	}
 
+	public function testScopesForWidensOnlyEachViewsLaunchTool(): void {
+		$entry = static fn (string $scopes): array => ['scopes' => $scopes, 'write' => false, 'title' => 't', 'params' => []];
+		$document = [
+			'open_document' => $entry('files.read'),
+			'preview_changes' => $entry('files.read'),
+			'apply_changes' => $entry('files.read files.write'),
+		];
+		$record = ['open_record' => $entry('notes.read deck.read'), 'other' => $entry('notes.read notes.write')];
+
+		$this->assertSame('files.read files.write', ViewTools::scopesFor($document, ViewTools::DOCUMENT_VIEWER_URI, 'open_document'));
+		$this->assertSame('files.read', ViewTools::scopesFor($document, ViewTools::DOCUMENT_VIEWER_URI, 'preview_changes'));
+		$this->assertSame('files.read files.write', ViewTools::scopesFor($document, ViewTools::DOCUMENT_VIEWER_URI, 'apply_changes'));
+		$this->assertSame('notes.read deck.read notes.write', ViewTools::scopesFor($record, ViewTools::RECORD_VIEWER_URI, 'open_record'));
+		// Without files.write the listing has no apply_changes: read-only.
+		unset($document['apply_changes']);
+		$this->assertSame('files.read', ViewTools::scopesFor($document, ViewTools::DOCUMENT_VIEWER_URI, 'open_document'));
+		// Not this view's launch tool, or not listed at all.
+		$this->assertSame('files.read', ViewTools::scopesFor($document, 'ui://nextcloud-mcp/other.html', 'open_document'));
+		$this->assertSame('', ViewTools::scopesFor($document, ViewTools::DOCUMENT_VIEWER_URI, 'open_record'));
+	}
+
 	/**
 	 * Whatever the server publishes, the minted scope list is space-separated
 	 * well-formed scopes: no whitespace, quote or separator gets in from input.
