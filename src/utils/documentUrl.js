@@ -21,7 +21,9 @@ export function documentUrl(result, toUrl) {
 
 	switch (docType) {
 		case 'note':
-			return toUrl(`/apps/notes/#/note/${id}`)
+			// Notes ignores a `#/note/<id>` hash and reopens the last-viewed
+			// note; its server-side `/note/<id>` route opens the requested one.
+			return toUrl(`/apps/notes/note/${id}`)
 		case 'file':
 			if (id) {
 				return toUrl(`/apps/files/files/${id}?dir=/&editing=false&openfile=true`)
