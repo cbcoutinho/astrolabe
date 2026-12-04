@@ -6,8 +6,8 @@ import { documentUrl } from './documentUrl.js'
 const toUrl = (path) => `/index.php${path}`
 
 test('notes open by id, including the legacy note_id field', () => {
-	assert.equal(documentUrl({ doc_type: 'note', id: 7 }, toUrl), '/index.php/apps/notes/#/note/7')
-	assert.equal(documentUrl({ doc_type: 'note', note_id: 8 }, toUrl), '/index.php/apps/notes/#/note/8')
+	assert.equal(documentUrl({ doc_type: 'note', id: 7 }, toUrl), '/index.php/apps/notes/note/7')
+	assert.equal(documentUrl({ doc_type: 'note', note_id: 8 }, toUrl), '/index.php/apps/notes/note/8')
 })
 
 test('files open in the Files app, or its root without an id', () => {

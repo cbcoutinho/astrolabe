@@ -93,7 +93,7 @@ test.describe('Viewer choice and routing', () => {
 		await search(page)
 
 		const row = page.locator('.mcp-result-item').first()
-		await expect(row.locator('.mcp-result-title')).toHaveAttribute('href', /\/apps\/notes\/#\/note\/77$/)
+		await expect(row.locator('.mcp-result-title')).toHaveAttribute('href', /\/apps\/notes\/note\/77$/)
 		await expect(row.locator('.mcp-open-result')).toHaveCount(0)
 	})
 
