@@ -169,7 +169,7 @@ final class SyncEventListener implements IEventListener {
 		if ($node !== null) {
 			try {
 				$segments = explode('/', ltrim($node->getPath(), '/'));
-				if (($segments[0] ?? '') !== '') {
+				if ($segments[0] !== '') {
 					return ['uid' => $segments[0], 'displayName' => $segments[0]];
 				}
 			} catch (\Throwable $e) {
