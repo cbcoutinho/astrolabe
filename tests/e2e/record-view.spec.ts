@@ -54,8 +54,9 @@ test.describe('The record viewer on the real MCP server', () => {
 
 		const frame = await viewFrame(page)
 		expect(decodeURIComponent(frame.url())).toContain('record-viewer.html')
-		await expect(frame.locator('pre#text')).toContainText('Cilium')
-		await expect(frame.locator('pre#text mark')).toHaveCount(1)
+		// Since server 0.237.4 the record renders as markdown, the passage's lines in one div.mark.
+		await expect(frame.locator('#text')).toContainText('Cilium')
+		await expect(frame.locator('#text div.mark')).toHaveCount(1)
 		await expect(page.locator('.mcp-app-notice')).toHaveCount(0)
 	})
 })
