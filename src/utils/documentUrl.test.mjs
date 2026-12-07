@@ -38,6 +38,8 @@ test('types without a stable deep link fall back to their app root', () => {
 	assert.equal(documentUrl({ doc_type: 'calendar' }, toUrl), '/index.php/apps/calendar/')
 	assert.equal(documentUrl({ doc_type: 'calendar_event' }, toUrl), '/index.php/apps/calendar/')
 	assert.equal(documentUrl({ doc_type: 'mail_message', id: 1 }, toUrl), '/index.php/apps/mail/')
+	assert.equal(documentUrl({ doc_type: 'collective_page', id: 12, metadata: { collective_id: 9 } }, toUrl), '/index.php/apps/collectives/c-9/p-12')
+	assert.equal(documentUrl({ doc_type: 'collective_page', id: 12 }, toUrl), '/index.php/apps/collectives/')
 	assert.equal(documentUrl({ doc_type: 'contact', id: 1 }, toUrl), '/index.php/apps/contacts/')
 })
 

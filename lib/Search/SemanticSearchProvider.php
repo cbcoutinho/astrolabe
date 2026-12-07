@@ -415,6 +415,11 @@ class SemanticSearchProvider implements IProvider {
 				/** @psalm-suppress MixedAssignment $result is an untyped MCP result row */
 				$params['mailbox_id'] = $result['mailbox_id'];
 			}
+			// collective_id lets a Collectives page open at its deep link.
+			if (isset($result['collective_id'])) {
+				/** @psalm-suppress MixedAssignment $result is an untyped MCP result row */
+				$params['collective_id'] = $result['collective_id'];
+			}
 
 			// Encode parameters for URL
 			$queryString = http_build_query($params);
@@ -479,6 +484,7 @@ class SemanticSearchProvider implements IProvider {
 			'news_item' => $this->l10n->t('News'),
 			'mail_message' => $this->l10n->t('Mail'),
 			'contact' => $this->l10n->t('Contact'),
+			'collective_page' => $this->l10n->t('Collectives Page'),
 			default => $this->l10n->t('Document'),
 		};
 	}

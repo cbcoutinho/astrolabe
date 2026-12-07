@@ -108,7 +108,7 @@ class PactProviderStateControllerTest extends TestCase {
 		$this->enable();
 		$state = 'astrolabe has disabled all sources for semantic search';
 		$this->appConfig->expects($this->once())->method('setValueString')
-			->with('astrolabe', 'disabled_search_sources', '["notes","files","deck","news","mail","calendar","contacts"]');
+			->with('astrolabe', 'disabled_search_sources', '["notes","files","deck","news","mail","calendar","contacts","collectives"]');
 		$this->appConfig->expects($this->once())->method('deleteKey')->with('astrolabe', 'disabled_search_sources');
 
 		$this->controller->handle($state, 'setup');
@@ -119,7 +119,7 @@ class PactProviderStateControllerTest extends TestCase {
 		$this->enable();
 		$state = 'astrolabe reports effective sources for a user who disabled notes';
 		$this->config->expects($this->once())->method('setUserValue')
-			->with('admin', 'astrolabe', 'user_disabled_search_sources', '["notes","deck","news","mail","calendar","contacts"]');
+			->with('admin', 'astrolabe', 'user_disabled_search_sources', '["notes","deck","news","mail","calendar","contacts","collectives"]');
 		$this->config->expects($this->once())->method('deleteUserValue')
 			->with('admin', 'astrolabe', 'user_disabled_search_sources');
 
