@@ -25,6 +25,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Requires external MCP server deployment
 - See documentation for setup: https://github.com/cbcoutinho/nextcloud-mcp-server
 
+## v0.57.0 (2026-12-07)
+
+### Feat
+
+- **search**: offer Collectives pages as a semantic-search source
+
+### Refactor
+
+- **search**: copy a result's optional link params in one loop
+
 ## v0.56.4 (2026-12-06)
 
 ### Fix
