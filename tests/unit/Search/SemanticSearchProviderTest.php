@@ -272,6 +272,24 @@ final class SemanticSearchProviderTest extends TestCase {
 		$this->assertArrayNotHasKey('chunk_index', $second);
 	}
 
+	public function testAResultLinkCarriesTheIdentifiersTheResultHas(): void {
+		$this->stubStoredAlgorithm('hybrid');
+		$provider = $this->providerAdvertising(['semantic', 'bm25', 'hybrid']);
+		$this->client->method('searchForUnifiedSearch')->willReturn(['results' => [
+			['id' => 148, 'doc_type' => 'collective_page', 'title' => 'P', 'collective_id' => 10, 'chunk_start_offset' => 0, 'chunk_end_offset' => 9],
+			['id' => 7, 'doc_type' => 'deck_card', 'title' => 'C', 'board_id' => 3, 'chunk_start_offset' => 0, 'chunk_end_offset' => 9],
+		], 'total_found' => 2]);
+
+		$entries = $provider->search($this->user(), $this->query())->jsonSerialize()['entries'];
+
+		parse_str((string)parse_url($entries[0]->jsonSerialize()['resourceUrl'], PHP_URL_QUERY), $page);
+		$this->assertSame(['10', 'P'], [$page['collective_id'], $page['title']]);
+		$this->assertArrayNotHasKey('board_id', $page);
+		parse_str((string)parse_url($entries[1]->jsonSerialize()['resourceUrl'], PHP_URL_QUERY), $card);
+		$this->assertSame('3', $card['board_id']);
+		$this->assertArrayNotHasKey('collective_id', $card);
+	}
+
 	/**
 	 * The subline (shown when a row has no chunk/page metadata) reports the
 	 * calibrated relevance, not the raw fused score near 0.033.

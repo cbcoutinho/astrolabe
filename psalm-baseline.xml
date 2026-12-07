@@ -104,10 +104,6 @@
       <code><![CDATA[$docType]]></code>
       <code><![CDATA[$id]]></code>
       <code><![CDATA[$mimeType]]></code>
-      <code><![CDATA[$params['board_id']]]></code>
-      <code><![CDATA[$params['page_number']]]></code>
-      <code><![CDATA[$params['path']]]></code>
-      <code><![CDATA[$params['title']]]></code>
       <code><![CDATA[$score]]></code>
       <code><![CDATA[$title]]></code>
     </MixedAssignment>

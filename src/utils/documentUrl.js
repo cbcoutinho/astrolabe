@@ -53,7 +53,7 @@ export function documentUrl(result, toUrl) {
 			return toUrl('/apps/contacts/')
 		case 'collective_page':
 			if (metadata.collective_id && id) {
-				return toUrl(`/apps/collectives/c-${metadata.collective_id}/p-${id}`)
+				return toUrl(`/apps/collectives/c-${encodeURIComponent(metadata.collective_id)}/p-${encodeURIComponent(id)}`)
 			}
 			return toUrl('/apps/collectives/')
 		default:
