@@ -77,7 +77,7 @@ final class SearchSourcesTest extends TestCase {
 
 		$docTypes = $sources->effectiveEnabledDocTypes();
 		$this->assertEqualsCanonicalizing(
-			['note', 'file', 'deck_card', 'news_item', 'mail_message', 'calendar', 'contact'],
+			['note', 'file', 'deck_card', 'news_item', 'mail_message', 'calendar', 'contact', 'collective_page'],
 			$docTypes,
 		);
 	}
@@ -294,6 +294,7 @@ final class SearchSourcesTest extends TestCase {
 			'calendar' => ['calendar', 'calendar'],
 			'contact' => ['contact', 'contacts'],
 			'news_item' => ['news_item', 'news'],
+			'collective_page' => ['collective_page', 'collectives'],
 			'unknown' => ['nope', null],
 		];
 	}

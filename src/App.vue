@@ -515,6 +515,7 @@ export default {
 				{ id: 'contact', label: this.t('astrolabe', 'Contacts') },
 				{ id: 'news_item', label: this.t('astrolabe', 'News') },
 				{ id: 'mail_message', label: this.t('astrolabe', 'Mail') },
+				{ id: 'collective_page', label: this.t('astrolabe', 'Collectives') },
 			]
 			// Only offer doc types enabled for this user (admin ∩ user). When the
 			// server didn't provide the set (older backend), show all — the search
@@ -715,6 +716,11 @@ export default {
 				const calendarUri = urlParams.get('calendar_uri')
 				if (calendarUri) {
 					result.metadata.calendar_uri = calendarUri
+				}
+				// Not an access check: the page's deep link in Collectives.
+				const collectiveId = urlParams.get('collective_id')
+				if (collectiveId) {
+					result.metadata.collective_id = collectiveId
 				}
 
 				// Clear URL parameters to avoid reopening on navigation

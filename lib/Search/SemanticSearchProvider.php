@@ -396,24 +396,14 @@ class SemanticSearchProvider implements IProvider {
 				$params['chunk_index'] = $chunkIndex;
 			}
 
-			// Add optional metadata
-			if (isset($result['title'])) {
-				$params['title'] = $result['title'];
-			}
-			if (isset($result['path'])) {
-				$params['path'] = $result['path'];
-			}
-			if (isset($result['page_number'])) {
-				$params['page_number'] = $result['page_number'];
-			}
-			if (isset($result['board_id'])) {
-				$params['board_id'] = $result['board_id'];
-			}
-			// mailbox_id lets a mail deep-link get the same astrolabe-side access
-			// re-check as a live result (board_id above does this for deck).
-			if (isset($result['mailbox_id'])) {
-				/** @psalm-suppress MixedAssignment $result is an untyped MCP result row */
-				$params['mailbox_id'] = $result['mailbox_id'];
+			// Optional metadata. board_id and mailbox_id let a deep link get the
+			// same astrolabe-side access re-check as a live result; collective_id
+			// lets a Collectives page open at its own URL.
+			foreach (['title', 'path', 'page_number', 'board_id', 'mailbox_id', 'collective_id'] as $key) {
+				if (isset($result[$key])) {
+					/** @psalm-suppress MixedAssignment $result is an untyped MCP result row */
+					$params[$key] = $result[$key];
+				}
 			}
 
 			// Encode parameters for URL
@@ -479,6 +469,7 @@ class SemanticSearchProvider implements IProvider {
 			'news_item' => $this->l10n->t('News'),
 			'mail_message' => $this->l10n->t('Mail'),
 			'contact' => $this->l10n->t('Contact'),
+			'collective_page' => $this->l10n->t('Collectives Page'),
 			default => $this->l10n->t('Document'),
 		};
 	}

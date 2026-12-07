@@ -44,6 +44,7 @@ class SearchSources {
 		'mail' => ['docTypes' => ['mail_message'], 'label' => 'Mail'],
 		'calendar' => ['docTypes' => ['calendar'], 'label' => 'Calendar'],
 		'contacts' => ['docTypes' => ['contact'], 'label' => 'Contacts'],
+		'collectives' => ['docTypes' => ['collective_page'], 'label' => 'Collectives'],
 	];
 
 	/**
