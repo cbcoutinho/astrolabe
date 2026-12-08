@@ -36,14 +36,15 @@ entries:
       # authentik generates this self-signed keypair on first start.
       signing_key: !Find [authentik_crypto.certificatekeypair, [name, authentik Self-signed Certificate]]
 
-      # Put the username in the `sub` claim instead of an opaque hash.
+      # `sub_mode` is deliberately left at authentik's default, so `sub` is an
+      # opaque hash, as in most real deployments. The Nextcloud account id
+      # comes from `preferred_username` instead (--mapping-uid in
+      # ../nextcloud-hooks/post-installation/10-configure.sh), and the MCP
+      # server asks Nextcloud for it rather than reading `sub`.
       #
-      # The MCP server uses `sub` as the Nextcloud user id. With the default
-      # (`hashed_user_id`) you get an opaque value, and unless the Nextcloud
-      # account id matches it exactly, search returns HTTP 200 with ZERO
-      # results — see the README and mcp#1326. `user_username` keeps the two
-      # aligned and readable.
-      sub_mode: user_username
+      # No audience setting is needed either: authentik sets the access
+      # token's `aud` to this provider's `client_id`, which is what user_oidc
+      # requires before it accepts the token as a bearer token.
 
       # Issue JWT access tokens signed with the key above, so the MCP server
       # can verify them against the JWKS with no round trip.
