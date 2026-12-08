@@ -34,6 +34,18 @@ curl -sf "$DISCOVERY_URL" >/dev/null
 # validates bearer tokens (--check-bearer=1) and maps them to an account
 # (--bearer-provisioning=1), so both stay on.
 #
+# user_oidc also rejects a self-encoded (JWT) bearer token unless its `aud`
+# contains this provider's client id (`nextcloud`). The token Astrolabe hands
+# the MCP server is exchanged for the MCP server's audience
+# (`nextcloud-mcp-server`), so with the default audience check Nextcloud
+# answers 401 to the server's /cloud/user lookup. The server then falls back
+# to the token's `sub` and searches an empty collection. That went unnoticed
+# while the UID was the `sub`. The lane turns the audience check off;
+# user_oidc still checks the token's signature (realm JWKS), issuer and
+# expiry.
+php /var/www/html/occ config:system:set user_oidc selfencoded_bearer_validation_audience_check \
+    --value=false --type=boolean
+#
 # WARNING: this mapping is safe here only because the lane always starts from
 # a fresh stack. Do not change --mapping-uid / --unique-uid on a running
 # install: it changes the UID existing users log in as, so they land in new,
