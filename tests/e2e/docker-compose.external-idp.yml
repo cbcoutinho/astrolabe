@@ -49,6 +49,19 @@ services:
       KEYCLOAK_CLIENT_SECRET: nextcloud-secret-e2e
       # Target audience Astrolabe asks user_oidc to exchange the login token
       # for — the MCP server's Keycloak client.
+      #
+      # In this lane that exchange fails: user_oidc asks Keycloak for
+      # requested_token_type `refresh_token`, which Keycloak's token exchange
+      # does not support (TOKEN_EXCHANGE_ERROR). Astrolabe then falls back to
+      # the login token issued to client `nextcloud`. The realm's audience
+      # mapper puts `nextcloud` in that token's `aud`, so Nextcloud accepts it
+      # on /cloud/user, and its `azp` (`nextcloud`) is on ALLOWED_MGMT_CLIENT
+      # below. The failure therefore does not affect what the lane checks.
+      #
+      # A successful exchange would mint a token for the `nextcloud-mcp-server`
+      # audience. Whether that token would pass user_oidc's audience check is
+      # untested; the `nextcloud-mcp-server` client and allowlist entry stay
+      # for that path.
       MCP_TOKEN_AUDIENCE: nextcloud-mcp-server
 
   mcp:

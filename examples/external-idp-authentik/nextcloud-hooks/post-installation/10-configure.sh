@@ -64,17 +64,16 @@ for attempt in $(seq 1 60); do
 done
 
 echo "==> Registering authentik as the provider"
-# --mapping-uid=sub --unique-uid=0 makes the Nextcloud account id identical to
-# the token's `sub` claim.
+# --mapping-uid=preferred_username --unique-uid=0 makes the Nextcloud account
+# id the authentik username (`alice`), not the token's `sub`.
 #
-# This matters: the MCP server reads `sub` off the bearer token and uses it as
-# the Nextcloud user. If they differ, search returns HTTP 200 with ZERO results
-# — your documents are indexed under the Nextcloud id while the query filters
-# on `sub`. See cbcoutinho/nextcloud-mcp-server#1326.
-#
-# The blueprint sets the provider's `sub_mode: user_username`, so `sub` is the
-# authentik username and the Nextcloud account is simply `alice` rather than an
-# opaque hash. With authentik's default sub_mode you would get the hash here.
+# The MCP server (>= 0.249.0) does not use `sub` as the Nextcloud user: it asks
+# Nextcloud who the bearer token belongs to (GET /ocs/v2.php/cloud/user with
+# the token). Nextcloud can answer only when user_oidc validates bearer tokens
+# (--check-bearer=1, plus --bearer-provisioning=1) AND the access token's `aud`
+# contains this provider's client id; otherwise it answers 401, the server
+# falls back to `sub`, and search returns HTTP 200 with ZERO results. See the
+# README.
 #
 # Safe here because this is a fresh install. Do NOT change the uid mapping on
 # an EXISTING Nextcloud: it rewrites account ids and orphans files, shares and
@@ -85,7 +84,7 @@ occ user_oidc:provider authentik \
     --discoveryuri="$OIDC_DISCOVERY_URL" \
     --scope="openid profile email offline_access" \
     --unique-uid=0 \
-    --mapping-uid="sub" \
+    --mapping-uid="preferred_username" \
     --mapping-display-name="name" \
     --mapping-email="email" \
     --check-bearer=1 \

@@ -27,7 +27,9 @@ browser ──► Nextcloud ──► authentik ──► back to Nextcloud
 Astrolabe does **not** mint its own tokens and is **not** an OAuth client: no
 secret, no redirect URI. It asks `user_oidc` for the token authentik already
 issued to the signed-in user. That path needs Astrolabe **≥ 0.42.2** and MCP
-server **≥ 0.176.5**.
+server **≥ 0.176.5**; mapping the Nextcloud account id to anything other than
+`sub` (as this example does) needs MCP server **≥ 0.249.0** — see
+[below](#an-opaque-sub-and-a-username-account-id).
 
 ---
 
@@ -111,31 +113,42 @@ if you get `{"keys":[]}`, that is the whole problem.
 > Reported as `jwt/unknown` on MCP server < 0.176.5, which told you nothing
 > ([mcp#1331](https://github.com/cbcoutinho/nextcloud-mcp-server/pull/1331)).
 
-### `sub_mode: user_username` — or you get zero results
+### An opaque `sub` and a username account id
 
-```yaml
-sub_mode: user_username
+The blueprint leaves the provider's `sub_mode` at authentik's default, so `sub`
+is an opaque hash, as in most real deployments. Nextcloud maps the account id
+from the username instead:
+
+```
+--mapping-uid=preferred_username --unique-uid=0
 ```
 
-The MCP server identifies the caller by the token's `sub` claim and uses it
-**directly as the Nextcloud user id**. authentik's default `sub_mode` is an
-opaque hash, so unless the Nextcloud account id equals that hash, search returns
-**HTTP 200 with zero results** — documents are indexed under the Nextcloud id
-while the query filters on `sub`. No error, just nothing.
+The MCP server (≥ 0.249.0) does not take `sub` as the Nextcloud user id. It
+asks Nextcloud who the token belongs to, by sending the token to
+`GET /ocs/v2.php/cloud/user`. If Nextcloud **rejects** the token there, the
+server falls back to `sub`, and because the hash is not a Nextcloud account,
+search returns **HTTP 200 with zero results** — documents are indexed under the
+Nextcloud id while the query filters on `sub`. No error, just nothing.
 
-`user_username` puts the username in `sub`, so the Nextcloud account is simply
-`alice`. Verified in this stack: `occ user:list` shows `alice`, and the MCP
-server logs `user=alice` for the same request.
+Nextcloud accepts the token on `/cloud/user` only when both hold:
 
-> The underlying assumption is a bug —
-> [mcp#1326](https://github.com/cbcoutinho/nextcloud-mcp-server/issues/1326).
-> `sub_mode` is the clean way to sidestep it on authentik.
+- the provider is registered with `--check-bearer=1` (and
+  `--bearer-provisioning=1`), and
+- the access token's `aud` contains the provider's **client id**. `user_oidc`
+  checks this for every JWT bearer token. authentik already sets `aud` to the
+  provider's `client_id` by default, so the blueprint needs no audience
+  setting.
+
+> Before MCP server 0.249.0 the server read `sub` directly
+> ([mcp#1326](https://github.com/cbcoutinho/nextcloud-mcp-server/issues/1326)),
+> and this example set `sub_mode: user_username` to keep `sub` and the account
+> id equal. That workaround is no longer needed.
 >
-> Both examples configure Nextcloud identically here — `--mapping-uid=sub
-> --unique-uid=0`, so the account id follows whatever the IdP puts in `sub`.
-> The difference is entirely on the *provider* side: authentik can be told to
-> put the username there, whereas Authelia always issues an opaque UUID, so that
-> example ends up with UUID account ids.
+> `user_oidc` can turn the audience check off
+> (`selfencoded_bearer_validation_audience_check=false`). Treat that as a last
+> resort for an IdP that cannot put the client id in `aud`: Nextcloud then
+> accepts any validly signed token from that IdP, whichever client it was
+> issued to.
 >
 > **Do not** change the uid mapping on an existing Nextcloud — it rewrites
 > account ids and orphans files, shares and indexed data.
@@ -185,6 +198,8 @@ and this example works without any of them.
 | `overwrite.cli.url` | The redirect URI is built from this; it must be the URL your **browser** uses or authentik rejects the callback. |
 | `user_oidc` `store_login_token=1` | **Required.** Without it `user_oidc` discards the IdP token at login and Astrolabe has nothing to present. |
 | `user_oidc` `oidc_provider_bearer_validation=true` | The MCP server calls back into Nextcloud with the user's token. |
+| `user_oidc` provider `--mapping-uid=preferred_username --unique-uid=0` | The Nextcloud account id is the authentik username (`alice`), not the opaque `sub`. Needs MCP server ≥ 0.249.0; see [above](#an-opaque-sub-and-a-username-account-id). |
+| `user_oidc` provider `--check-bearer=1 --bearer-provisioning=1` | Lets Nextcloud accept the user's authentik access token as a bearer token (its `aud` must contain the client id), which the MCP server needs to learn whose token it holds. |
 | `user_oidc` `default_token_endpoint_auth_method=client_secret_post` | How authentik expects client authentication. |
 | `astrolabe_client_id` | The IdP client the MCP server accepts tokens for — **not** a client registered inside Nextcloud. |
 | `allow_insecure_http` | Only because this example runs on plain http. Drop it behind https. |

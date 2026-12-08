@@ -81,6 +81,16 @@ identity_providers:
         use: 'sig'
         key: {{ secret "/config/oidc.issuer.key" | mindent 10 "|" | msquote }}
 
+    # Copies `preferred_username` into the JWT access token. Nextcloud maps the
+    # account id from that claim (--mapping-uid=preferred_username), and when
+    # the MCP server asks Nextcloud who a bearer token belongs to, user_oidc
+    # reads the claim from the access token itself, not from userinfo. By
+    # default Authelia's access tokens do not carry it.
+    claims_policies:
+      nextcloud:
+        access_token:
+          - 'preferred_username'
+
     clients:
       # The single client this whole stack needs.
       #
@@ -120,5 +130,16 @@ identity_providers:
         # Issue JWT access tokens instead of opaque ones, so the MCP server can
         # verify them against the JWKS above with no round trip to Authelia.
         access_token_signed_response_alg: 'RS256'
+        # Put the client's own id in the access token's `aud`. user_oidc
+        # (--check-bearer=1) only accepts a JWT bearer token whose `aud`
+        # contains the provider's client id, and the MCP server relies on that
+        # to learn the caller's Nextcloud account (GET /ocs/v2.php/cloud/user).
+        # `audience` lists the audiences the client may receive; 'implicit'
+        # grants them without the client asking for them, which user_oidc
+        # does not do.
+        audience:
+          - 'nextcloud'
+        requested_audience_mode: 'implicit'
+        claims_policy: 'nextcloud'
         userinfo_signed_response_alg: 'none'
         token_endpoint_auth_method: 'client_secret_post'

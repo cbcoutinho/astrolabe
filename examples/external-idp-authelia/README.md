@@ -25,7 +25,9 @@ browser ──► Nextcloud ──► Authelia ──► back to Nextcloud
 Astrolabe does **not** mint its own tokens here and is **not** an OAuth client:
 no secret, no redirect URI. It asks `user_oidc` for the token the identity
 provider already issued to the signed-in user. That path needs Astrolabe
-**≥ 0.42.2** and MCP server **≥ 0.176.5**.
+**≥ 0.42.2** and MCP server **≥ 0.176.5**; mapping the Nextcloud account id to
+anything other than `sub` (as this example does) needs MCP server
+**≥ 0.249.0** — see [the `sub` trap](#the-sub-trap).
 
 ---
 
@@ -136,7 +138,8 @@ the same client `user_oidc` logs people in with.
 | `overwrite.cli.url` | Nextcloud builds the `user_oidc` redirect URI from this. It must be the URL your **browser** uses, or the IdP will reject the callback. |
 | `user_oidc` `store_login_token=1` | **Required.** Without it `user_oidc` discards the IdP's token at login, and Astrolabe has nothing to hand to the MCP server. |
 | `user_oidc` `oidc_provider_bearer_validation=true` | The MCP server calls back into Nextcloud with the user's token; Nextcloud must accept bearer tokens. |
-| `user_oidc` provider `--mapping-uid=sub --unique-uid=0` | See [the `sub` trap](#the-sub-trap) below. |
+| `user_oidc` provider `--mapping-uid=preferred_username --unique-uid=0` | The Nextcloud account id is the Authelia username (`alice`). Needs MCP server ≥ 0.249.0; see [the `sub` trap](#the-sub-trap) below. |
+| `user_oidc` provider `--check-bearer=1 --bearer-provisioning=1` | Lets Nextcloud accept the user's Authelia access token as a bearer token, which the MCP server needs to learn whose token it holds. |
 | `astrolabe_client_id` | The IdP client the MCP server accepts tokens for. **Not** a client registered inside Nextcloud — that is what it means only in the `oidc`-app deployment. |
 | `httpclient.allowselfsigned`, `user_oidc allow_insecure_http` | Only because this example uses a self-signed cert and plain http for Nextcloud. Drop both in any real deployment. |
 
@@ -149,6 +152,8 @@ One client. Not one per component.
 | redirect URI `…/apps/user_oidc/code` | `user_oidc`'s callback. |
 | scopes `openid profile email groups` | `groups` is required: `user_oidc` requests a groups claim, and Authelia rejects the whole authorization request if the claim is requested without the scope. |
 | `access_token_signed_response_alg: RS256` | Issues JWT access tokens, so the MCP server can verify them against the JWKS locally. |
+| `audience: [nextcloud]` + `requested_audience_mode: implicit` | Puts the client id in the access token's `aud`. `user_oidc` only accepts a JWT bearer token whose `aud` contains the provider's client id. `implicit` grants the audience without the client requesting it, which `user_oidc` does not do. See [the `sub` trap](#the-sub-trap). |
+| `claims_policy` with `access_token: [preferred_username]` | Copies the username into the access token. `user_oidc` reads the uid claim from the bearer token itself, and Authelia's access tokens leave it out by default. |
 | an **asymmetric** signing key | Non-negotiable. See below. |
 
 ---
@@ -175,19 +180,40 @@ with `curl <jwks_uri>` — if you see `{"keys":[]}`, that is the whole problem.
 
 ### The `sub` trap
 
-The MCP server identifies the caller by the token's `sub` claim and uses it
-directly as the Nextcloud user id. Every IdP here issues an opaque `sub` (a
-UUID), so unless the Nextcloud account id equals it, **search returns HTTP 200
-with zero results** — your documents are indexed under the Nextcloud id while
-the query filters on `sub`. No error, just nothing.
+The MCP server (≥ 0.249.0) does not take the token's `sub` as the Nextcloud
+user id. It asks Nextcloud who the token belongs to, by sending the token to
+`GET /ocs/v2.php/cloud/user`. If Nextcloud **rejects** the token there, the
+server falls back to `sub`. Every IdP here issues an opaque `sub`, so unless
+the Nextcloud account id happens to equal it, **search returns HTTP 200 with
+zero results** — your documents are indexed under the Nextcloud id while the
+query filters on `sub`. No error, just nothing.
 
-This example sidesteps it with `--mapping-uid=sub --unique-uid=0`, which is safe
-on a **fresh** install.
+Nextcloud accepts the token on `/cloud/user` only when both hold:
 
-> **Do not** apply that to an existing Nextcloud: changing the uid mapping
-> rewrites account ids and orphans files, shares and indexed data. Tracked as
-> [mcp#1326](https://github.com/cbcoutinho/nextcloud-mcp-server/issues/1326) —
-> the fix belongs in the server, not in your config.
+- the provider is registered with `--check-bearer=1` (and
+  `--bearer-provisioning=1`), and
+- the access token's `aud` contains the provider's **client id** (`nextcloud`
+  here). `user_oidc` checks this for every JWT bearer token; Authelia does it
+  through the client's `audience` with `requested_audience_mode: implicit`.
+
+The uid claim (`preferred_username` here) must also be in the access token,
+because `user_oidc` reads it from there; Authelia's `claims_policy` above puts
+it in.
+
+With that in place this example maps the account id to the username with
+`--mapping-uid=preferred_username --unique-uid=0`, so `sub` and the Nextcloud
+id deliberately differ, as they do in real deployments.
+
+> **Do not** change the uid mapping of an existing Nextcloud: it rewrites
+> account ids and orphans files, shares and indexed data. Before MCP server
+> 0.249.0 the server read `sub` directly, so only a `sub`-based mapping worked
+> ([mcp#1326](https://github.com/cbcoutinho/nextcloud-mcp-server/issues/1326)).
+>
+> `user_oidc` can turn the audience check off
+> (`selfencoded_bearer_validation_audience_check=false`). Treat that as a last
+> resort for an IdP that cannot put the client id in `aud`: Nextcloud then
+> accepts any validly signed token from that IdP, whichever client it was
+> issued to.
 
 ### The browser and the servers must agree on the IdP's URL
 
@@ -236,6 +262,13 @@ The Nextcloud and MCP configuration is unchanged. Only the provider differs:
 
 - **Client**: one confidential client, redirect URI `…/apps/user_oidc/code`,
   scopes `openid profile email groups`.
+- **`aud`**: the access token's `aud` must contain that client's id (see
+  [the `sub` trap](#the-sub-trap)). Authentik does this by default. Keycloak
+  only puts `account` there: add a protocol mapper of type *Audience*
+  (`oidc-audience-mapper`) to the client, with *Included Client Audience* set
+  to the client itself and *Add to access token* on. The e2e lane does this in
+  `tests/e2e/keycloak/realm-export.json`.
+- **UID mapping**: `--mapping-uid=preferred_username --unique-uid=0`, as here.
 - **Signing key**: must be asymmetric (RS256). In Authentik this is the
   provider's *Signing Key* field — leaving it symmetric is the single most
   common cause of the empty-JWKS failure above.

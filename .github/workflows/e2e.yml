@@ -47,6 +47,20 @@ jobs:
           - lane: external-idp
             config: '--config playwright.external-idp.config.ts'
             compose: '-f tests/e2e/docker-compose.yml -f tests/e2e/docker-compose.external-idp.yml'
+          # The documented example stacks under examples/, run as shipped
+          # (Astrolabe from the app store, the example's own Nextcloud image),
+          # so a change to their IdP or Nextcloud config is checked. One
+          # Nextcloud version each: the example's compose file pins it.
+          - lane: example-authelia
+            nextcloud: '35'
+            idp: authelia
+            config: '--config playwright.examples.config.ts'
+            compose: '-f examples/external-idp-authelia/compose.yml'
+          - lane: example-authentik
+            nextcloud: '35'
+            idp: authentik
+            config: '--config playwright.examples.config.ts'
+            compose: '-f examples/external-idp-authentik/compose.yml'
 
     steps:
       - name: Checkout
@@ -144,8 +158,21 @@ jobs:
           echo "Chromium present:"
           ls -d ~/.cache/ms-playwright/chromium-*
 
+      # The example lanes start their stack here, as the example's README
+      # does; the other lanes' Playwright config starts theirs.
+      - name: Start example stack
+        if: matrix.idp
+        timeout-minutes: 20
+        run: |
+          ./examples/external-idp-${{ matrix.idp }}/generate-secrets.sh
+          docker compose ${{ matrix.compose }} up -d --wait --wait-timeout 900
+          # The MCP server has no healthcheck in the examples.
+          timeout 300 bash -c 'until curl -sf http://localhost:8000/health/ready >/dev/null; do sleep 5; done'
+
       - name: Run E2E tests
         timeout-minutes: 30
+        env:
+          EXAMPLE_IDP: ${{ matrix.idp }}
         run: npx --no-install playwright test ${{ matrix.config }}
 
       - name: Collect service logs

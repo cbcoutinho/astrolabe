@@ -47,7 +47,9 @@ services:
       POSTGRES_USER: authentik
       POSTGRES_PASSWORD: example
     volumes:
-      - authentik-db:/var/lib/postgresql/data
+      # postgres 18+ keeps its data in a major-version subdirectory of
+      # /var/lib/postgresql and refuses to start with a mount at .../data.
+      - authentik-db:/var/lib/postgresql
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U authentik -d authentik"]
       interval: 10s
@@ -84,6 +86,10 @@ services:
       AUTHENTIK_DISABLE_STARTUP_ANALYTICS: "true"
       AUTHENTIK_ERROR_REPORTING__ENABLED: "false"
       AUTHENTIK_AVATARS: initials
+      # Required since authentik 2026.11: without it the web workers refuse to
+      # boot (ImproperlyConfigured) while the container healthcheck still passes.
+      # It is the URL the browser and the containers both use for authentik.
+      AUTHENTIK_WEB__BASE_URL: http://auth.astrolabe.test:9000
     volumes:
       # Mounted on BOTH this container and the worker, because they share the
       # same /blueprints path and the same config. The worker is what actually
@@ -172,7 +178,7 @@ services:
 
   # ── The MCP server ───────────────────────────────────────────────────────
   mcp:
-    image: ghcr.io/cbcoutinho/nextcloud-mcp-server:0.248.0@sha256:0d9864d8a37c82c3812edb28ebdd08ed6c1a4fd7c9a0d466f9b77ff4b01672c9
+    image: ghcr.io/cbcoutinho/nextcloud-mcp-server:0.250.0@sha256:2d1e2e7ec28af55fba8f3565b504bd8a85b9c86b6c6c94ac33b15e908976723a
     restart: unless-stopped
     command: ["--transport", "streamable-http", "--oauth"]
     depends_on:
