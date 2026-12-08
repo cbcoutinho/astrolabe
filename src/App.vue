@@ -289,7 +289,7 @@ import SearchResultsPlot from './components/SearchResultsPlot.vue'
 import { documentUrl } from './utils/documentUrl.js'
 import { hasUncalibrated as anyUncalibrated, scoreRange as computeScoreRange, displayRelevance, relevancePredicate, UNCALIBRATED } from './utils/relevance.js'
 import { pathFilterApplicable, toRfc3339 } from './utils/searchFilters.js'
-import { appFocus, chooseViewer, listing, parseLink, recordFocus } from './utils/viewerChoice.js'
+import { appFocus, chooseViewer, listing, parseLink, recordFocus, recordTypes } from './utils/viewerChoice.js'
 
 // The active SAR case is a per-browser convenience; the case itself is on the
 // server. Storage can be unavailable (private windows), so both are guarded.
@@ -437,6 +437,9 @@ export default {
 			// from which chooseViewer() picks each result's viewer (ADR-0001 §2). A
 			// failed or empty listing opens results in their own Nextcloud apps.
 			viewerTools: markRaw(new Map([...listing(appConfig.mcpAppTools), ...listing(appConfig.mcpRecordTools)])),
+			// The doc types the record viewer opens, from open_record's
+			// `doc_type` enum (e.g. collective_page on newer servers).
+			recordDocTypes: markRaw(recordTypes(appConfig.mcpRecordDocTypes)),
 			// Whether the agent answers the viewer's Summarize/Ask, as this page
 			// loaded it (kept until reload; a stale value fails in the answers panel).
 			agentAvailable: appConfig.agentAvailable === true,
@@ -1168,7 +1171,7 @@ export default {
 		 * @return {'app'|'record'|'native'}
 		 */
 		viewerFor(result) {
-			const viewer = chooseViewer(result, this.viewerTools)
+			const viewer = chooseViewer(result, this.viewerTools, this.recordDocTypes)
 			// Both views take an id of at least 1, as plain digits: Number('') or
 			// Number(true) would read as 0 or 1. Anything else opens natively.
 			if ((viewer === 'app' || viewer === 'record') && (!/^\d{1,15}$/.test(String(result.id)) || Number(result.id) < 1)) {
