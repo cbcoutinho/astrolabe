@@ -241,13 +241,24 @@ final class SyncEventListenerTest extends TestCase {
 		return $envelopes;
 	}
 
+	/**
+	 * The C5 node fields. Core's serializer adds more keys (type, mimetype,
+	 * size, mtime) on some versions, so compare only id and path.
+	 *
+	 * @param array<string, mixed> $node
+	 * @return array<string, mixed>
+	 */
+	private function idAndPath(array $node): array {
+		return ['id' => $node['id'] ?? null, 'path' => $node['path'] ?? null];
+	}
+
 	public function testPageWriteIsMarkedWhenCollectivesPresetEnabled(): void {
 		$this->sessionAs('dana');
 		$envelopes = $this->deliveries(['collectives_sync'], new NodeWrittenEvent($this->pageNode(148, self::PAGE_PATH)));
 
 		$this->assertCount(1, $envelopes);
 		$this->assertSame(['source' => 'collectives', 'id' => 7], $envelopes[0]['event']['collective']);
-		$this->assertSame(['id' => 148, 'path' => self::PAGE_PATH], $envelopes[0]['event']['node']);
+		$this->assertSame(['id' => 148, 'path' => self::PAGE_PATH], $this->idAndPath($envelopes[0]['event']['node']));
 		$this->assertSame(NodeWrittenEvent::class, $envelopes[0]['event']['class']);
 	}
 
@@ -360,8 +371,8 @@ final class SyncEventListenerTest extends TestCase {
 		$this->assertCount(1, $envelopes);
 		$event = $envelopes[0]['event'];
 		$this->assertSame(NodeRenamedEvent::class, $event['class']);
-		$this->assertSame(['id' => 148, 'path' => '/dana/files/Collectives/Field Guide/Tides.md'], $event['source']);
-		$this->assertSame(['id' => 148, 'path' => self::PAGE_PATH], $event['target']);
+		$this->assertSame(['id' => 148, 'path' => '/dana/files/Collectives/Field Guide/Tides.md'], $this->idAndPath($event['source']));
+		$this->assertSame(['id' => 148, 'path' => self::PAGE_PATH], $this->idAndPath($event['target']));
 		$this->assertSame(['source' => 'collectives', 'id' => 7], $event['collective']);
 		$this->assertSame('dana', $envelopes[0]['user']['uid']);
 	}

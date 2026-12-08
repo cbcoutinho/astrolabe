@@ -10,10 +10,11 @@ namespace OCA\Astrolabe\Service;
  * server's webhook ingress.
  *
  * A preset only exists for content the MCP server actually indexes — notes,
- * files carrying an index tag, Collectives pages and Deck cards. Presets for content with no
- * index (calendar objects, Tables rows, Forms submissions) were removed in
- * 0.42.0: they cost a background job per change and the server dropped the
- * envelope on arrival. Those types stay in sync through the polling scanner.
+ * files carrying an index tag, Collectives pages and Deck cards. Presets for
+ * content with no index (calendar objects, Tables rows, Forms submissions)
+ * were removed in 0.42.0: they cost a background job per change and the
+ * server dropped the envelope on arrival. Those types stay in sync through
+ * the polling scanner.
  *
  * Before adding a preset, check that the server's
  * ``vector/webhook_parser.py`` turns the event into a DocumentTask.

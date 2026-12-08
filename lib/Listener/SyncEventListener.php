@@ -167,6 +167,7 @@ final class SyncEventListener implements IEventListener {
 	 * not a positive integer, and the MCP server then resolves it.
 	 *
 	 * @return array{source: string, id?: int}|null
+	 * @psalm-suppress ArgumentTypeCoercion CollectiveStorage is another app's class, named by string
 	 */
 	private function collectiveMarker(Event $event): ?array {
 		if ($event instanceof NodeRenamedEvent) {
@@ -178,6 +179,8 @@ final class SyncEventListener implements IEventListener {
 		}
 
 		$mount = $node->getMountPoint();
+		// The storage check is a fallback for Collectives versions whose mounts
+		// do not report the mount provider class.
 		if ($mount->getMountProvider() !== self::COLLECTIVES_MOUNT_PROVIDER
 			&& !$node->getStorage()->instanceOfStorage(self::COLLECTIVES_STORAGE)) {
 			return null;
