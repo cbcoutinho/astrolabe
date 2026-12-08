@@ -205,7 +205,7 @@ export default {
 	padding: 16px;
 	background: var(--color-background-hover);
 	border-radius: var(--border-radius-large);
-	border-inline-start: 4px solid var(--color-primary-element);
+	border-inline-start: 4px solid var(--mcp-type-accent, var(--color-primary-element));
 	transition: transform 0.15s, box-shadow 0.15s;
 
 	&:hover {
@@ -235,44 +235,116 @@ export default {
 	font-size: 11px;
 	font-weight: 600;
 	text-transform: uppercase;
-	background: var(--color-primary-element-light);
-	color: var(--color-primary-element);
+	background: var(--mcp-type-badge-bg, var(--color-primary-element-light));
+	color: var(--mcp-type-badge-fg, var(--color-primary-element));
 }
 
-// Document type colors
+// Document type colours. Each styled type sets three custom properties on
+// its row; the border above and the badge rule consume them. The unknown
+// type and any type without a rule here fall back to the theme variables.
 .mcp-doc-type-note {
-	border-inline-start-color: #1565c0;
-	.mcp-result-type { background: #e3f2fd; color: #1565c0; }
+	--mcp-type-accent: #1565c0;
+	--mcp-type-badge-bg: #e3f2fd;
+	--mcp-type-badge-fg: #1565c0;
 }
 
 .mcp-doc-type-file {
-	border-inline-start-color: #2e7d32;
-	.mcp-result-type { background: #e8f5e9; color: #2e7d32; }
+	--mcp-type-accent: #2e7d32;
+	--mcp-type-badge-bg: #e8f5e9;
+	--mcp-type-badge-fg: #2e7d32;
 }
 
 .mcp-doc-type-deck_card {
-	border-inline-start-color: #ef6c00;
-	.mcp-result-type { background: #fff3e0; color: #bf360c; }
+	--mcp-type-accent: #ef6c00;
+	--mcp-type-badge-bg: #fff3e0;
+	--mcp-type-badge-fg: #bf360c;
 }
 
 .mcp-doc-type-calendar {
-	border-inline-start-color: #c2185b;
-	.mcp-result-type { background: #fce4ec; color: #c2185b; }
+	--mcp-type-accent: #c2185b;
+	--mcp-type-badge-bg: #fce4ec;
+	--mcp-type-badge-fg: #c2185b;
 }
 
 .mcp-doc-type-contact {
-	border-inline-start-color: #7b1fa2;
-	.mcp-result-type { background: #f3e5f5; color: #7b1fa2; }
+	--mcp-type-accent: #7b1fa2;
+	--mcp-type-badge-bg: #f3e5f5;
+	--mcp-type-badge-fg: #7b1fa2;
 }
 
 .mcp-doc-type-news_item {
-	border-inline-start-color: #00838f;
-	.mcp-result-type { background: #e0f7fa; color: #00727b; }
+	--mcp-type-accent: #00838f;
+	--mcp-type-badge-bg: #e0f7fa;
+	--mcp-type-badge-fg: #00727b;
 }
 
 .mcp-doc-type-mail_message {
-	border-inline-start-color: #5e35b1;
-	.mcp-result-type { background: #ede7f6; color: #5e35b1; }
+	--mcp-type-accent: #5e35b1;
+	--mcp-type-badge-bg: #ede7f6;
+	--mcp-type-badge-fg: #5e35b1;
+}
+
+// Dark values: a dark tint of each hue behind a light tint of the same hue
+// (badge text at least 4.5:1). Only the property values change.
+@mixin mcp-dark-doc-types {
+	.mcp-doc-type-note {
+		--mcp-type-accent: #90caf9;
+		--mcp-type-badge-bg: #0d2b4e;
+		--mcp-type-badge-fg: #90caf9;
+	}
+
+	.mcp-doc-type-file {
+		--mcp-type-accent: #a5d6a7;
+		--mcp-type-badge-bg: #13361a;
+		--mcp-type-badge-fg: #a5d6a7;
+	}
+
+	.mcp-doc-type-deck_card {
+		--mcp-type-accent: #ffcc80;
+		--mcp-type-badge-bg: #4a2100;
+		--mcp-type-badge-fg: #ffcc80;
+	}
+
+	.mcp-doc-type-calendar {
+		--mcp-type-accent: #f48fb1;
+		--mcp-type-badge-bg: #4a0f2a;
+		--mcp-type-badge-fg: #f48fb1;
+	}
+
+	.mcp-doc-type-contact {
+		--mcp-type-accent: #ce93d8;
+		--mcp-type-badge-bg: #3a1047;
+		--mcp-type-badge-fg: #ce93d8;
+	}
+
+	.mcp-doc-type-news_item {
+		--mcp-type-accent: #80deea;
+		--mcp-type-badge-bg: #003a40;
+		--mcp-type-badge-fg: #80deea;
+	}
+
+	.mcp-doc-type-mail_message {
+		--mcp-type-accent: #b39ddb;
+		--mcp-type-badge-bg: #271a4d;
+		--mcp-type-badge-fg: #b39ddb;
+	}
+}
+
+// An explicit dark theme (dark high-contrast included), matched the way
+// McpAppHost.vue detects it. No :global() here: Vue scopes only the last
+// compound selector (the row), and :global(body) .row would drop the row.
+body[data-theme-dark],
+body[data-themes*='dark'] {
+	@include mcp-dark-doc-types;
+}
+
+// The system-default theme follows the OS. Nextcloud marks it on body with
+// data-theme-default (data-themes lists "default"); an explicit light theme
+// sets data-theme-light instead, so it stays light here.
+@media (prefers-color-scheme: dark) {
+	body[data-theme-default] {
+		@include mcp-dark-doc-types;
+	}
 }
 
 .mcp-result-title {
