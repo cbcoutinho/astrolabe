@@ -1677,16 +1677,16 @@
         },
         {
             "name": "giorgiosironi/eris",
-            "version": "1.3.0",
+            "version": "1.4.0",
             "source": {
                 "type": "git",
                 "url": "https://github.com/giorgiosironi/eris.git",
-                "reference": "049239fb03b495af80b3d493a3a5c7e5c96224fa"
+                "reference": "5dd44cfdb82ef1f05b577e5932ccc95584398953"
             },
             "dist": {
                 "type": "zip",
-                "url": "https://api.github.com/repos/giorgiosironi/eris/zipball/049239fb03b495af80b3d493a3a5c7e5c96224fa",
-                "reference": "049239fb03b495af80b3d493a3a5c7e5c96224fa",
+                "url": "https://api.github.com/repos/giorgiosironi/eris/zipball/5dd44cfdb82ef1f05b577e5932ccc95584398953",
+                "reference": "5dd44cfdb82ef1f05b577e5932ccc95584398953",
                 "shasum": ""
             },
             "require": {
@@ -1697,7 +1697,6 @@
                 "ilario-pierbattista/reverse-regex": "^0.7.0 || ^0.8.0",
                 "phpstan/phpstan": "^2.0",
                 "phpunit/phpunit": "^10.0.4 || ^11.0 || ^12.0 || ^13.0",
-                "psalm/phar": "^5.4",
                 "rector/rector": "^2.0",
                 "sebastian/comparator": ">=2.1.3"
             },
@@ -1735,9 +1734,10 @@
             "description": "PHP library for property-based testing. Integrates with PHPUnit.",
             "support": {
                 "issues": "https://github.com/giorgiosironi/eris/issues",
-                "source": "https://github.com/giorgiosironi/eris/tree/1.3.0"
+                "source": "https://github.com/giorgiosironi/eris/tree/1.4.0"
             },
-            "time": "2026-10-16T05:45:47+00:00"
+            "time": "2026-12-07T10:04:06+00:00",
+            "published-time": "2026-12-07T10:05:37+00:00"
         },
         {
             "name": "guzzlehttp/guzzle",
