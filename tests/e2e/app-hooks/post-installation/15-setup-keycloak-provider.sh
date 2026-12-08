@@ -21,17 +21,30 @@ for _ in $(seq 1 60); do
 done
 curl -sf "$DISCOVERY_URL" >/dev/null
 
-# --unique-uid=0 + --mapping-uid=sub makes the Nextcloud UID identical to the
-# Keycloak `sub`. The MCP server reads `sub` off the bearer token and uses it
-# as the Nextcloud user, so anything else silently searches the wrong user's
-# collection.
+# --unique-uid=0 + --mapping-uid=preferred_username makes the Nextcloud UID the
+# Keycloak *username* (`alice`). That deliberately differs from the Keycloak
+# `sub` (the user's fixed UUID in keycloak/realm-export.json), which is how
+# real deployments look. The lane checks this in
+# tests/e2e-external-idp/search.spec.ts.
+#
+# nextcloud-mcp-server >= 0.249.0 does not take `sub` as the Nextcloud UID: it
+# asks Nextcloud who the bearer token belongs to (GET /ocs/v2.php/cloud/user
+# with the token) and keys search, app passwords and refresh tokens on that
+# answer. Nextcloud can only answer that for a Keycloak token when user_oidc
+# validates bearer tokens (--check-bearer=1) and maps them to an account
+# (--bearer-provisioning=1), so both stay on.
+#
+# WARNING: this mapping is safe here only because the lane always starts from
+# a fresh stack. Do not change --mapping-uid / --unique-uid on a running
+# install: it changes the UID existing users log in as, so they land in new,
+# empty accounts and lose access to their files and settings.
 php /var/www/html/occ user_oidc:provider keycloak \
     --clientid="${KEYCLOAK_CLIENT_ID:?}" \
     --clientsecret="${KEYCLOAK_CLIENT_SECRET:?}" \
     --discoveryuri="$DISCOVERY_URL" \
     --scope="openid profile email" \
     --unique-uid=0 \
-    --mapping-uid="sub" \
+    --mapping-uid="preferred_username" \
     --mapping-display-name="name" \
     --mapping-email="email" \
     --check-bearer=1 \
