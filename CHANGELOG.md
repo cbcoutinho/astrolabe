@@ -25,6 +25,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Requires external MCP server deployment
 - See documentation for setup: https://github.com/cbcoutinho/nextcloud-mcp-server
 
+## v0.59.0 (2026-12-08)
+
+### Feat
+
+- **search**: dark-theme colours for result type badges
+
 ## v0.58.0 (2026-12-08)
 
 ### Feat
