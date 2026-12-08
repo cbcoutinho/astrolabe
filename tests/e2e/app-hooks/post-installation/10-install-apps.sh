@@ -42,4 +42,11 @@ echo "Installing Deck app from app store..."
 php /var/www/html/occ app:install deck
 php /var/www/html/occ app:enable deck
 
+# Install Collectives (collective_page content for the collectives_sync
+# preset). It needs the bundled Teams app (circles) for its members.
+echo "Installing Collectives app from app store..."
+php /var/www/html/occ app:enable circles
+php /var/www/html/occ app:install collectives
+php /var/www/html/occ app:enable collectives
+
 echo "Apps installed successfully"

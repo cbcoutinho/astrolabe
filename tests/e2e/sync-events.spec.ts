@@ -8,11 +8,12 @@
  * the MCP server's webhook ingress (POST /webhooks/nextcloud), replacing the
  * previous "register webhooks via the MCP server / webhook_listeners app" path.
  * The webhook_listeners app is NOT installed in this environment, so this test
- * exercises the native path end-to-end: enable the Notes sync preset in the
- * admin UI, create a brand-new note, and assert it becomes searchable.
+ * exercises the native path end-to-end: enable a sync preset in the admin UI,
+ * create a brand-new note (Notes preset) or a page written as a file into a
+ * collective (Collectives preset), and assert it becomes searchable.
  *
  * Requires:
- * - Nextcloud with Astrolabe, OIDC, and Notes apps installed
+ * - Nextcloud with Astrolabe, OIDC, Notes and Collectives apps installed
  * - MCP server running with WEBHOOK_SECRET set (so the ingress is mounted) and
  *   mcp_webhook_secret configured on the Nextcloud side to the same value
  *   (both wired in docker-compose.yml + app-hooks/25-configure-mcp-server.sh)
@@ -85,6 +86,78 @@ test.describe('Astrolabe native sync', () => {
 				return results.some((r) => (r.title ?? '').includes(marker) || (r.excerpt ?? '').includes(marker))
 			},
 			{ timeout: 240_000, intervals: [5_000], message: `note "${noteName}" never became searchable (last result count: ${lastCount})` },
+		).toBe(true)
+	})
+
+	test('enabling the Collectives preset delivers a page written as a file', async ({ authenticatedPage: page }) => {
+		test.setTimeout(420_000)
+
+		await completeAuthorization(page)
+		const requestToken = await page.evaluate(() => (window as unknown as { OC?: { requestToken?: string } }).OC?.requestToken ?? '')
+		expect(requestToken).not.toBe('')
+
+		// Step 1: enable collectives_sync from the admin UI. It is listed only
+		// because the e2e stack installs Collectives.
+		await page.goto('/settings/admin/astrolabe')
+		const collectivesCard = page.locator('.webhook-preset-card', { hasText: 'Collectives' })
+		await expect(collectivesCard).toBeVisible({ timeout: 30_000 })
+		const enableButton = collectivesCard.getByRole('button', { name: 'Enable' })
+		if (await enableButton.count() > 0) {
+			await enableButton.click()
+			await expect(collectivesCard.getByText('Enabled')).toBeVisible({ timeout: 15_000 })
+		}
+
+		// Step 2: create an invented collective (unique per run, so a rerun
+		// against the same stack does not collide with an earlier one).
+		const runId = Date.now()
+		const collectiveName = `Field Guide ${runId}`
+		const ocsHeaders = { Authorization: NC_AUTH, 'OCS-APIRequest': 'true', Accept: 'application/json', 'Content-Type': 'application/json' }
+		const createRes = await fetch(`${NC_BASE}/ocs/v2.php/apps/collectives/api/v1.0/collectives`, {
+			method: 'POST',
+			headers: ocsHeaders,
+			body: JSON.stringify({ name: collectiveName }),
+		})
+		expect(createRes.ok, `creating the collective failed: HTTP ${createRes.status}`).toBeTruthy()
+
+		// The member's Collectives folder is a per-user setting (a hidden
+		// `/.Collectives` by default in recent versions). A PROPFIND on the
+		// user's root sets the mounts up, which also initialises the setting.
+		await fetch(`${NC_BASE}/remote.php/dav/files/admin/`, { method: 'PROPFIND', headers: { Authorization: NC_AUTH, Depth: '0' } })
+		const folderRes = await fetch(`${NC_BASE}/ocs/v2.php/apps/collectives/api/v1.0/settings/user/user_folder`, { headers: ocsHeaders })
+		const folderData = folderRes.ok ? await folderRes.json() : null
+		const userFolder: string = folderData?.ocs?.data?.user_folder || '/.Collectives'
+
+		// Step 3: write a page into the collective as a plain file over WebDAV,
+		// the way the desktop client would.
+		const marker = `astrolabe-collectives-sync-marker-${runId}`
+		const pagePath = [...userFolder.split('/').filter(Boolean), collectiveName, 'Tide tables.md']
+			.map(encodeURIComponent)
+			.join('/')
+		const putRes = await fetch(`${NC_BASE}/remote.php/dav/files/admin/${pagePath}`, {
+			method: 'PUT',
+			headers: { Authorization: NC_AUTH },
+			body: `# Tide tables\n\nHigh and low water for the harbour. Unique phrase: ${marker}.`,
+		})
+		expect(putRes.ok, `WebDAV PUT failed: HTTP ${putRes.status}`).toBeTruthy()
+
+		// Step 4: the page comes back as a collective_page result.
+		let lastTypes: string[] = []
+		await expect.poll(
+			async () => {
+				const res = await page.request.get('/apps/astrolabe/api/search', {
+					params: { query: marker, algorithm: 'hybrid', limit: '10', include_pca: 'false' },
+					headers: { requesttoken: requestToken },
+				})
+				if (!res.ok()) {
+					return false
+				}
+				const data = await res.json()
+				const results: Array<{ doc_type?: string, title?: string, excerpt?: string }> = data.results ?? []
+				lastTypes = results.map((r) => r.doc_type ?? '?')
+				return results.some((r) => r.doc_type === 'collective_page'
+					&& ((r.title ?? '').includes('Tide tables') || (r.excerpt ?? '').includes(marker)))
+			},
+			{ timeout: 300_000, intervals: [5_000], message: `the page never became searchable as collective_page (last result types: ${lastTypes.join(', ')})` },
 		).toBe(true)
 	})
 })
