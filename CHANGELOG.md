@@ -25,6 +25,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Requires external MCP server deployment
 - See documentation for setup: https://github.com/cbcoutinho/nextcloud-mcp-server
 
+## v0.58.0 (2026-12-08)
+
+### Feat
+
+- **viewer**: open collective_page records when the server lists them
+- **sync**: add the collectives_sync preset and mark Collectives page events
+
+### Fix
+
+- **sync**: compare only id and path of serialized nodes; satisfy psalm on the storage check
+
 ## v0.57.2 (2026-12-08)
 
 ### Fix
