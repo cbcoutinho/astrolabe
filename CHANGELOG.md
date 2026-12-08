@@ -25,6 +25,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Requires external MCP server deployment
 - See documentation for setup: https://github.com/cbcoutinho/nextcloud-mcp-server
 
+## v0.57.1 (2026-12-08)
+
+### Fix
+
+- **e2e**: external-IdP lane lets user_oidc accept the exchanged MCP token
+
 ## v0.57.0 (2026-12-07)
 
 ### Feat
