@@ -28,7 +28,21 @@
         "standard.token.exchange.enabled": "true",
         "client.token.exchange.standard.enabled": "true",
         "token.exchange.grant.enabled": "true"
-      }
+      },
+      "protocolMappers": [
+        {
+          "name": "nextcloud-audience",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-audience-mapper",
+          "consentRequired": false,
+          "config": {
+            "included.client.audience": "nextcloud",
+            "id.token.claim": "false",
+            "access.token.claim": "true",
+            "introspection.token.claim": "true"
+          }
+        }
+      ]
     },
     {
       "clientId": "nextcloud-mcp-server",
