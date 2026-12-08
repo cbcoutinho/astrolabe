@@ -10,7 +10,7 @@ namespace OCA\Astrolabe\Service;
  * server's webhook ingress.
  *
  * A preset only exists for content the MCP server actually indexes — notes,
- * files carrying an index tag, and Deck cards. Presets for content with no
+ * files carrying an index tag, Collectives pages and Deck cards. Presets for content with no
  * index (calendar objects, Tables rows, Forms submissions) were removed in
  * 0.42.0: they cost a background job per change and the server dropped the
  * envelope on arrival. Those types stay in sync through the polling scanner.
@@ -25,6 +25,16 @@ class WebhookPresets {
 	// Use BeforeNodeDeletedEvent instead of NodeDeletedEvent to get node.id
 	// See: https://github.com/nextcloud/server/issues/56371
 	public const FILE_EVENT_DELETED = 'OCP\\Files\\Events\\Node\\BeforeNodeDeletedEvent';
+	public const FILE_EVENT_RENAMED = 'OCP\\Files\\Events\\Node\\NodeRenamedEvent';
+
+	// Collectives: the listener adds `event.collective` (source + id) to a node
+	// event, or a rename's target, that lies on a Collectives mount, but only
+	// while this preset is enabled. The filter keeps every other file event out.
+	// Deletes and moves out of a collective are left to the MCP scanner's
+	// grace-period delete, so this preset has no delete event.
+	public const COLLECTIVES_PRESET_ID = 'collectives_sync';
+	public const COLLECTIVES_MARKER_SOURCE = 'collectives';
+	public const COLLECTIVES_FILTER = ['event.collective.source' => self::COLLECTIVES_MARKER_SOURCE];
 
 	// A node path is `/<uid>/files/<path>`. The uid segment is matched as
 	// `[^/]+`, not `.*`: a greedy wildcard also matched a folder named
@@ -103,6 +113,25 @@ class WebhookPresets {
 					[
 						'event' => self::SYSTEMTAG_EVENT_MAPPER,
 						'filter' => [],
+					],
+				],
+			],
+			self::COLLECTIVES_PRESET_ID => [
+				'name' => 'Collectives Sync',
+				'description' => 'Real-time synchronization for Collectives pages saved as files (create, update, rename). Deletes and moves are picked up by the scanner',
+				'app' => 'collectives',
+				'events' => [
+					[
+						'event' => self::FILE_EVENT_CREATED,
+						'filter' => self::COLLECTIVES_FILTER,
+					],
+					[
+						'event' => self::FILE_EVENT_WRITTEN,
+						'filter' => self::COLLECTIVES_FILTER,
+					],
+					[
+						'event' => self::FILE_EVENT_RENAMED,
+						'filter' => self::COLLECTIVES_FILTER,
 					],
 				],
 			],

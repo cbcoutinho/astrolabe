@@ -41,6 +41,7 @@ final class SemanticSearchProviderTest extends TestCase {
 	private IConfig&MockObject $config;
 	private SearchSources&MockObject $searchSources;
 	private ICache&MockObject $statusCache;
+	private IURLGenerator&MockObject $urlGenerator;
 
 	protected function setUp(): void {
 		parent::setUp();
@@ -48,6 +49,7 @@ final class SemanticSearchProviderTest extends TestCase {
 		$this->config = $this->createMock(IConfig::class);
 		$this->searchSources = $this->createMock(SearchSources::class);
 		$this->statusCache = $this->createMock(ICache::class);
+		$this->urlGenerator = $this->createMock(IURLGenerator::class);
 	}
 
 	/**
@@ -92,7 +94,7 @@ final class SemanticSearchProviderTest extends TestCase {
 			$tokenMinter,
 			$this->config,
 			$l10n,
-			$this->createMock(IURLGenerator::class),
+			$this->urlGenerator,
 			$this->createMock(IMimeTypeDetector::class),
 			$this->createMock(IPreview::class),
 			$logger,
@@ -288,6 +290,51 @@ final class SemanticSearchProviderTest extends TestCase {
 		parse_str((string)parse_url($entries[1]->jsonSerialize()['resourceUrl'], PHP_URL_QUERY), $card);
 		$this->assertSame('3', $card['board_id']);
 		$this->assertArrayNotHasKey('collective_id', $card);
+	}
+
+	/**
+	 * A Collectives page gets the Collectives page icon when the app is enabled,
+	 * like a note gets the Notes icon, and never the plain file icon.
+	 */
+	public function testACollectivePageShowsTheCollectivesIconWhenTheAppIsEnabled(): void {
+		$this->searchSources->method('isInstalled')->willReturnCallback(static fn (string $app): bool => $app === 'collectives');
+		$this->urlGenerator->method('imagePath')->with('collectives', 'page.svg')->willReturn('/apps/collectives/img/page.svg');
+		$this->urlGenerator->method('getAbsoluteURL')->willReturnCallback(static fn (string $url): string => 'https://cloud.example' . $url);
+
+		$entry = $this->collectivePageEntry();
+
+		$this->assertSame(SemanticSearchProvider::COLLECTIVES_PAGE_ICON, $entry['icon']);
+		$this->assertSame('https://cloud.example/apps/collectives/img/page.svg', $entry['thumbnailUrl']);
+	}
+
+	public function testACollectivePageFallsBackToAGenericPageIconWithoutTheApp(): void {
+		$this->searchSources->method('isInstalled')->willReturn(false);
+		$this->urlGenerator->expects($this->never())->method('imagePath');
+
+		$entry = $this->collectivePageEntry();
+
+		$this->assertSame(SemanticSearchProvider::GENERIC_PAGE_ICON, $entry['icon']);
+		$this->assertNotSame('icon-file', $entry['icon']);
+		$this->assertSame('', $entry['thumbnailUrl']);
+	}
+
+	public function testACollectivePageFallsBackToAGenericPageIconWhenTheImageIsMissing(): void {
+		$this->searchSources->method('isInstalled')->willReturn(true);
+		$this->urlGenerator->method('imagePath')->willThrowException(new \RuntimeException('image not found'));
+
+		$this->assertSame(SemanticSearchProvider::GENERIC_PAGE_ICON, $this->collectivePageEntry()['icon']);
+	}
+
+	/** @return array<string, mixed> the serialized entry of a single collective_page result */
+	private function collectivePageEntry(): array {
+		$this->stubStoredAlgorithm('hybrid');
+		$provider = $this->providerAdvertising(['semantic', 'bm25', 'hybrid']);
+		$this->client->method('searchForUnifiedSearch')->willReturn(['results' => [
+			['id' => 148, 'doc_type' => 'collective_page', 'title' => 'Tide tables', 'collective_id' => 10],
+		], 'total_found' => 1]);
+		$entries = $provider->search($this->user(), $this->query())->jsonSerialize()['entries'];
+		$this->assertCount(1, $entries);
+		return $entries[0]->jsonSerialize();
 	}
 
 	/**
