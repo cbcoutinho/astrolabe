@@ -66,6 +66,10 @@ class ViewTools {
 	private const PARAM_PATTERN = '/^[A-Za-z_]\w{0,63}\z/';
 	/** Most argument names kept per tool. */
 	private const MAX_PARAMS = 32;
+	/** An enum value worth passing to the page, such as a doc type ("collective_page"). */
+	private const ENUM_VALUE_PATTERN = '/^[A-Za-z0-9_.\-]{1,64}\z/';
+	/** Most values kept per enum. */
+	private const MAX_ENUM_VALUES = 32;
 	/** An OAuth scope token as the MCP server names them (e.g. "files.read"). */
 	private const SCOPE_PATTERN = '/^[a-z][a-z0-9_]*\.[a-z][a-z0-9_]*\z/';
 
@@ -77,13 +81,13 @@ class ViewTools {
 		ICacheFactory $cacheFactory,
 	) {
 		// Bump the version when the entry shape changes; isEntries() drops a stale one anyway.
-		$this->cache = $cacheFactory->createDistributed('astrolabe-mcp-app-tools-v2');
+		$this->cache = $cacheFactory->createDistributed('astrolabe-mcp-app-tools-v3');
 	}
 
 	/**
 	 * Name => what calling it needs, for the tools `$uri` may call as `$userId`.
 	 *
-	 * @return array<string, array{scopes: string, write: bool, title: string, params: list<string>}>
+	 * @return array<string, array{scopes: string, write: bool, title: string, params: list<string>, enums?: array<string, list<string>>}>
 	 * @throws \Throwable when the MCP server cannot be reached; nothing is cached then
 	 */
 	public function forView(string $userId, string $uri): array {
@@ -122,7 +126,7 @@ class ViewTools {
 	 * scopes is left out (fail closed): there is no token to mint for it.
 	 *
 	 * @param array<array-key, Tool> $listed
-	 * @return array<string, array{scopes: string, write: bool, title: string, params: list<string>}>
+	 * @return array<string, array{scopes: string, write: bool, title: string, params: list<string>, enums?: array<string, list<string>>}>
 	 */
 	public static function fromListing(array $listed, string $uri): array {
 		$tools = [];
@@ -141,7 +145,7 @@ class ViewTools {
 				continue;
 			}
 			// Anything not declared read-only is a write, which the host confirms.
-			$tools[$tool->name] = [
+			$entry = [
 				'scopes' => $scopes,
 				'write' => $tool->annotations?->readOnlyHint !== true,
 				// What the host names in its confirmation.
@@ -150,6 +154,14 @@ class ViewTools {
 				// `offset` on a paged read_document_bytes.
 				'params' => self::params($tool),
 			];
+			// What the page reads server support from (ADR-0001 §2), such as
+			// the doc types open_record's `doc_type` takes. Only present when
+			// the tool has an enum argument.
+			$enums = self::enums($tool);
+			if ($enums !== []) {
+				$entry['enums'] = $enums;
+			}
+			$tools[$tool->name] = $entry;
 		}
 		return $tools;
 	}
@@ -174,6 +186,42 @@ class ViewTools {
 		return array_slice($names, 0, self::MAX_PARAMS);
 	}
 
+	/**
+	 * Argument name => its enum's string values, for the arguments in the
+	 * tool's inputSchema that declare one. Names and values are capped and
+	 * must be well formed; anything else is left out.
+	 *
+	 * @return array<string, list<string>>
+	 */
+	private static function enums(Tool $tool): array {
+		$properties = $tool->inputSchema['properties'] ?? null;
+		if (!is_array($properties)) {
+			return [];
+		}
+		$enums = [];
+		/** @psalm-suppress MixedAssignment inputSchema is untyped JSON */
+		foreach ($properties as $name => $schema) {
+			if (count($enums) >= self::MAX_PARAMS) {
+				break;
+			}
+			if (!is_string($name) || preg_match(self::PARAM_PATTERN, $name) !== 1
+				|| !is_array($schema) || !is_array($schema['enum'] ?? null)) {
+				continue;
+			}
+			$values = [];
+			/** @psalm-suppress MixedAssignment enum values are untyped JSON */
+			foreach ($schema['enum'] as $value) {
+				if (is_string($value) && preg_match(self::ENUM_VALUE_PATTERN, $value) === 1) {
+					$values[] = $value;
+				}
+			}
+			if ($values !== []) {
+				$enums[$name] = array_slice(array_values(array_unique($values)), 0, self::MAX_ENUM_VALUES);
+			}
+		}
+		return $enums;
+	}
+
 	/** The first non-empty of the tool's title, its annotations' title and its name. */
 	private static function title(Tool $tool): string {
 		foreach ([$tool->title, $tool->annotations?->title] as $title) {
@@ -189,7 +237,7 @@ class ViewTools {
 	 * an older shape (or anything else in the cache) is looked up again
 	 * instead of failing later.
 	 *
-	 * @psalm-assert-if-true array<string, array{scopes: string, write: bool, title: string, params: list<string>}> $value
+	 * @psalm-assert-if-true array<string, array{scopes: string, write: bool, title: string, params: list<string>, enums?: array<string, list<string>>}> $value
 	 */
 	public static function isEntries(mixed $value): bool {
 		if (!is_array($value)) {
@@ -198,7 +246,21 @@ class ViewTools {
 		foreach ($value as $name => $tool) {
 			if (!is_string($name) || !is_array($tool)
 				|| !is_string($tool['scopes'] ?? null) || !is_bool($tool['write'] ?? null) || !is_string($tool['title'] ?? null)
-				|| !self::isNameList($tool['params'] ?? null)) {
+				|| !self::isNameList($tool['params'] ?? null)
+				|| (array_key_exists('enums', $tool) && !self::isEnumMap($tool['enums']))) {
+				return false;
+			}
+		}
+		return true;
+	}
+
+	/** @psalm-assert-if-true array<string, list<string>> $value */
+	private static function isEnumMap(mixed $value): bool {
+		if (!is_array($value)) {
+			return false;
+		}
+		foreach ($value as $name => $values) {
+			if (!is_string($name) || !self::isNameList($values)) {
 				return false;
 			}
 		}
@@ -231,7 +293,7 @@ class ViewTools {
 	 * token lacks, so the union never names a scope the user lacks: a user
 	 * without files.write has no apply_changes, and opens read-only.
 	 *
-	 * @param array<string, array{scopes: string, write: bool, title: string, params: list<string>}> $tools
+	 * @param array<string, array{scopes: string, write: bool, title: string, params: list<string>, enums?: array<string, list<string>>}> $tools
 	 */
 	public static function scopesFor(array $tools, string $uri, string $name): string {
 		$own = $tools[$name]['scopes'] ?? '';

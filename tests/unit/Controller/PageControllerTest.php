@@ -104,6 +104,36 @@ final class PageControllerTest extends TestCase {
 		$this->assertSame(['open_record' => ['doc_type', 'doc_id', 'chunk_start', 'chunk_end']], $config['mcpRecordTools']);
 	}
 
+	/** open_record's doc_type enum reaches the page, so the server decides which records open. */
+	public function testPassesTheRecordViewersDocTypesFromTheListing(): void {
+		$recordTools = ['open_record' => self::RECORD_TOOLS['open_record'] + [
+			'enums' => ['doc_type' => ['note', 'deck_card', 'news_item', 'mail_message', 'collective_page']],
+		]];
+		$config = $this->appConfig(function (ViewTools $viewTools) use ($recordTools): void {
+			$viewTools->method('forView')->willReturnCallback(
+				static fn (string $userId, string $uri): array => $uri === ViewTools::RECORD_VIEWER_URI ? $recordTools : self::VIEW_TOOLS,
+			);
+		});
+
+		$this->assertSame(['note', 'deck_card', 'news_item', 'mail_message', 'collective_page'], $config['mcpRecordDocTypes']);
+		$this->assertSame(['open_record' => ['doc_type', 'doc_id', 'chunk_start', 'chunk_end']], $config['mcpRecordTools']);
+	}
+
+	/** Without a published enum (or without open_record) the page gets null and keeps its defaults. */
+	public function testRecordDocTypesAreNullWithoutAnEnum(): void {
+		$config = $this->appConfig(function (ViewTools $viewTools): void {
+			$viewTools->method('forView')->willReturnCallback(
+				static fn (string $userId, string $uri): array => $uri === ViewTools::RECORD_VIEWER_URI ? self::RECORD_TOOLS : self::VIEW_TOOLS,
+			);
+		});
+		$this->assertNull($config['mcpRecordDocTypes']);
+
+		$config = $this->appConfig(static function (ViewTools $viewTools): void {
+			$viewTools->method('forView')->willReturn([]);
+		});
+		$this->assertNull($config['mcpRecordDocTypes']);
+	}
+
 	/** A server without the record viewer (before 0.237.0) still offers the document viewer. */
 	public function testAFailedRecordListingKeepsTheDocumentViewer(): void {
 		$viewTools = $this->createMock(ViewTools::class);

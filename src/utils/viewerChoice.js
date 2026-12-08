@@ -11,10 +11,25 @@ export const TEXT_TOOL = 'read_document_text'
 /** The record viewer's launch tool (nextcloud-mcp-server 0.237.0+, ADR-043 §10). */
 export const RECORD_TOOL = 'open_record'
 /**
- * The doc types open_record opens: its `doc_type` enum as of 0.237.0. Calendar
- * is not indexed, so it is not one of them.
+ * The doc types open_record opened as of 0.237.0: what the page assumes when
+ * the server publishes no `doc_type` enum. Newer servers publish theirs
+ * (PageController's `mcpRecordDocTypes`), and recordTypes() reads it, so a
+ * type such as `collective_page` opens in the record viewer only when the
+ * server lists it. Calendar is not indexed, so it is not one of them.
  */
 export const RECORD_TYPES = new Set(['note', 'deck_card', 'news_item', 'mail_message'])
+
+/**
+ * The doc types open_record opens, from its `doc_type` enum as the page's
+ * initial state carries it: a list of strings. Anything else (null for a
+ * server that publishes no enum) is the 0.237.0 default.
+ *
+ * @param {unknown} raw the `mcpRecordDocTypes` initial state
+ * @return {Set<string>}
+ */
+export function recordTypes(raw) {
+	return Array.isArray(raw) ? new Set(raw.filter((t) => typeof t === 'string')) : RECORD_TYPES
+}
 
 /** The views McpAppHost embeds, one per launch tool. */
 export const DOCUMENT_VIEW_URI = 'ui://nextcloud-mcp/document-viewer.html'
@@ -95,6 +110,7 @@ function size(result) {
  * Which viewer opens a search result. First match wins:
  *
  * 1. non-file → record viewer, when it is listed and opens that doc type
+ *    (its `doc_type` enum, see recordTypes())
  * 2. image hit → app viewer, when it is listed with paged byte reads
  * 3. PDF → app viewer, when it is listed, unless the PDF is over the unpaged
  *    limit and the server reads bytes unpaged
@@ -107,11 +123,12 @@ function size(result) {
  *
  * @param {object} result a search result (or the minimal one a link builds)
  * @param {Map<string, Set<string>>} tools from listing()
+ * @param {Set<string>} [records] the doc types open_record opens, from recordTypes()
  * @return {'app'|'record'|'native'}
  */
-export function chooseViewer(result, tools) {
+export function chooseViewer(result, tools, records = RECORD_TYPES) {
 	if (result?.doc_type !== 'file') {
-		return tools.has(RECORD_TOOL) && RECORD_TYPES.has(result?.doc_type) ? 'record' : 'native'
+		return tools.has(RECORD_TOOL) && records.has(result?.doc_type) ? 'record' : 'native'
 	}
 	if (!tools.has(LAUNCH_TOOL)) {
 		return 'native'

@@ -121,10 +121,25 @@ chunks, pending, processing rate) totalled across the whole tenant.
 
 ## Keeping content fresh
 
-Beyond files, the admin **Webhook** presets (Notes, Calendar, Tables, Forms,
-Files sync, Deck) keep indexed content current as it changes in those apps.
-Enable the presets for the apps you use from **Settings → Administration →
-Astrolabe**.
+Beyond files, the admin **sync presets** (Notes, Files, Collectives, Deck)
+keep indexed content current as it changes in those apps. Every preset is off
+until an admin enables it. Enable the presets for the apps you use from
+**Settings → Administration → Astrolabe**. Content no preset covers is still
+picked up by the regular background scan.
+
+### Collectives
+
+The **Collectives Sync** preset (`collectives_sync`) appears only when the
+Collectives app is installed. With it enabled, Astrolabe sends an event when a
+page is created, saved or renamed in a collective's folder. That covers edits in
+the Collectives app and pages written as plain Markdown files, for example over
+WebDAV or with the desktop client. The page is re-indexed for the member who
+made the change, usually within seconds. The MCP server merges a burst of saves
+to the same page into one update.
+
+Deletes, moves to another collective and renames out of the Collectives folder
+send no event. The background scan removes those pages from search after its
+grace period.
 
 ## Next
 

@@ -1,7 +1,7 @@
 // Run: node --test src/utils/viewerChoice.test.mjs
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { appFocus, BYTES_TOOL, chooseViewer, focusMissed, LAUNCH_TOOL, listing, parseLink, RECORD_TOOL, recordFocus, recordFocusMissed, TEXT_TOOL, UNPAGED_PDF_LIMIT } from './viewerChoice.js'
+import { appFocus, BYTES_TOOL, chooseViewer, focusMissed, LAUNCH_TOOL, listing, parseLink, RECORD_TOOL, RECORD_TYPES, recordFocus, recordFocusMissed, recordTypes, TEXT_TOOL, UNPAGED_PDF_LIMIT } from './viewerChoice.js'
 
 // Seeded, as in mcpAppHost.test.mjs: no property library on the JS side.
 function rng(seed) {
@@ -107,6 +107,37 @@ test('the viewer choice is total: one outcome for anything, never a throw', () =
 		const raw = r() < 0.5 ? pick(r, rawJunk) : genTools(r)
 		assert.ok(['app', 'record', 'native'].includes(chooseViewer(result, listing(raw))))
 	}
+})
+
+// A Collectives page opens like a note: in the record viewer when the server's
+// open_record lists it in its doc_type enum, natively (its Collectives deep
+// link) otherwise.
+test('a collective_page opens in the record viewer only when open_record lists it', () => {
+	const records = listing({ [RECORD_TOOL]: ['doc_type', 'doc_id'] })
+	const page = { doc_type: 'collective_page', id: 148, metadata: { collective_id: 7 } }
+	const withPages = recordTypes(['note', 'deck_card', 'news_item', 'mail_message', 'collective_page'])
+	const withoutPages = recordTypes(['note', 'deck_card', 'news_item', 'mail_message'])
+
+	assert.equal(chooseViewer(page, records, withPages), 'record')
+	assert.equal(chooseViewer(page, records, withoutPages), 'native')
+	// No published enum: the 0.237.0 types, which do not include pages.
+	assert.equal(chooseViewer(page, records, recordTypes(null)), 'native')
+	assert.equal(chooseViewer(page, records), 'native')
+	// Listed in the enum, but open_record itself is not listed: native.
+	assert.equal(chooseViewer(page, listing({}), withPages), 'native')
+	// A note keeps opening in the record viewer either way.
+	assert.equal(chooseViewer({ doc_type: 'note', id: 1, metadata: {} }, records, withPages), 'record')
+})
+
+test('the record types come from the enum, else the 0.237.0 default', () => {
+	assert.deepEqual([...recordTypes(['note', 'collective_page', 3, null])], ['note', 'collective_page'])
+	assert.deepEqual([...recordTypes([])], [])
+	for (const junk of [undefined, null, 'note', 42, {}, { note: true }]) {
+		assert.equal(recordTypes(junk), RECORD_TYPES)
+	}
+	// An enum narrower than the default is honoured: the server decides.
+	const records = listing({ [RECORD_TOOL]: ['doc_type', 'doc_id'] })
+	assert.equal(chooseViewer({ doc_type: 'mail_message', metadata: {} }, records, recordTypes(['note'])), 'native')
 })
 
 test('the table, pinned per rule', () => {

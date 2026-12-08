@@ -44,6 +44,10 @@ class SemanticSearchProvider implements IProvider {
 	private const STATUS_CACHE_TTL = 30;
 	private const STATUS_CACHE_KEY = 'mcp_status';
 	private const STATUS_CACHE_NAMESPACE = 'astrolabe_semantic_search';
+	/** Collectives' own icon class for a page (its search provider uses it too). */
+	public const COLLECTIVES_PAGE_ICON = 'icon-collectives-page';
+	/** Core's text-document icon: a Collectives page when the app's own icon is unavailable. */
+	public const GENERIC_PAGE_ICON = 'icon-filetype-text';
 
 	public function __construct(
 		private McpServerClient $client,
@@ -443,6 +447,10 @@ class SemanticSearchProvider implements IProvider {
 			return [$thumbnailUrl, $iconClass];
 		}
 
+		if ($docType === 'collective_page') {
+			return $this->collectivePageIcon();
+		}
+
 		// For non-file document types, use icon classes
 		$iconClass = match ($docType) {
 			'note' => 'icon-notes',
@@ -455,6 +463,28 @@ class SemanticSearchProvider implements IProvider {
 		};
 
 		return ['', $iconClass];
+	}
+
+	/**
+	 * A Collectives page shows the Collectives page icon, as Collectives' own
+	 * search provider does, when the app is enabled for this user. Without it
+	 * (or when its image cannot be resolved) it falls back to core's generic
+	 * text-document icon, never the plain file icon.
+	 *
+	 * @return array{string, string} [thumbnailUrl, iconClass]
+	 */
+	private function collectivePageIcon(): array {
+		if ($this->searchSources->isInstalled('collectives')) {
+			try {
+				return [
+					$this->urlGenerator->getAbsoluteURL($this->urlGenerator->imagePath('collectives', 'page.svg')),
+					self::COLLECTIVES_PAGE_ICON,
+				];
+			} catch (\Throwable $e) {
+				$this->logger->debug('Collectives page icon not found; using the generic page icon', ['exception' => $e]);
+			}
+		}
+		return ['', self::GENERIC_PAGE_ICON];
 	}
 
 	/**

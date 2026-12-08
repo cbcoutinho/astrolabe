@@ -72,6 +72,40 @@ final class ViewToolsTest extends TestCase {
 		$this->assertSame([], $tools['open_document']['params']);
 	}
 
+	/** open_record's doc_type enum is how the page learns which records the server opens. */
+	public function testKeepsTheEnumsOfTheArguments(): void {
+		$record = new Tool('open_record', null, ['type' => 'object', 'properties' => [
+			'doc_type' => ['type' => 'string', 'enum' => ['note', 'deck_card', 'collective_page', 'note', 'bad value', 42, str_repeat('x', 65)]],
+			'doc_id' => ['type' => 'string'],
+			'has space' => ['type' => 'string', 'enum' => ['a']],
+			'mode' => ['type' => 'string', 'enum' => 'not-a-list'],
+		]], null, new ToolAnnotations(readOnlyHint: true), null, self::viewerMeta(['notes.read', 'collectives.read']));
+
+		$tools = ViewTools::fromListing([$record], self::URI);
+
+		$this->assertSame(['doc_type' => ['note', 'deck_card', 'collective_page']], $tools['open_record']['enums']);
+		$this->assertTrue(ViewTools::isEntries($tools));
+	}
+
+	public function testAToolWithoutEnumsHasNoEnumsKey(): void {
+		$tools = ViewTools::fromListing([self::tool('open_document', self::viewerMeta(['files.read']))], self::URI);
+		$this->assertArrayNotHasKey('enums', $tools['open_document']);
+	}
+
+	public function testEnumValuesAreCappedInCount(): void {
+		$values = array_map(static fn (int $i): string => "v$i", range(1, 40));
+		$tool = new Tool('t', null, ['type' => 'object', 'properties' => ['kind' => ['enum' => $values]]], null, new ToolAnnotations(readOnlyHint: true), null, self::viewerMeta(['files.read']));
+		$this->assertCount(32, ViewTools::fromListing([$tool], self::URI)['t']['enums']['kind']);
+	}
+
+	public function testIsEntriesChecksTheEnumsShape(): void {
+		$entry = ['scopes' => 'files.read', 'write' => false, 'title' => 'T', 'params' => []];
+		$this->assertTrue(ViewTools::isEntries(['t' => $entry + ['enums' => ['doc_type' => ['note']]]]));
+		$this->assertFalse(ViewTools::isEntries(['t' => $entry + ['enums' => 'note']]));
+		$this->assertFalse(ViewTools::isEntries(['t' => $entry + ['enums' => ['doc_type' => [1]]]]));
+		$this->assertFalse(ViewTools::isEntries(['t' => $entry + ['enums' => [['note']]]]));
+	}
+
 	public function testArgumentNamesAreOnlyWellFormedNamesCappedInCount(): void {
 		$properties = ['ok_1' => [], 'has space' => [], '' => [], '7' => [], str_repeat('a', 65) => [], 'x.y' => []];
 		for ($i = 0; $i < 40; $i++) {

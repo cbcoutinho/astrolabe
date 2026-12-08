@@ -15,6 +15,10 @@ use OCP\EventDispatcher\IEventListener;
 use OCP\EventDispatcher\IWebhookCompatibleEvent;
 use OCP\Files\Events\Node\AbstractNodeEvent;
 use OCP\Files\Events\Node\AbstractNodesEvent;
+use OCP\Files\Events\Node\NodeCreatedEvent;
+use OCP\Files\Events\Node\NodeRenamedEvent;
+use OCP\Files\Events\Node\NodeWrittenEvent;
+use OCP\Files\Node;
 use OCP\IAppConfig;
 use OCP\IUserSession;
 use Psr\Log\LoggerInterface;
@@ -34,6 +38,15 @@ use Psr\Log\LoggerInterface;
  * @template-implements IEventListener<Event>
  */
 final class SyncEventListener implements IEventListener {
+	/**
+	 * The mount provider class of every Collectives mount (CollectiveMountPoint
+	 * passes it to core's MountPoint). Compared as a string: Collectives may
+	 * not be installed, and Astrolabe never loads its classes.
+	 */
+	public const COLLECTIVES_MOUNT_PROVIDER = 'OCA\\Collectives\\Mount\\MountProvider';
+	/** Fallback detection: the storage wrapper Collectives puts on a collective's folder. */
+	public const COLLECTIVES_STORAGE = 'OCA\\Collectives\\Mount\\CollectiveStorage';
+
 	/** @psalm-suppress PossiblyUnusedMethod — constructed via DI. */
 	public function __construct(
 		private IJobList $jobList,
@@ -59,23 +72,41 @@ final class SyncEventListener implements IEventListener {
 			return;
 		}
 
-		$user = $this->resolveUser($event);
-		if ($user === null) {
-			// The MCP ingress drops an envelope with a null user, so there is
-			// nothing to deliver. Common in contexts we can't attribute.
-			$this->logger->debug('Skipping sync event with no resolvable user', ['event_class' => $event::class]);
-			return;
-		}
-
 		// Build the envelope and enqueue delivery. This runs synchronously on the
 		// triggering file/tag operation's request, so it must never throw: a bug
-		// in envelope-building or a transient IJobList::add() failure would
-		// otherwise turn a routine file save into a 500 — the exact failure the
-		// async QueuedJob design exists to prevent. Fail closed: log and drop the
-		// event (the MCP polling scanner reconciles anything not delivered).
+		// in envelope-building, in Collectives mount detection, or a transient
+		// IJobList::add() failure would otherwise turn a routine file save into
+		// a 500 — the exact failure the async QueuedJob design exists to prevent.
+		// Fail closed: log and drop the event (the MCP polling scanner
+		// reconciles anything not delivered).
 		try {
+			// The Collectives marker goes on before the preset loop, so it is
+			// present whichever enabled preset matches first (files_sync also
+			// covers a page write, and would otherwise deliver it unmarked).
+			$collective = null;
+			if (in_array(WebhookPresets::COLLECTIVES_PRESET_ID, $enabledPresets, true)) {
+				try {
+					$collective = $this->collectiveMarker($event);
+				} catch (\Throwable $e) {
+					// Unmarked, the event still reaches any other preset that
+					// matches it (files_sync); the scanner picks the page up.
+					$this->logger->debug('Could not tell whether a node is on a Collectives mount', ['error' => $e->getMessage()]);
+				}
+			}
+
+			$user = $collective !== null ? $this->resolveActingUser($event) : $this->resolveUser($event);
+			if ($user === null) {
+				// The MCP ingress drops an envelope with a null user, so there is
+				// nothing to deliver. Common in contexts we can't attribute.
+				$this->logger->debug('Skipping sync event with no resolvable user', ['event_class' => $event::class]);
+				return;
+			}
+
 			$eventData = $event->getWebhookSerializable();
 			$eventData['class'] = $event::class;
+			if ($collective !== null) {
+				$eventData['collective'] = $collective;
+			}
 			$envelope = [
 				'event' => $eventData,
 				'user' => $user,
@@ -125,7 +156,98 @@ final class SyncEventListener implements IEventListener {
 	}
 
 	/**
-	 * Resolve the uid + display name the document belongs to.
+	 * The `event.collective` marker for a create or write whose node, or a
+	 * rename whose target, lies on a Collectives mount; null for anything else,
+	 * including every delete event.
+	 *
+	 * Detection uses the mount's provider class, which every collective's
+	 * mount reports, and falls back to the storage wrapper class. The
+	 * collective id is the mount's folder id (Collectives mounts a collective's
+	 * folder under the collective's own id); it is left out when unreadable or
+	 * not a positive integer, and the MCP server then resolves it.
+	 *
+	 * @return array{source: string, id?: int}|null
+	 * @psalm-suppress ArgumentTypeCoercion CollectiveStorage is another app's class, named by string
+	 */
+	private function collectiveMarker(Event $event): ?array {
+		if ($event instanceof NodeRenamedEvent) {
+			$node = $event->getTarget();
+		} elseif ($event instanceof NodeCreatedEvent || $event instanceof NodeWrittenEvent) {
+			$node = $event->getNode();
+		} else {
+			return null;
+		}
+
+		$mount = $node->getMountPoint();
+		// The storage check is a fallback for Collectives versions whose mounts
+		// do not report the mount provider class.
+		if ($mount->getMountProvider() !== self::COLLECTIVES_MOUNT_PROVIDER
+			&& !$node->getStorage()->instanceOfStorage(self::COLLECTIVES_STORAGE)) {
+			return null;
+		}
+
+		$marker = ['source' => WebhookPresets::COLLECTIVES_MARKER_SOURCE];
+		try {
+			/** @psalm-suppress MixedAssignment the folder id is read from another app's mount class */
+			$id = method_exists($mount, 'getFolderId') ? $mount->getFolderId() : null;
+			if (is_int($id) && $id > 0) {
+				$marker['id'] = $id;
+			}
+		} catch (\Throwable $e) {
+			$this->logger->debug('Could not read the collective id of a Collectives mount', ['error' => $e->getMessage()]);
+		}
+		return $marker;
+	}
+
+	/**
+	 * The member who changed a Collectives page: the session user, else the uid
+	 * segment of the node path (``/{uid}/files/...``, the mount as that member
+	 * sees it). Never the storage owner: a collective's storage is not owned by
+	 * the member editing it.
+	 *
+	 * @return array{uid: string, displayName: string}|null
+	 */
+	private function resolveActingUser(Event $event): ?array {
+		$sessionUser = $this->userSession->getUser();
+		if ($sessionUser !== null) {
+			return ['uid' => $sessionUser->getUID(), 'displayName' => $sessionUser->getDisplayName()];
+		}
+		$node = $this->eventNode($event);
+		return $node !== null ? $this->userFromPath($node) : null;
+	}
+
+	/** The node an event is about: a rename's target, or a single-node event's node. */
+	private function eventNode(Event $event): ?Node {
+		if ($event instanceof AbstractNodesEvent) {
+			return $event->getTarget();
+		}
+		if ($event instanceof AbstractNodeEvent) {
+			return $event->getNode();
+		}
+		return null;
+	}
+
+	/**
+	 * The first path segment of a node path is the uid (``/{uid}/files/...``).
+	 *
+	 * @return array{uid: string, displayName: string}|null
+	 */
+	private function userFromPath(Node $node): ?array {
+		try {
+			$segments = explode('/', ltrim($node->getPath(), '/'));
+			if ($segments[0] !== '') {
+				return ['uid' => $segments[0], 'displayName' => $segments[0]];
+			}
+		} catch (\Throwable $e) {
+			$this->logger->debug('Could not read node path for sync event', ['error' => $e->getMessage()]);
+		}
+		return null;
+	}
+
+	/**
+	 * Resolve the uid + display name the document belongs to. Used for every
+	 * event without the Collectives marker ({@see self::resolveActingUser()}
+	 * handles marked ones).
 	 *
 	 * Prefers the **node owner** over the acting session user for node-carrying
 	 * events (`AbstractNodeEvent`/`AbstractNodesEvent` — Files/Notes): these can
@@ -146,11 +268,7 @@ final class SyncEventListener implements IEventListener {
 	private function resolveUser(Event $event): ?array {
 		$node = null;
 		try {
-			if ($event instanceof AbstractNodesEvent) {
-				$node = $event->getTarget();
-			} elseif ($event instanceof AbstractNodeEvent) {
-				$node = $event->getNode();
-			}
+			$node = $this->eventNode($event);
 			$owner = $node?->getOwner();
 			if ($owner !== null) {
 				return ['uid' => $owner->getUID(), 'displayName' => $owner->getDisplayName()];
@@ -166,17 +284,6 @@ final class SyncEventListener implements IEventListener {
 
 		// Last resort: the first path segment of a node path is the owner uid
 		// (``/{uid}/files/...``). Only meaningful for node events.
-		if ($node !== null) {
-			try {
-				$segments = explode('/', ltrim($node->getPath(), '/'));
-				if ($segments[0] !== '') {
-					return ['uid' => $segments[0], 'displayName' => $segments[0]];
-				}
-			} catch (\Throwable $e) {
-				$this->logger->debug('Could not read node path for sync event', ['error' => $e->getMessage()]);
-			}
-		}
-
-		return null;
+		return $node !== null ? $this->userFromPath($node) : null;
 	}
 }

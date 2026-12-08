@@ -1092,4 +1092,147 @@ final class McpServerClientPactTest extends TestCase {
 		$this->assertArrayNotHasKey('error', $result);
 		$this->assertSame('queued', $result['status'] ?? null);
 	}
+
+	/**
+	 * Collectives sync (collectives_sync preset): a page saved as a file into a
+	 * collective's folder is delivered with the ``event.collective`` marker
+	 * (``source: "collectives"``, plus the collective ``id`` when the mount
+	 * exposes it). The MCP server maps a marked ``.md`` event to a
+	 * ``collective_page`` index task and says so in its acknowledgement.
+	 *
+	 * Unlike the Notes interaction above, these run under a provider state, so
+	 * the provider verifies them with a configured webhook ingress.
+	 */
+	public function testSendsAMarkedCollectivesPageWriteWithItsCollectiveId(): void {
+		$matcher = new Matcher();
+		$this->assertCollectivesDeliveryQueued(
+			'a marked Collectives page write with its collective id',
+			[
+				'node' => [
+					'id' => $matcher->integer(148),
+					'path' => $matcher->like('/dana/files/Collectives/Field Guide/Tide tables.md'),
+				],
+				'collective' => [
+					'source' => 'collectives',
+					'id' => $matcher->integer(7),
+				],
+				'class' => 'OCP\\Files\\Events\\Node\\NodeWrittenEvent',
+			],
+			[
+				'node' => ['id' => 148, 'path' => '/dana/files/Collectives/Field Guide/Tide tables.md'],
+				'collective' => ['source' => 'collectives', 'id' => 7],
+				'class' => 'OCP\\Files\\Events\\Node\\NodeWrittenEvent',
+			],
+			'148',
+		);
+	}
+
+	public function testSendsAMarkedCollectivesPageCreateWithoutACollectiveId(): void {
+		$matcher = new Matcher();
+		$this->assertCollectivesDeliveryQueued(
+			'a marked Collectives page create without a collective id',
+			[
+				'node' => [
+					'id' => $matcher->integer(149),
+					'path' => $matcher->like('/dana/files/Collectives/Field Guide/Mooring knots.md'),
+				],
+				'collective' => [
+					'source' => 'collectives',
+				],
+				'class' => 'OCP\\Files\\Events\\Node\\NodeCreatedEvent',
+			],
+			[
+				'node' => ['id' => 149, 'path' => '/dana/files/Collectives/Field Guide/Mooring knots.md'],
+				'collective' => ['source' => 'collectives'],
+				'class' => 'OCP\\Files\\Events\\Node\\NodeCreatedEvent',
+			],
+			'149',
+		);
+	}
+
+	public function testSendsAMarkedCollectivesPageRenameWithSourceAndTarget(): void {
+		$matcher = new Matcher();
+		$this->assertCollectivesDeliveryQueued(
+			'a marked Collectives page rename with source and target',
+			[
+				'source' => [
+					'id' => $matcher->integer(148),
+					'path' => $matcher->like('/dana/files/Collectives/Field Guide/Tides.md'),
+				],
+				'target' => [
+					'id' => $matcher->integer(148),
+					'path' => $matcher->like('/dana/files/Collectives/Field Guide/Tide tables.md'),
+				],
+				'collective' => [
+					'source' => 'collectives',
+					'id' => $matcher->integer(7),
+				],
+				'class' => 'OCP\\Files\\Events\\Node\\NodeRenamedEvent',
+			],
+			[
+				'source' => ['id' => 148, 'path' => '/dana/files/Collectives/Field Guide/Tides.md'],
+				'target' => ['id' => 148, 'path' => '/dana/files/Collectives/Field Guide/Tide tables.md'],
+				'collective' => ['source' => 'collectives', 'id' => 7],
+				'class' => 'OCP\\Files\\Events\\Node\\NodeRenamedEvent',
+			],
+			'148',
+		);
+	}
+
+	/**
+	 * Pin one marked Collectives delivery: the envelope astrolabe sends, under
+	 * the provider state ``the webhook ingress is configured``, answered with a
+	 * queued ``collective_page`` index task.
+	 *
+	 * @param array<string, mixed> $eventMatcher the ``event`` body with matchers
+	 * @param array<string, mixed> $event the same ``event`` as the listener builds it
+	 */
+	private function assertCollectivesDeliveryQueued(string $description, array $eventMatcher, array $event, string $pageId): void {
+		$matcher = new Matcher();
+		$config = $this->mockServerConfig();
+
+		$request = (new ConsumerRequest())
+			->setMethod('POST')
+			->setPath('/webhooks/nextcloud')
+			->addHeader('Authorization', $matcher->regex('Bearer test-secret', 'Bearer .+'))
+			->addHeader('Content-Type', 'application/json')
+			->setBody([
+				'event' => $eventMatcher,
+				'user' => [
+					'uid' => $matcher->like('dana'),
+					'displayName' => $matcher->like('dana'),
+				],
+				'time' => $matcher->integer(1720000000),
+			]);
+
+		$response = (new ProviderResponse())
+			->setStatus(200)
+			->addHeader('Content-Type', 'application/json')
+			->setBody([
+				'status' => 'queued',
+				'doc_type' => 'collective_page',
+				'doc_id' => $matcher->like($pageId),
+				'operation' => 'index',
+			]);
+
+		$builder = new InteractionBuilder($config);
+		$builder
+			->given('the webhook ingress is configured')
+			->uponReceiving($description)
+			->with($request)
+			->willRespondWith($response);
+
+		$envelope = [
+			'event' => $event,
+			'user' => ['uid' => 'dana', 'displayName' => 'dana'],
+			'time' => 1720000000,
+		];
+		$result = $this->clientForWithWebhookSecret($config, 'test-secret')->sendSyncEvent($envelope);
+
+		$this->assertTrue($builder->verify(), 'Pact consumer verification failed');
+		$this->assertArrayNotHasKey('error', $result);
+		$this->assertSame('queued', $result['status'] ?? null);
+		$this->assertSame('collective_page', $result['doc_type'] ?? null);
+		$this->assertSame($pageId, $result['doc_id'] ?? null);
+	}
 }
