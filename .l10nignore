@@ -1,0 +1,13 @@
+js/
+css/
+assets/
+vendor/
+vendor-bin/
+node_modules/
+website/
+docs/
+tests/
+examples/
+screenshots/
+adr/
+scripts/

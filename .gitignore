@@ -24,3 +24,6 @@ playwright-report/
 # Pact (ADR-029) — generated consumer pacts are published to the broker, not committed
 tests/contract/pacts/
 
+
+# Nextcloud translation bot working directory (.tx/config); the bot commits only l10n/
+translationfiles/
