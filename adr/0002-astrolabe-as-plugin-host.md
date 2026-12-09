@@ -69,15 +69,26 @@ it.
   that carry `_meta.ui.resourceUri` and `nextcloud-mcp/launch`. It is cached
   like today's per-view listing, and reaches the page in initial state, so
   there is no loading window (ADR-0001 §2).
+- **"Is this the view's launch tool?" has one answer, used everywhere.** A
+  tool is a view's launch tool when it carries `nextcloud-mcp/launch` and its
+  `_meta.ui.resourceUri` is that view. Today `LAUNCH_TOOLS` answers this in two
+  places, and both switch to the new rule:
+  - finding views to offer (this section and §2);
+  - minting scopes: `ViewTools::scopesFor()` gives the launch tool the union of
+    the scopes of the view's tools listed for the user, so its result's `can`
+    flags describe the whole view. A plugin launch tool gets that union too;
+    without it, a plugin view would open with `can` flags narrower than the
+    user's grant.
 - The per-view tool listing (`forView`) and the relay's allowlist stay as they
-  are. Only *finding* views changes.
-- **Older servers** don't publish `launch`. The fallback is decided per
-  listing, with no version check: when no tool in the listing carries
-  `nextcloud-mcp/launch`, `LAUNCH_TOOLS` produces the same entries for the
-  document and record viewers. The map is deleted later, in a release whose
-  `BREAKING CHANGE:` footer names the first server version that publishes
-  `launch` on core's tools (the CHANGELOG entry is the contract, as in
-  `CLAUDE.md`).
+  are.
+- **Older servers** don't publish `launch`. The fallback is decided **per
+  view URI**, with no version check: for a URI in `LAUNCH_TOOLS` whose listed
+  tools carry no `nextcloud-mcp/launch`, the map's entry is the launch tool,
+  for both finding and minting. This also covers a server with an older core
+  and a newer plugin: the plugin's views resolve by `launch`, core's by the
+  map. The map is deleted later, in a release whose `BREAKING CHANGE:` footer
+  names the first server version that publishes `launch` on core's tools (the
+  CHANGELOG entry is the contract, as in `CLAUDE.md`).
 - A launch entry with malformed metadata is skipped, logged once per listing,
   and never breaks the page.
 
@@ -110,7 +121,9 @@ it.
   and reloaded. On load the tool must still be listed; otherwise the page shows
   "This feature is not available on this server" and nothing else.
 - A view in page mode gets the same host capabilities, relay and confirmation
-  dialog as in the modal (ADR-0001 §5). Opening another view from it, such as
+  dialog as in the modal (ADR-0001 §5). Its launch call goes through the same
+  relay (`McpAppController::callTool`) with the current user's token, minted by
+  `scopesFor()` as the union of §1; page mode adds no other token path. Opening another view from it, such as
   the case view opening a document in the redaction viewer, uses the modal.
 
 ### 4. Rendering server-provided labels and icons
@@ -127,10 +140,14 @@ it.
 
 In two releases, so that a customer is never left without SAR:
 
-1. **Release N: hide when replaced.** When the listing contains a `navigation`
-   launch tool from the SAR plugin, Astrolabe hides its
+1. **Release N: hide when replaced.** When the listing **for this user**
+   contains a `navigation` launch tool from the SAR plugin, Astrolabe hides its
    native SAR section, the case sidebar and the case-search path. The plugin's
-   view takes their place. Against a server that serves the SAR REST API but
+   view takes their place. The listing is made with the user's own token and
+   omits tools whose scopes it lacks, so a user without the SAR scopes doesn't
+   get the view, and keeps the native UI for as long as the server still
+   serves the SAR REST API; that UI's calls are refused for the same missing
+   scopes, as they are today. Against a server that serves the SAR REST API but
    not the views, the native UI stays exactly as it is today.
 
    *Why the `sar_` prefix identifies the SAR plugin.* ADR-044 §2 makes every
@@ -169,9 +186,10 @@ Per `tests/README.md`, each check in the cheapest tier:
   including the required-argument rule, and the label and icon rules of §4
   with generated hostile strings.
 - **Contract (Pact):** Astrolabe's consumer pact for the MCP JSON-RPC surface
-  covers `nextcloud-mcp/launch` on core's launch tools. In step 2 of §5, the
-  SAR REST interactions are removed from the provider pact against
-  `nextcloud-mcp-server`.
+  covers `nextcloud-mcp/launch` on core's launch tools. The SAR REST
+  interactions leave Astrolabe's consumer pact in step 2 of §5. The server
+  drops their provider states only after that, so verification never runs
+  against a pact that still expects routes the server removed.
 - **e2e (Playwright),** using stubbed listings (`page.route`, as in ADR-0001),
   so no test depends on a server image with plugins:
 
@@ -186,7 +204,8 @@ Per `tests/README.md`, each check in the cheapest tier:
 ## Rollout
 
 1. **Generic launch entries** (card #2260, after board 12 #1778): §1, §2 and §4,
-   with the `LAUNCH_TOOLS` fallback. No user-visible change against current
+   including `scopesFor()`'s launch-tool check, with the per-URI
+   `LAUNCH_TOOLS` fallback. No user-visible change against current
    servers.
 2. **Full-page mode** (card #2260): §3.
 3. **Hide the native SAR UI when replaced** (card #2263, §5 step 1). Ships once
