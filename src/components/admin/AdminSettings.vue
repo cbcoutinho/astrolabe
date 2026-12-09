@@ -129,7 +129,7 @@
 
 				<NcNoteCard v-else-if="!webhookSecretConfigured" type="warning">
 					<p><strong>{{ t('astrolabe', 'Webhook secret not configured') }}</strong></p>
-					<p>{{ t('astrolabe', 'Set the “Webhook shared secret” in the MCP server connection settings above to match the MCP server’s WEBHOOK_SECRET. Until then, change events cannot be delivered and the MCP server relies on periodic polling.') }}</p>
+					<p>{{ t('astrolabe', 'Set the "Webhook shared secret" in the MCP server connection settings above to match the MCP server\'s WEBHOOK_SECRET. Until then, change events cannot be delivered and the MCP server relies on periodic polling.') }}</p>
 				</NcNoteCard>
 
 				<div v-if="webhooksLoading" class="loading-indicator">
@@ -178,7 +178,7 @@
 					<NcNoteCard type="info" class="webhook-info">
 						<p><strong>{{ t('astrolabe', 'How sync works') }}</strong></p>
 						<ul>
-							<li>{{ t('astrolabe', 'Enable a preset to start delivering that app’s change events to the MCP server') }}</li>
+							<li>{{ t('astrolabe', 'Enable a preset to start delivering that app\'s change events to the MCP server') }}</li>
 							<li>{{ t('astrolabe', 'When content changes in Nextcloud, Astrolabe delivers the change to the MCP server instantly') }}</li>
 							<li>{{ t('astrolabe', 'The MCP server updates its vector index in real-time for semantic search') }}</li>
 							<li>{{ t('astrolabe', 'Disable a preset to stop delivering updates for that app') }}</li>
@@ -189,7 +189,7 @@
 						<p><strong>{{ t('astrolabe', 'Requirements') }}</strong></p>
 						<ul>
 							<li>{{ t('astrolabe', 'The MCP server must be reachable from your Nextcloud instance') }}</li>
-							<li>{{ t('astrolabe', 'The webhook shared secret above must match the MCP server’s WEBHOOK_SECRET') }}</li>
+							<li>{{ t('astrolabe', 'The webhook shared secret above must match the MCP server\'s WEBHOOK_SECRET') }}</li>
 							<li>{{ t('astrolabe', 'Each user must have background indexing provisioned so the MCP server can index their content (see Personal Settings)') }}</li>
 						</ul>
 					</NcNoteCard>

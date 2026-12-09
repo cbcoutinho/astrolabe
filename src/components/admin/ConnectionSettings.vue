@@ -1,7 +1,7 @@
 <template>
 	<NcSettingsSection
 		:name="t('astrolabe', 'MCP server connection')"
-		:description="t('astrolabe', 'Astrolabe authenticates to the MCP server on behalf of the current session user. With the oidc app (Nextcloud is the identity provider) it mints a short-lived JWT for the OIDC client below. With the user_oidc app (sign-in through an external identity provider such as Keycloak) it uses the user’s own token from that provider.')"
+		:description="t('astrolabe', 'Astrolabe authenticates to the MCP server on behalf of the current session user. With the oidc app (Nextcloud is the identity provider) it mints a short-lived JWT for the OIDC client below. With the user_oidc app (sign-in through an external identity provider such as Keycloak) it uses the user\'s own token from that provider.')"
 		docUrl="https://docs.astrolabecloud.com/getting-started/setup">
 		<form class="connection-settings" @submit.prevent="save">
 			<!-- type="text", never "url": a url input strips leading/trailing
@@ -28,7 +28,7 @@
 				:placeholder="secretConfigured ? t('astrolabe', 'Configured — leave blank to keep') : t('astrolabe', 'Not configured')"
 				:error="errors.webhookSecret !== ''"
 				:aria-invalid="errors.webhookSecret !== '' ? 'true' : undefined"
-				:helperText="errors.webhookSecret || t('astrolabe', 'Must match the MCP server’s WEBHOOK_SECRET. Sent as a bearer token, so use an https:// server URL. The stored value is never displayed.')"
+				:helperText="errors.webhookSecret || t('astrolabe', 'Must match the MCP server\'s WEBHOOK_SECRET. Sent as a bearer token, so use an https:// server URL. The stored value is never displayed.')"
 				autocomplete="new-password"
 				@update:modelValue="serverErrors.webhookSecret = ''" />
 

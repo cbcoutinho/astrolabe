@@ -173,7 +173,7 @@ export default {
 
 	mounted() {
 		if (this.record ? !(Number.isInteger(this.record.docId) && typeof this.record.docType === 'string') : !Number.isInteger(this.fileId)) {
-			this.error = t('astrolabe', 'This result has no id to open.')
+			this.error = t('astrolabe', 'This result has no ID to open.')
 			return
 		}
 		if (this.inline) {
