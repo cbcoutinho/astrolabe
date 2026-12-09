@@ -6,7 +6,9 @@ Proposed — 2026-12-09. Tracked on Deck board 149, *Plugin Platform & Add-ons*,
 card #2258 (with #2260 and #2263 for the work).
 
 **Companion to** nextcloud-mcp-server ADR-044, *Plugins: server, UI and
-distribution* (`docs/ADR-044-plugin-platform.md` in that repo). It follows the
+distribution* (`docs/ADR-044-plugin-platform.md` in that repo, proposed in
+cbcoutinho/nextcloud-mcp-server#2122). It depends on that ADR's contract and
+stays Proposed until ADR-044 is accepted. It follows the
 split of ADR-0001 and ADR-043:
 
 - **ADR-044 owns:** the Plugin protocol, the `nextcloud-mcp/launch` key and its
@@ -69,10 +71,13 @@ it.
   there is no loading window (ADR-0001 §2).
 - The per-view tool listing (`forView`) and the relay's allowlist stay as they
   are. Only *finding* views changes.
-- **Older servers** don't publish `launch`. For them, `LAUNCH_TOOLS` stays as a
-  fallback that produces the same entries for the document and record viewers.
-  It is deleted once a server release with `launch` on core's tools is the
-  oldest Astrolabe supports.
+- **Older servers** don't publish `launch`. The fallback is decided per
+  listing, with no version check: when no tool in the listing carries
+  `nextcloud-mcp/launch`, `LAUNCH_TOOLS` produces the same entries for the
+  document and record viewers. The map is deleted later, in a release whose
+  `BREAKING CHANGE:` footer names the first server version that publishes
+  `launch` on core's tools (the CHANGELOG entry is the contract, as in
+  `CLAUDE.md`).
 - A launch entry with malformed metadata is skipped, logged once per listing,
   and never breaks the page.
 
@@ -81,10 +86,15 @@ it.
 | Placement | In Astrolabe |
 |---|---|
 | `navigation` | An entry in the app navigation, below the built-in sections (Semantic Search, Index Status), that opens the view full page (§3) |
-| `file_action` | On a file result: core's `open_document` stays the single "Open" action that `chooseViewer()` decides (ADR-0001 §2). Other file actions go in the result's action menu, filtered by `applies_to.mime_types` |
+| `file_action` | On a file result: core's `open_document` stays the single "Open" action that `chooseViewer()` decides (ADR-0001 §2). Other file actions go in the result's action menu, filtered by `applies_to.mime_types` (below) |
 | `record_action` | On a non-file result: `open_record` stays "Open" (ADR-0001 §2 rule 1). Others go in the action menu, filtered by `applies_to.doc_types` |
 | anything else | Ignored |
 
+- **Filters.** `applies_to.mime_types` entries match a result's MIME type
+  case-insensitively, either exactly (`application/pdf`) or by a `type/*`
+  wildcard (`image/*`). No other wildcard form is accepted; an entry that is
+  neither is ignored. An absent or empty `applies_to` list matches every item.
+  `applies_to.doc_types` entries match exactly.
 - Navigation entries are ordered by plugin name, then label, so the order is
   stable across reloads.
 - A launch tool whose required arguments Astrolabe cannot supply is not
@@ -118,10 +128,19 @@ it.
 In two releases, so that a customer is never left without SAR:
 
 1. **Release N: hide when replaced.** When the listing contains a `navigation`
-   launch tool from the SAR plugin (name prefix `sar_`), Astrolabe hides its
+   launch tool from the SAR plugin, Astrolabe hides its
    native SAR section, the case sidebar and the case-search path. The plugin's
    view takes their place. Against a server that serves the SAR REST API but
    not the views, the native UI stays exactly as it is today.
+
+   *Why the `sar_` prefix identifies the SAR plugin.* ADR-044 §2 makes every
+   plugin tool start with `<plugin name>_`, rejects at startup two installed
+   plugins with the same name, and reserves unprefixed names for core. On one
+   server, `sar_…` tools can therefore only come from the plugin named `sar`.
+   A third party could still publish its own plugin named `sar`, but only an
+   operator who installs it instead of ours gets it, and then that plugin is
+   the server's SAR. Hiding the native UI in favour of it is the intended
+   behaviour.
 2. **Release N+1 or later: delete.** Once a server release with the SAR views
    is the oldest that SAR customers run, the native code goes, with a
    `BREAKING CHANGE:` footer naming that version:
