@@ -42,9 +42,9 @@ final class McpAppControllerTest extends TestCase {
 
 	private const ID = 'abcdefghijklmnopqrstuvwx';
 	private const URI = 'ui://nextcloud-mcp/document-viewer.html';
-	/** What the server publishes for the viewer today (ViewTools::forView). */
+	/** What a server before the SAR plugin publishes for the viewer (ViewTools::forView). */
 	private const VIEW_TOOLS = [
-		'open_document' => ['scopes' => 'files.read', 'write' => false, 'title' => 'Open Document', 'params' => []],
+		'open_document' => ['scopes' => 'files.read', 'write' => false, 'title' => 'Open Document', 'params' => ['file_id', 'redact_text', 'review']],
 		'preview_changes' => ['scopes' => 'files.read', 'write' => false, 'title' => 'Preview Changes', 'params' => []],
 		'apply_changes' => ['scopes' => 'files.read files.write', 'write' => true, 'title' => 'Save a Changed Copy', 'params' => []],
 	];
@@ -297,6 +297,23 @@ final class McpAppControllerTest extends TestCase {
 		$this->assertSame([['open_document', ['file_id' => 7]]], $this->calls);
 	}
 
+	/** A server whose open_document no longer redacts (nextcloud-mcp-server with the SAR plugin). */
+	public function testAToolWithoutRedactTextGetsNoProposalAndNothingInjected(): void {
+		$tools = self::VIEW_TOOLS;
+		$tools['open_document']['params'] = ['file_id', 'chunk_index'];
+		$this->documentTools = $tools;
+		$id = $this->proposals->store('alice', 7, ['Jane Doe']);
+
+		$this->controller->callTool('open_document', [
+			'file_id' => 7,
+			'proposal' => $id,
+			'redact_text' => ['injected'],
+			'review' => ['heading' => 'injected'],
+		], self::URI);
+
+		$this->assertSame([['open_document', ['file_id' => 7]]], $this->calls);
+	}
+
 	public function testAnotherUsersOrFilesProposalOpensWithoutRegions(): void {
 		$this->proposals->store('bob', 7, ['bob secret']);
 		$this->controller->callTool('open_document', ['file_id' => 7, 'proposal' => self::ID], self::URI);
@@ -311,9 +328,10 @@ final class McpAppControllerTest extends TestCase {
 	}
 
 	public function testOtherToolsPassArgumentsThrough(): void {
-		$this->controller->callTool('preview_changes', ['file_id' => 7, 'redact_text' => ['x']], self::URI);
+		$this->controller->callTool('preview_changes', ['file_id' => 7, 'etag' => 'e1', 'redact_text' => ['x']], self::URI);
 
-		$this->assertSame([['preview_changes', ['file_id' => 7, 'redact_text' => ['x']]]], $this->calls);
+		// Only a proposal ever supplies redact_text, so a tool without it never gets one.
+		$this->assertSame([['preview_changes', ['file_id' => 7, 'etag' => 'e1']]], $this->calls);
 	}
 
 	public function testViewCspDefaultsToNothingExternal(): void {
