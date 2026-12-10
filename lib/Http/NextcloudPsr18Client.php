@@ -6,6 +6,7 @@ namespace OCA\Astrolabe\Http;
 
 use GuzzleHttp\Psr7\Response;
 use OCP\Http\Client\IClient;
+use OCP\IConfig;
 use Psr\Http\Client\ClientInterface;
 use Psr\Http\Message\RequestInterface;
 use Psr\Http\Message\ResponseInterface;
@@ -24,6 +25,7 @@ use Psr\Http\Message\ResponseInterface;
 class NextcloudPsr18Client implements ClientInterface {
 	public function __construct(
 		private IClient $client,
+		private ?IConfig $config = null,
 	) {
 	}
 
@@ -39,6 +41,9 @@ class NextcloudPsr18Client implements ClientInterface {
 			'http_errors' => false,
 		];
 
+		if ($this->config !== null) {
+			$options += LocalMcpServerAccess::optionsFor($this->config, (string)$request->getUri());
+		}
 		$body = (string)$request->getBody();
 		if ($body !== '') {
 			$options['body'] = $body;
