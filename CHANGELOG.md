@@ -25,6 +25,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Requires external MCP server deployment
 - See documentation for setup: https://github.com/cbcoutinho/nextcloud-mcp-server
 
+## v0.60.0 (2026-12-10)
+
+### Feat
+
+- **assistant**: open a plugin view's launch tool from the chat
+- **mcp-app**: offer server-advertised file_action launch tools
+
+### Fix
+
+- **mcp-app**: one failing plugin view no longer hides the others' launch tools
+- **mcp-app**: pass other tools' arguments through untouched
+- **mcp-app**: add a stored proposal only to a tool that takes redact_text
+
 ## v0.59.1 (2026-12-09)
 
 ### Fix
