@@ -257,18 +257,20 @@ export function recordFocusMissed(focus, result) {
 /**
  * The launch entries from initial state (PageController's `mcpLaunchEntries`,
  * ViewTools::launchEntries()): server-advertised views beyond the built-in
- * ones, such as a plugin's redaction viewer (ADR-044 §3). Anything malformed
- * is dropped, so a bad entry offers nothing.
+ * ones, such as a plugin's redaction viewer (ADR-044 §3): a `file_action`
+ * opens a file in the view, a `navigation` entry is a page of its own in the
+ * app's navigation. Anything malformed is dropped, so a bad entry offers
+ * nothing. `icon` is the server's icon name, or '' (NAV_ICONS picks).
  *
  * @param {unknown} raw the initial state
- * @return {Array<{ uri: string, tool: string, label: string, mimeTypes: Set<string> }>}
+ * @return {Array<{ uri: string, tool: string, placement: string, label: string, icon: string, mimeTypes: Set<string> }>}
  */
 export function launchEntries(raw) {
 	if (!Array.isArray(raw)) {
 		return []
 	}
 	return raw.filter((e) => e && typeof e === 'object'
-		&& e.placement === 'file_action'
+		&& (e.placement === 'file_action' || e.placement === 'navigation')
 		&& typeof e.uri === 'string' && e.uri.startsWith('ui://')
 		&& typeof e.tool === 'string' && e.tool !== ''
 		&& typeof e.label === 'string' && e.label !== ''
@@ -276,7 +278,9 @@ export function launchEntries(raw) {
 		.map((e) => ({
 			uri: e.uri,
 			tool: e.tool,
+			placement: e.placement,
 			label: e.label,
+			icon: typeof e.icon === 'string' ? e.icon : '',
 			mimeTypes: new Set(e.mime_types.filter((m) => typeof m === 'string').map((m) => m.toLowerCase())),
 		}))
 }
@@ -296,5 +300,5 @@ export function launchesFor(result, entries) {
 		return []
 	}
 	const mime = isPdf(result) ? 'application/pdf' : mimeType(result)
-	return entries.filter((e) => e.mimeTypes.has(mime))
+	return entries.filter((e) => e.placement === 'file_action' && e.mimeTypes.has(mime))
 }

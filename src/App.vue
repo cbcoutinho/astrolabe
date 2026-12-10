@@ -20,6 +20,18 @@
 					</template>
 				</NcAppNavigationItem>
 
+				<!-- Server-advertised pages (ADR-044 §3), e.g. a plugin's. -->
+				<NcAppNavigationItem
+					v-for="entry in navEntries"
+					:key="entry.uri"
+					:name="entry.label"
+					:active="activeSection === 'view:' + entry.uri"
+					@click="openNavEntry(entry)">
+					<template #icon>
+						<component :is="navIcon(entry.icon)" :size="20" />
+					</template>
+				</NcAppNavigationItem>
+
 				<NcAppNavigationItem
 					v-if="sarAvailable"
 					:name="t('astrolabe', 'Subject Access Request')"
@@ -231,6 +243,13 @@
 					@activate="activateSarCase" />
 			</div>
 
+			<McpAppHost
+				v-if="activeNav"
+				:key="activeNav.uri"
+				page
+				:launch="{ uri: activeNav.uri, tool: activeNav.tool, label: activeNav.label }"
+				:agentAvailable="agentAvailable" />
+
 			<!-- Index Status Section -->
 			<IndexStatus v-show="activeSection === 'status'" ref="indexStatus" />
 		</NcAppContent>
@@ -277,11 +296,18 @@ import NcCounterBubble from '@nextcloud/vue/components/NcCounterBubble'
 import NcEmptyContent from '@nextcloud/vue/components/NcEmptyContent'
 import NcLoadingIcon from '@nextcloud/vue/components/NcLoadingIcon'
 import NcNoteCard from '@nextcloud/vue/components/NcNoteCard'
+import Basket from 'vue-material-design-icons/BasketOutline.vue'
+import Briefcase from 'vue-material-design-icons/BriefcaseOutline.vue'
 import ChartBox from 'vue-material-design-icons/ChartBox.vue'
+import Clipboard from 'vue-material-design-icons/ClipboardTextOutline.vue'
 import Cog from 'vue-material-design-icons/Cog.vue'
+import FileDocument from 'vue-material-design-icons/FileDocumentOutline.vue'
+import Folder from 'vue-material-design-icons/FolderOutline.vue'
 import Magnify from 'vue-material-design-icons/Magnify.vue'
 import PlaylistPlus from 'vue-material-design-icons/PlaylistPlus.vue'
+import Puzzle from 'vue-material-design-icons/PuzzleOutline.vue'
 import ShieldAccount from 'vue-material-design-icons/ShieldAccount.vue'
+import ShieldLock from 'vue-material-design-icons/ShieldLockOutline.vue'
 import IndexStatus from './components/IndexStatus.vue'
 import McpAppHost from './components/McpAppHost.vue'
 import SarCasePanel from './components/SarCasePanel.vue'
@@ -299,6 +325,18 @@ import { appFocus, chooseViewer, launchEntries, launchesFor, listing, parseLink,
 // Per user: a shared browser profile must not carry one user's case to another.
 const ACTIVE_SAR_CASE_KEY = `astrolabe.activeSarCase.${getCurrentUser()?.uid ?? ''}`
 // Case items per request: the MCP server's maximum page.
+// The icons a server-advertised page may name: a fixed set, so a server never
+// chooses what the page loads. Anything else gets the puzzle piece.
+const NAV_ICONS = {
+	'basket-outline': Basket,
+	'briefcase-outline': Briefcase,
+	'clipboard-text-outline': Clipboard,
+	'file-document-outline': FileDocument,
+	'folder-outline': Folder,
+	'puzzle-outline': Puzzle,
+	'shield-account': ShieldAccount,
+	'shield-lock-outline': ShieldLock,
+}
 const SAR_PAGE = 1000
 // MAX_ITEMS_PER_CALL on the MCP server's /sar/cases/{id}/items.
 const SAR_ITEMS_PER_CALL = 1000
@@ -454,8 +492,11 @@ export default {
 			// remembers which one is active. While it is open, searches run
 			// through it (logged with their filters, one row per document,
 			// paged) and "Add to SAR" writes to it. `sarCaseKeys`
-			// ("doc_type:doc_id") marks results already in it.
-			sarAvailable: appConfig.sarAvailable === true,
+			// ("doc_type:doc_id") marks results already in it. A server whose
+			// SAR plugin offers its own page (ui://sar/…) replaces all of it.
+			sarAvailable: appConfig.sarAvailable === true
+				&& !launchEntries(appConfig.mcpLaunchEntries).some((e) => e.placement === 'navigation' && e.uri.startsWith('ui://sar/')),
+
 			activeSarCase: readActiveSarCase(),
 			sarCaseKeys: [],
 			sarCaseState: null,
@@ -472,6 +513,15 @@ export default {
 	},
 
 	computed: {
+		navEntries() {
+			return this.launchEntries.filter((e) => e.placement === 'navigation')
+		},
+
+		// The server-advertised page shown, or undefined.
+		activeNav() {
+			return this.navEntries.find((e) => this.activeSection === 'view:' + e.uri)
+		},
+
 		// Searches run through the active case only while it is open.
 		sarCollecting() {
 			return this.sarAvailable && this.activeSarCase !== null && this.sarCaseState === 'open'
@@ -602,6 +652,14 @@ export default {
 	},
 
 	watch: {
+		// Leaving a server-advertised page drops it from the URL.
+		activeSection(section) {
+			const params = new URLSearchParams(window.location.search)
+			if (!section.startsWith('view:') && params.has('app_view') && !params.has('app_file_id')) {
+				window.history.replaceState({}, '', window.location.pathname)
+			}
+		},
+
 		// Keep the chosen algorithm one that is offered: opening a case drops
 		// "Semantic", and the value sent must follow what the picker shows.
 		algorithmOptions(opts) {
@@ -668,9 +726,25 @@ export default {
 	},
 
 	methods: {
+		navIcon(name) {
+			return NAV_ICONS[name] ?? Puzzle
+		},
+
+		// Shown in the URL (?app_view=…), so the page can be reloaded and linked.
+		openNavEntry(entry) {
+			this.activeSection = 'view:' + entry.uri
+			window.history.replaceState({}, '', window.location.pathname + '?' + new URLSearchParams({ app_view: entry.uri }))
+		},
+
 		handleUrlParameters() {
 			// Parse URL parameters
 			const urlParams = new URLSearchParams(window.location.search)
+			// ?app_view=<uri> alone: a server-advertised page, if this user's listing has it.
+			const nav = urlParams.has('app_file_id') ? undefined : this.navEntries.find((e) => e.uri === urlParams.get('app_view'))
+			if (nav) {
+				this.activeSection = 'view:' + nav.uri
+				return
+			}
 			const link = parseLink(urlParams)
 			// ?app_file_id=<fileid>[&chunk_index=<n>]: a supported alias that opens
 			// the MCP App viewer directly. The reference widget and stored

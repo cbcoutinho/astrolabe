@@ -82,6 +82,9 @@ class ViewTools {
 	/** A launch label: plain text, as the server validates it. */
 	private const LABEL_PATTERN = '/^[^\x00-\x1f<>]{1,40}\z/u';
 	/** A MIME type a file_action applies to, e.g. application/pdf. */
+	/** A Material Design Icons name, as the server publishes it; never a URL or markup. */
+	private const ICON_PATTERN = '/^[a-z0-9]+(-[a-z0-9]+)*\z/';
+	private const MAX_ICON = 64;
 	private const MIME_PATTERN = '/^[a-z0-9][a-z0-9.+-]{0,63}\/[a-z0-9][a-z0-9.+-]{0,63}\z/';
 	/** Most launchable views offered: each costs a listing per page load. */
 	private const MAX_VIEWS = 16;
@@ -95,13 +98,13 @@ class ViewTools {
 		private LoggerInterface $logger,
 	) {
 		// Bump the version when the entry shape changes; isEntries() drops a stale one anyway.
-		$this->cache = $cacheFactory->createDistributed('astrolabe-mcp-app-tools-v4');
+		$this->cache = $cacheFactory->createDistributed('astrolabe-mcp-app-tools-v5');
 	}
 
 	/**
 	 * Name => what calling it needs, for the tools `$uri` may call as `$userId`.
 	 *
-	 * @return array<string, array{scopes: string, write: bool, title: string, params: list<string>, enums?: array<string, list<string>>, launch?: array{placement: string, label: string, mime_types: list<string>}}>
+	 * @return array<string, array{scopes: string, write: bool, title: string, params: list<string>, enums?: array<string, list<string>>, launch?: array{placement: string, label: string, icon: string, mime_types: list<string>}}>
 	 * @throws \Throwable when the MCP server cannot be reached; nothing is cached then
 	 */
 	public function forView(string $userId, string $uri): array {
@@ -140,7 +143,7 @@ class ViewTools {
 	 * scopes is left out (fail closed): there is no token to mint for it.
 	 *
 	 * @param array<array-key, Tool> $listed
-	 * @return array<string, array{scopes: string, write: bool, title: string, params: list<string>, enums?: array<string, list<string>>, launch?: array{placement: string, label: string, mime_types: list<string>}}>
+	 * @return array<string, array{scopes: string, write: bool, title: string, params: list<string>, enums?: array<string, list<string>>, launch?: array{placement: string, label: string, icon: string, mime_types: list<string>}}>
 	 */
 	public static function fromListing(array $listed, string $uri): array {
 		$tools = [];
@@ -192,7 +195,7 @@ class ViewTools {
 	 * tool is offered only when the user could call it. A view whose listing
 	 * fails is left out, so one broken plugin view does not hide the others.
 	 *
-	 * @return list<array{uri: string, tool: string, placement: string, label: string, mime_types: list<string>, params: list<string>}>
+	 * @return list<array{uri: string, tool: string, placement: string, label: string, icon: string, mime_types: list<string>, params: list<string>}>
 	 * @throws \Throwable when the MCP server cannot be reached
 	 */
 	public function launchEntries(string $userId): array {
@@ -266,11 +269,12 @@ class ViewTools {
 
 	/**
 	 * A tool's published launch, or null when it has none or any part is
-	 * malformed. This host offers file_action only; a file_action without
-	 * MIME types applies to no file.
+	 * malformed. This host offers file_action and navigation; a file_action
+	 * without MIME types applies to no file, and navigation applies to none.
+	 * `icon` is '' when absent or malformed: the page then uses its default.
 	 *
 	 * @param array<array-key, mixed>|null $meta
-	 * @return array{placement: string, label: string, mime_types: list<string>}|null
+	 * @return array{placement: string, label: string, icon: string, mime_types: list<string>}|null
 	 */
 	public static function launch(?array $meta): ?array {
 		$launch = $meta[self::LAUNCH_META_KEY] ?? null;
@@ -279,11 +283,15 @@ class ViewTools {
 		}
 		$placement = $launch['placement'] ?? null;
 		$label = $launch['label'] ?? null;
-		if ($placement !== 'file_action'
+		if (!in_array($placement, ['file_action', 'navigation'], true)
 			|| !is_string($label) || preg_match(self::LABEL_PATTERN, $label) !== 1) {
 			return null;
 		}
-		$mimes = $launch['applies_to']['mime_types'] ?? [];
+		$icon = $launch['icon'] ?? '';
+		if (!is_string($icon) || strlen($icon) > self::MAX_ICON || preg_match(self::ICON_PATTERN, $icon) !== 1) {
+			$icon = '';
+		}
+		$mimes = $placement === 'file_action' ? $launch['applies_to']['mime_types'] ?? [] : [];
 		if (!self::isNameList($mimes) || count($mimes) > self::MAX_ENUM_VALUES) {
 			return null;
 		}
@@ -292,7 +300,7 @@ class ViewTools {
 				return null;
 			}
 		}
-		return ['placement' => $placement, 'label' => $label, 'mime_types' => $mimes];
+		return ['placement' => $placement, 'label' => $label, 'icon' => $icon, 'mime_types' => $mimes];
 	}
 
 	/**
@@ -366,7 +374,7 @@ class ViewTools {
 	 * an older shape (or anything else in the cache) is looked up again
 	 * instead of failing later.
 	 *
-	 * @psalm-assert-if-true array<string, array{scopes: string, write: bool, title: string, params: list<string>, enums?: array<string, list<string>>, launch?: array{placement: string, label: string, mime_types: list<string>}}> $value
+	 * @psalm-assert-if-true array<string, array{scopes: string, write: bool, title: string, params: list<string>, enums?: array<string, list<string>>, launch?: array{placement: string, label: string, icon: string, mime_types: list<string>}}> $value
 	 */
 	public static function isEntries(mixed $value): bool {
 		if (!is_array($value)) {
@@ -384,10 +392,10 @@ class ViewTools {
 		return true;
 	}
 
-	/** @psalm-assert-if-true array{placement: string, label: string, mime_types: list<string>} $value */
+	/** @psalm-assert-if-true array{placement: string, label: string, icon: string, mime_types: list<string>} $value */
 	private static function isLaunch(mixed $value): bool {
 		return is_array($value) && is_string($value['placement'] ?? null) && is_string($value['label'] ?? null)
-			&& self::isNameList($value['mime_types'] ?? null);
+			&& is_string($value['icon'] ?? null) && self::isNameList($value['mime_types'] ?? null);
 	}
 
 	/** @psalm-assert-if-true array<string, list<string>> $value */
@@ -429,7 +437,7 @@ class ViewTools {
 	 * token lacks, so the union never names a scope the user lacks: a user
 	 * without files.write has no apply_changes, and opens read-only.
 	 *
-	 * @param array<string, array{scopes: string, write: bool, title: string, params: list<string>, enums?: array<string, list<string>>, launch?: array{placement: string, label: string, mime_types: list<string>}}> $tools
+	 * @param array<string, array{scopes: string, write: bool, title: string, params: list<string>, enums?: array<string, list<string>>, launch?: array{placement: string, label: string, icon: string, mime_types: list<string>}}> $tools
 	 */
 	public static function scopesFor(array $tools, string $uri, string $name): string {
 		$own = $tools[$name]['scopes'] ?? '';

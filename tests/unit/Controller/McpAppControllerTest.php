@@ -45,12 +45,20 @@ final class McpAppControllerTest extends TestCase {
 	/** What a server before the SAR plugin publishes for the viewer (ViewTools::forView). */
 	private const VIEW_TOOLS = [
 		'open_document' => ['scopes' => 'files.read', 'write' => false, 'title' => 'Open Document', 'params' => ['file_id', 'redact_text', 'review']],
-		'preview_changes' => ['scopes' => 'files.read', 'write' => false, 'title' => 'Preview Changes', 'params' => []],
-		'apply_changes' => ['scopes' => 'files.read files.write', 'write' => true, 'title' => 'Save a Changed Copy', 'params' => []],
+		'preview_changes' => ['scopes' => 'files.read', 'write' => false, 'title' => 'Preview Changes', 'params' => ['file_id', 'changes', 'etag']],
+		'apply_changes' => ['scopes' => 'files.read files.write', 'write' => true, 'title' => 'Save a Changed Copy', 'params' => ['file_id', 'changes', 'etag']],
 	];
 	/** What the server publishes for the record viewer (0.237.0+). */
 	private const RECORD_TOOLS = [
 		'open_record' => ['scopes' => 'deck.read mail.read news.read notes.read', 'write' => false, 'title' => 'Open Record', 'params' => ['doc_type', 'doc_id', 'chunk_start', 'chunk_end']],
+	];
+
+	/** A plugin view opened from the navigation: its tools take no file id. */
+	private const NAV_URI = 'ui://example/echo.html';
+	private const NAV_TOOLS = [
+		'example_open_echo' => ['scopes' => 'example.read', 'write' => false, 'title' => 'Example: open', 'params' => [],
+			'launch' => ['placement' => 'navigation', 'label' => 'Example', 'icon' => 'puzzle-outline', 'mime_types' => []]],
+		'example_echo' => ['scopes' => 'example.read', 'write' => false, 'title' => 'Example: echo', 'params' => ['text']],
 	];
 
 	private Client&MockObject $client;
@@ -104,6 +112,7 @@ final class McpAppControllerTest extends TestCase {
 			fn (string $uid, string $uri): array => match ($uri) {
 				self::URI => $this->documentTools,
 				ViewTools::RECORD_VIEWER_URI => self::RECORD_TOOLS,
+				self::NAV_URI => self::NAV_TOOLS,
 				default => [],
 			},
 		);
@@ -321,6 +330,27 @@ final class McpAppControllerTest extends TestCase {
 			['open_document', ['file_id' => 7]],
 			['open_document', ['file_id' => 7]],
 		], $this->calls);
+	}
+
+	public function testANavigationViewsToolsNeedNoFileId(): void {
+		$response = $this->controller->callTool('example_echo', ['text' => 'hi'], self::NAV_URI);
+
+		$this->assertSame(Http::STATUS_OK, $response->getStatus());
+		$this->assertSame([['example_echo', ['text' => 'hi']]], $this->calls);
+	}
+
+	public function testLaunchingANavigationViewSendsNoArguments(): void {
+		$this->controller->callTool('', [], self::NAV_URI, false, true);
+
+		$this->assertSame([['example_open_echo', []]], $this->calls);
+	}
+
+	/** A file id the page sends is checked even when the tool does not list one. */
+	public function testAMalformedFileIdIsRefusedForAnyTool(): void {
+		$response = $this->controller->callTool('example_echo', ['text' => 'x', 'file_id' => '1e3'], self::NAV_URI);
+
+		$this->assertSame(Http::STATUS_BAD_REQUEST, $response->getStatus());
+		$this->assertSame([], $this->calls);
 	}
 
 	public function testOtherToolsPassArgumentsThrough(): void {
