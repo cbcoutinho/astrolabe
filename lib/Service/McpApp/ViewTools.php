@@ -10,6 +10,7 @@ use Mcp\Schema\Tool;
 use OCA\Astrolabe\Service\Mcp\McpClientFactory;
 use OCP\ICache;
 use OCP\ICacheFactory;
+use Psr\Log\LoggerInterface;
 
 /**
  * The tools a ui:// view may call through the host, discovered from the MCP
@@ -91,6 +92,7 @@ class ViewTools {
 	public function __construct(
 		private McpClientFactory $clientFactory,
 		ICacheFactory $cacheFactory,
+		private LoggerInterface $logger,
 	) {
 		// Bump the version when the entry shape changes; isEntries() drops a stale one anyway.
 		$this->cache = $cacheFactory->createDistributed('astrolabe-mcp-app-tools-v4');
@@ -187,7 +189,8 @@ class ViewTools {
 	 * The launch tools of the views other than the built-in ones, for the page
 	 * to offer (nextcloud-mcp-server ADR-044 §3): found from resources/list,
 	 * each view then listed as {@see self::forView()} lists it, so a launch
-	 * tool is offered only when the user could call it.
+	 * tool is offered only when the user could call it. A view whose listing
+	 * fails is left out, so one broken plugin view does not hide the others.
 	 *
 	 * @return list<array{uri: string, tool: string, placement: string, label: string, mime_types: list<string>, params: list<string>}>
 	 * @throws \Throwable when the MCP server cannot be reached
@@ -201,7 +204,13 @@ class ViewTools {
 		}
 		$entries = [];
 		foreach (self::launchableViews($resources) as $uri) {
-			foreach ($this->forView($userId, $uri) as $name => $tool) {
+			try {
+				$tools = $this->forView($userId, $uri);
+			} catch (\Throwable $e) {
+				$this->logger->warning('Could not list the tools of view {uri}; not offering its launch tool', ['uri' => $uri, 'exception' => $e]);
+				continue;
+			}
+			foreach ($tools as $name => $tool) {
 				if (isset($tool['launch'])) {
 					$entries[] = ['uri' => $uri, 'tool' => $name, ...$tool['launch'], 'params' => $tool['params']];
 					break;  // one launch tool per view

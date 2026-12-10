@@ -20,6 +20,7 @@ use OCA\Astrolabe\Tests\Unit\PropertyGenerators;
 use OCP\ICache;
 use OCP\ICacheFactory;
 use PHPUnit\Framework\TestCase;
+use Psr\Log\LoggerInterface;
 
 /**
  * Which tools a view may call, from what the MCP server publishes: the tool's
@@ -201,7 +202,7 @@ final class ViewToolsTest extends TestCase {
 			$minted[] = $scopes;
 			return $client;
 		});
-		$viewTools = new ViewTools($factory, $this->arrayCacheFactory());
+		$viewTools = new ViewTools($factory, $this->arrayCacheFactory(), $this->createMock(LoggerInterface::class));
 
 		$first = $viewTools->forView('alice', self::URI);
 		$second = $viewTools->forView('alice', self::URI);
@@ -221,7 +222,7 @@ final class ViewToolsTest extends TestCase {
 		$factory = $this->createMock(McpClientFactory::class);
 		$factory->method('connect')->willReturn($client);
 
-		$this->assertSame([], (new ViewTools($factory, $this->arrayCacheFactory()))->forView('alice', self::URI));
+		$this->assertSame([], (new ViewTools($factory, $this->arrayCacheFactory(), $this->createMock(LoggerInterface::class)))->forView('alice', self::URI));
 		// An older server: its upgrade shows up within seconds, not minutes.
 		$this->assertSame([30], $this->ttls);
 	}
@@ -256,7 +257,7 @@ final class ViewToolsTest extends TestCase {
 		$cacheFactory = $this->createMock(ICacheFactory::class);
 		$cacheFactory->method('createDistributed')->willReturn($cache);
 
-		$this->assertSame([], (new ViewTools($factory, $cacheFactory))->forView('alice', self::URI));
+		$this->assertSame([], (new ViewTools($factory, $cacheFactory, $this->createMock(LoggerInterface::class)))->forView('alice', self::URI));
 	}
 
 	public function testIsEntriesAcceptsOnlyWhatForViewReturns(): void {
@@ -352,7 +353,31 @@ final class ViewToolsTest extends TestCase {
 		$this->assertSame([[
 			'uri' => self::SAR_URI, 'tool' => 'sar_open_redaction',
 			'placement' => 'file_action', 'label' => 'Redact', 'mime_types' => ['application/pdf'], 'params' => [],
-		]], (new ViewTools($factory, $this->arrayCacheFactory()))->launchEntries('alice'));
+		]], (new ViewTools($factory, $this->arrayCacheFactory(), $this->createMock(LoggerInterface::class)))->launchEntries('alice'));
+	}
+
+	public function testLaunchEntriesSkipsAViewWhoseListingFails(): void {
+		$scoped = [ViewTools::SCOPES_META_KEY => ['files.read']];
+		$broken = 'ui://broken/view.html';
+		$client = $this->createMock(Client::class);
+		$client->method('listResources')->willReturn(new ListResourcesResult([
+			new ResourceDefinition($broken, 'broken', meta: $scoped),
+			new ResourceDefinition(self::SAR_URI, 'sar', meta: $scoped),
+		]));
+		$client->method('readResource')->willReturnCallback(static fn (string $uri): ReadResourceResult => $uri === $broken
+			? throw new \RuntimeException('boom')
+			: new ReadResourceResult([new TextResourceContents(self::SAR_URI, 'text/html;profile=mcp-app', '<p>', $scoped)]));
+		$client->method('listTools')->willReturn(new ListToolsResult([
+			self::tool('sar_open_redaction', [...self::viewerMeta(['files.read'], null, self::SAR_URI), ViewTools::LAUNCH_META_KEY => self::LAUNCH]),
+		]));
+		$factory = $this->createMock(McpClientFactory::class);
+		$factory->method('connect')->willReturn($client);
+		$logger = $this->createMock(LoggerInterface::class);
+		$logger->expects($this->once())->method('warning')->with($this->anything(), $this->callback(static fn (array $c): bool => $c['uri'] === $broken));
+
+		$entries = (new ViewTools($factory, $this->arrayCacheFactory(), $logger))->launchEntries('alice');
+
+		$this->assertSame(['sar_open_redaction'], array_column($entries, 'tool'));
 	}
 
 	/** @var list<int> TTLs the cache was written with. */

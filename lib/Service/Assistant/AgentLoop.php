@@ -639,6 +639,9 @@ class AgentLoop {
 			);
 		}
 
+		// Rebuilt from this listing, so a reused loop forgets tools no longer listed.
+		$this->appOnlyTools = [];
+		$this->launchViews = [];
 		$described = [];
 		foreach ($tools as $tool) {
 			// MCP Apps: app-only tools (_meta.ui.visibility == ["app"]) are for the
