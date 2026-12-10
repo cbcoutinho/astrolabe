@@ -1,7 +1,7 @@
 // Run: node --test src/utils/viewerChoice.test.mjs
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { appFocus, BYTES_TOOL, chooseViewer, focusMissed, LAUNCH_TOOL, listing, parseLink, RECORD_TOOL, RECORD_TYPES, recordFocus, recordFocusMissed, recordTypes, TEXT_TOOL, UNPAGED_PDF_LIMIT } from './viewerChoice.js'
+import { appFocus, BYTES_TOOL, chooseViewer, focusMissed, LAUNCH_TOOL, launchEntries, launchesFor, listing, parseLink, RECORD_TOOL, RECORD_TYPES, recordFocus, recordFocusMissed, recordTypes, TEXT_TOOL, UNPAGED_PDF_LIMIT } from './viewerChoice.js'
 
 // Seeded, as in mcpAppHost.test.mjs: no property library on the JS side.
 function rng(seed) {
@@ -290,4 +290,57 @@ test('a record focus is missed only when offsets were asked for and no passage c
 	// A whole-record open asked for nothing, so nothing was missed.
 	assert.equal(recordFocusMissed({}, result(null)), false)
 	assert.equal(recordFocusMissed(null, result(null)), false)
+})
+
+const ENTRY = { uri: 'ui://sar/redaction-viewer.html', tool: 'sar_open_redaction', placement: 'file_action', label: 'Redact', mime_types: ['application/pdf'], params: ['file_id'] }
+
+test('launchEntries keeps a well-formed file_action entry', () => {
+	const [entry, ...rest] = launchEntries([ENTRY])
+	assert.equal(rest.length, 0)
+	assert.deepEqual({ ...entry, mimeTypes: [...entry.mimeTypes] }, { uri: ENTRY.uri, tool: ENTRY.tool, label: 'Redact', mimeTypes: ['application/pdf'] })
+})
+
+test('launchEntries drops any entry with a field missing or malformed', () => {
+	// Each near-miss differs from ENTRY in one field.
+	const bad = [
+		{ placement: 'navigation' },
+		{ placement: undefined },
+		{ uri: 'https://evil.example/x' },
+		{ uri: 42 },
+		{ tool: '' },
+		{ tool: null },
+		{ label: '' },
+		{ label: 7 },
+		{ mime_types: 'application/pdf' },
+		{ mime_types: undefined },
+	]
+	for (const change of bad) {
+		assert.deepEqual(launchEntries([{ ...ENTRY, ...change }]), [], JSON.stringify(change))
+	}
+	for (const raw of [undefined, null, {}, 'x', [null], [42]]) {
+		assert.deepEqual(launchEntries(raw), [])
+	}
+})
+
+test('launchesFor offers an entry exactly for file hits with an id whose MIME type it lists', () => {
+	const entries = launchEntries([ENTRY])
+	const r = rng(7)
+	const IDS = [1, 42, '7', 0, -3, '12abc', '', null, 1.5]
+	let offered = 0
+	for (let i = 0; i < RUNS; i++) {
+		// Biased toward file hits with a valid id, so both branches are reached.
+		const docType = r() < 0.5 ? 'file' : pick(r, DOC_TYPES)
+		const mime = pick(r, MIMES)
+		const path = pick(r, ['/a.pdf', '/a.PDF', '/a.pdfx', '/a.txt', undefined])
+		const id = r() < 0.5 ? 1 + Math.floor(r() * 1e6) : pick(r, IDS)
+		const image = r() < 0.2
+		const result = { doc_type: docType, id, mime_type: mime, metadata: { path, ...(image ? { match: 'image' } : {}) } }
+		const pdf = (typeof mime === 'string' && mime.toLowerCase() === 'application/pdf') || /\.pdf$/i.test(path ?? '')
+		const validId = /^\d{1,15}$/.test(String(id)) && Number(id) >= 1
+		const expected = docType === 'file' && !image && validId && pdf
+		const got = launchesFor(result, entries)
+		assert.equal(got.length, expected ? 1 : 0, JSON.stringify(result))
+		offered += got.length
+	}
+	assert.ok(offered > RUNS / 50, `only ${offered} draws reached the offered branch`)
 })

@@ -101,6 +101,10 @@ export default {
 		fileId: { type: Number, default: null },
 		// The record viewer's record, { docType, docId }: opens it instead of a file.
 		record: { type: Object, default: null },
+		// A server-advertised view to open fileId in instead of the document
+		// viewer, { uri, tool }, from launchEntries() (ADR-044 §3): its launch
+		// tool gets only the file_id.
+		launch: { type: Object, default: null },
 		// The reference widget's focus (reference.js reads it from the link).
 		chunkIndex: { type: Number, default: null },
 		// The launch tool's focus arguments, as appFocus() returns them for
@@ -121,7 +125,7 @@ export default {
 	emits: ['close'],
 	data() {
 		return {
-			viewUrl: generateUrl('/apps/astrolabe/mcp-app/view?uri={uri}', { uri: this.record ? RECORD_VIEW_URI : DOCUMENT_VIEW_URI }),
+			viewUrl: generateUrl('/apps/astrolabe/mcp-app/view?uri={uri}', { uri: this.launch?.uri ?? (this.record ? RECORD_VIEW_URI : DOCUMENT_VIEW_URI) }),
 			title: t('astrolabe', 'Document'),
 			displayMode: 'inline',
 			narrow: false,
@@ -148,7 +152,7 @@ export default {
 
 		// The view this host embeds, which also names the tools it may call.
 		viewUri() {
-			return this.record ? RECORD_VIEW_URI : DOCUMENT_VIEW_URI
+			return this.launch?.uri ?? (this.record ? RECORD_VIEW_URI : DOCUMENT_VIEW_URI)
 		},
 	},
 
@@ -192,7 +196,7 @@ export default {
 			this.error = e.message
 		})
 		// The host calls the tool itself, then pushes the result once the view is initialized.
-		this.callTool(this.record ? RECORD_TOOL : 'open_document', this.toolArgs()).then((r) => {
+		this.callTool(this.launch?.tool ?? (this.record ? RECORD_TOOL : 'open_document'), this.toolArgs()).then((r) => {
 			if (r?.isError) {
 				// Not pushed to the view: it would show the raw upstream text.
 				this.error = this.openError({ text: resultText(r) })
@@ -322,7 +326,7 @@ export default {
 			if (this.record) {
 				return { doc_type: this.record.docType, doc_id: this.record.docId, ...this.requestedFocus() }
 			}
-			const args = { file_id: this.fileId, ...this.requestedFocus() }
+			const args = this.launch ? { file_id: this.fileId } : { file_id: this.fileId, ...this.requestedFocus() }
 			if (this.proposal) {
 				args.proposal = this.proposal
 			}

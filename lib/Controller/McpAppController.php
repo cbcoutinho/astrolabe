@@ -97,7 +97,9 @@ final class McpAppController extends Controller {
 		if ($tool['write'] && !$confirmed) {
 			return new JSONResponse(['error' => 'This change needs your confirmation', 'confirm' => true, 'title' => $tool['title']], Http::STATUS_CONFLICT);
 		}
-		if ($name === 'open_document') {
+		// Any tool taking redact_text, such as a plugin's redaction viewer's
+		// launch tool: the page never supplies it, only a stored proposal does.
+		if ($name === 'open_document' || in_array('redact_text', $tool['params'], true)) {
 			$arguments = $this->withProposal($arguments);
 		}
 		// The launch tool gets the view's scopes, so its `can` matches the view.

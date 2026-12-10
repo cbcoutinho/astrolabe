@@ -251,3 +251,48 @@ export function recordFocusMissed(focus, result) {
 	const found = result?.structuredContent?.focus
 	return asked && !(found && typeof found === 'object' && Number.isSafeInteger(found.start) && Number.isSafeInteger(found.end))
 }
+
+/**
+ * The launch entries from initial state (PageController's `mcpLaunchEntries`,
+ * ViewTools::launchEntries()): server-advertised views beyond the built-in
+ * ones, such as a plugin's redaction viewer (ADR-044 §3). Anything malformed
+ * is dropped, so a bad entry offers nothing.
+ *
+ * @param {unknown} raw the initial state
+ * @return {Array<{ uri: string, tool: string, label: string, mimeTypes: Set<string> }>}
+ */
+export function launchEntries(raw) {
+	if (!Array.isArray(raw)) {
+		return []
+	}
+	return raw.filter((e) => e && typeof e === 'object'
+		&& e.placement === 'file_action'
+		&& typeof e.uri === 'string' && e.uri.startsWith('ui://')
+		&& typeof e.tool === 'string' && e.tool !== ''
+		&& typeof e.label === 'string' && e.label !== ''
+		&& Array.isArray(e.mime_types))
+		.map((e) => ({
+			uri: e.uri,
+			tool: e.tool,
+			label: e.label,
+			mimeTypes: new Set(e.mime_types.filter((m) => typeof m === 'string').map((m) => m.toLowerCase())),
+		}))
+}
+
+/**
+ * The launch entries a search result offers: a file hit with an id, whose
+ * MIME type an entry applies to (a .pdf path counts as application/pdf, as in
+ * chooseViewer()). Image hits have no file to open as such and get none.
+ *
+ * @param {object} result a search result
+ * @param {ReturnType<typeof launchEntries>} entries from launchEntries()
+ * @return {ReturnType<typeof launchEntries>}
+ */
+export function launchesFor(result, entries) {
+	if (result?.doc_type !== 'file' || result.metadata?.match === 'image'
+		|| !/^\d{1,15}$/.test(String(result.id)) || Number(result.id) < 1) {
+		return []
+	}
+	const mime = isPdf(result) ? 'application/pdf' : mimeType(result)
+	return entries.filter((e) => e.mimeTypes.has(mime))
+}

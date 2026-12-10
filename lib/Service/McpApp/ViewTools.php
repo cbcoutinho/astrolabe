@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace OCA\Astrolabe\Service\McpApp;
 
 use Mcp\Schema\Content\TextResourceContents;
+use Mcp\Schema\ResourceDefinition;
 use Mcp\Schema\Tool;
 use OCA\Astrolabe\Service\Mcp\McpClientFactory;
 use OCP\ICache;
@@ -34,6 +35,8 @@ use OCP\ICacheFactory;
  */
 class ViewTools {
 	public const SCOPES_META_KEY = 'nextcloud-mcp/scopes';
+	/** Where a host may offer a view's launch tool (nextcloud-mcp-server ADR-044 §3). */
+	public const LAUNCH_META_KEY = 'nextcloud-mcp/launch';
 	/** The document viewer McpAppHost.vue embeds. */
 	public const DOCUMENT_VIEWER_URI = 'ui://nextcloud-mcp/document-viewer.html';
 	/**
@@ -42,8 +45,11 @@ class ViewTools {
 	 */
 	public const RECORD_VIEWER_URI = 'ui://nextcloud-mcp/record-viewer.html';
 	/**
-	 * Each view's launch tool, whose result describes the whole view: it is
-	 * minted with the scopes of all the view's tools ({@see self::scopesFor()}).
+	 * Each built-in view's launch tool, whose result describes the whole view:
+	 * it is minted with the scopes of all the view's tools ({@see self::scopesFor()}).
+	 * Any other view's launch tool is the one publishing {@see self::LAUNCH_META_KEY}.
+	 * These two keep their own routing (viewerChoice.js), so launchEntries()
+	 * leaves them out.
 	 */
 	public const LAUNCH_TOOLS = [
 		self::DOCUMENT_VIEWER_URI => 'open_document',
@@ -72,6 +78,12 @@ class ViewTools {
 	private const MAX_ENUM_VALUES = 32;
 	/** An OAuth scope token as the MCP server names them (e.g. "files.read"). */
 	private const SCOPE_PATTERN = '/^[a-z][a-z0-9_]*\.[a-z][a-z0-9_]*\z/';
+	/** A launch label: plain text, as the server validates it. */
+	private const LABEL_PATTERN = '/^[^\x00-\x1f<>]{1,40}\z/u';
+	/** A MIME type a file_action applies to, e.g. application/pdf. */
+	private const MIME_PATTERN = '/^[a-z0-9][a-z0-9.+-]{0,63}\/[a-z0-9][a-z0-9.+-]{0,63}\z/';
+	/** Most launchable views offered: each costs a listing per page load. */
+	private const MAX_VIEWS = 16;
 
 	private ICache $cache;
 
@@ -81,13 +93,13 @@ class ViewTools {
 		ICacheFactory $cacheFactory,
 	) {
 		// Bump the version when the entry shape changes; isEntries() drops a stale one anyway.
-		$this->cache = $cacheFactory->createDistributed('astrolabe-mcp-app-tools-v3');
+		$this->cache = $cacheFactory->createDistributed('astrolabe-mcp-app-tools-v4');
 	}
 
 	/**
 	 * Name => what calling it needs, for the tools `$uri` may call as `$userId`.
 	 *
-	 * @return array<string, array{scopes: string, write: bool, title: string, params: list<string>, enums?: array<string, list<string>>}>
+	 * @return array<string, array{scopes: string, write: bool, title: string, params: list<string>, enums?: array<string, list<string>>, launch?: array{placement: string, label: string, mime_types: list<string>}}>
 	 * @throws \Throwable when the MCP server cannot be reached; nothing is cached then
 	 */
 	public function forView(string $userId, string $uri): array {
@@ -126,7 +138,7 @@ class ViewTools {
 	 * scopes is left out (fail closed): there is no token to mint for it.
 	 *
 	 * @param array<array-key, Tool> $listed
-	 * @return array<string, array{scopes: string, write: bool, title: string, params: list<string>, enums?: array<string, list<string>>}>
+	 * @return array<string, array{scopes: string, write: bool, title: string, params: list<string>, enums?: array<string, list<string>>, launch?: array{placement: string, label: string, mime_types: list<string>}}>
 	 */
 	public static function fromListing(array $listed, string $uri): array {
 		$tools = [];
@@ -161,9 +173,92 @@ class ViewTools {
 			if ($enums !== []) {
 				$entry['enums'] = $enums;
 			}
+			// Where the host may offer it; a malformed launch is not offered.
+			$launch = self::launch($tool->meta);
+			if ($launch !== null) {
+				$entry['launch'] = $launch;
+			}
 			$tools[$tool->name] = $entry;
 		}
 		return $tools;
+	}
+
+	/**
+	 * The launch tools of the views other than the built-in ones, for the page
+	 * to offer (nextcloud-mcp-server ADR-044 §3): found from resources/list,
+	 * each view then listed as {@see self::forView()} lists it, so a launch
+	 * tool is offered only when the user could call it.
+	 *
+	 * @return list<array{uri: string, tool: string, placement: string, label: string, mime_types: list<string>, params: list<string>}>
+	 * @throws \Throwable when the MCP server cannot be reached
+	 */
+	public function launchEntries(string $userId): array {
+		$client = $this->clientFactory->connect($userId, '', true);
+		try {
+			$resources = $client->listResources()->resources;
+		} finally {
+			$client->disconnect();
+		}
+		$entries = [];
+		foreach (self::launchableViews($resources) as $uri) {
+			foreach ($this->forView($userId, $uri) as $name => $tool) {
+				if (isset($tool['launch'])) {
+					$entries[] = ['uri' => $uri, 'tool' => $name, ...$tool['launch'], 'params' => $tool['params']];
+					break;  // one launch tool per view
+				}
+			}
+		}
+		return $entries;
+	}
+
+	/**
+	 * The ui:// views in a resources/list result worth listing for launch
+	 * tools: not a built-in one, with a well-formed URI, publishing scopes.
+	 *
+	 * @param array<array-key, ResourceDefinition> $resources
+	 * @return list<string>
+	 */
+	public static function launchableViews(array $resources): array {
+		$uris = [];
+		foreach ($resources as $resource) {
+			$uri = $resource->uri;
+			if (str_starts_with($uri, 'ui://') && strlen($uri) <= self::MAX_URI
+				&& !isset(self::LAUNCH_TOOLS[$uri]) && self::scopes($resource->meta) !== '') {
+				$uris[$uri] = true;
+			}
+		}
+		return array_slice(array_keys($uris), 0, self::MAX_VIEWS);
+	}
+
+	/**
+	 * A tool's published launch, or null when it has none or any part is
+	 * malformed. This host offers file_action only; a file_action without
+	 * MIME types applies to no file.
+	 *
+	 * @param array<array-key, mixed>|null $meta
+	 * @return array{placement: string, label: string, mime_types: list<string>}|null
+	 */
+	public static function launch(?array $meta): ?array {
+		$launch = $meta[self::LAUNCH_META_KEY] ?? null;
+		if (!is_array($launch)) {
+			return null;
+		}
+		$placement = $launch['placement'] ?? null;
+		$label = $launch['label'] ?? null;
+		if ($placement !== 'file_action'
+			|| !is_string($label) || preg_match(self::LABEL_PATTERN, $label) !== 1) {
+			return null;
+		}
+		$mimes = $launch['applies_to']['mime_types'] ?? [];
+		if (!self::isNameList($mimes) || count($mimes) > self::MAX_ENUM_VALUES) {
+			return null;
+		}
+		foreach ($mimes as $mime) {
+			if (preg_match(self::MIME_PATTERN, $mime) !== 1) {
+				return null;
+			}
+		}
+		return ['placement' => $placement, 'label' => $label, 'mime_types' => $mimes];
 	}
 
 	/**
@@ -237,7 +332,7 @@ class ViewTools {
 	 * an older shape (or anything else in the cache) is looked up again
 	 * instead of failing later.
 	 *
-	 * @psalm-assert-if-true array<string, array{scopes: string, write: bool, title: string, params: list<string>, enums?: array<string, list<string>>}> $value
+	 * @psalm-assert-if-true array<string, array{scopes: string, write: bool, title: string, params: list<string>, enums?: array<string, list<string>>, launch?: array{placement: string, label: string, mime_types: list<string>}}> $value
 	 */
 	public static function isEntries(mixed $value): bool {
 		if (!is_array($value)) {
@@ -247,11 +342,18 @@ class ViewTools {
 			if (!is_string($name) || !is_array($tool)
 				|| !is_string($tool['scopes'] ?? null) || !is_bool($tool['write'] ?? null) || !is_string($tool['title'] ?? null)
 				|| !self::isNameList($tool['params'] ?? null)
-				|| (array_key_exists('enums', $tool) && !self::isEnumMap($tool['enums']))) {
+				|| (array_key_exists('enums', $tool) && !self::isEnumMap($tool['enums']))
+				|| (array_key_exists('launch', $tool) && !self::isLaunch($tool['launch']))) {
 				return false;
 			}
 		}
 		return true;
+	}
+
+	/** @psalm-assert-if-true array{placement: string, label: string, mime_types: list<string>} $value */
+	private static function isLaunch(mixed $value): bool {
+		return is_array($value) && is_string($value['placement'] ?? null) && is_string($value['label'] ?? null)
+			&& self::isNameList($value['mime_types'] ?? null);
 	}
 
 	/** @psalm-assert-if-true array<string, list<string>> $value */
@@ -285,7 +387,7 @@ class ViewTools {
 	 * as forView() returned them.
 	 *
 	 * Every tool gets its own scopes, except the view's launch tool
-	 * ({@see self::LAUNCH_TOOLS}): its result's `can` (e.g. `can.save`) tells the
+	 * ({@see self::LAUNCH_TOOLS}, or the tool publishing a launch): its result's `can` (e.g. `can.save`) tells the
 	 * view what the user may do in the whole view, which the server derives from
 	 * the token's scopes. So it gets the union of the scopes of the tools listed
 	 * for this user. That listing was made with a token the IdP had already
@@ -293,11 +395,12 @@ class ViewTools {
 	 * token lacks, so the union never names a scope the user lacks: a user
 	 * without files.write has no apply_changes, and opens read-only.
 	 *
-	 * @param array<string, array{scopes: string, write: bool, title: string, params: list<string>, enums?: array<string, list<string>>}> $tools
+	 * @param array<string, array{scopes: string, write: bool, title: string, params: list<string>, enums?: array<string, list<string>>, launch?: array{placement: string, label: string, mime_types: list<string>}}> $tools
 	 */
 	public static function scopesFor(array $tools, string $uri, string $name): string {
 		$own = $tools[$name]['scopes'] ?? '';
-		if ($own === '' || (self::LAUNCH_TOOLS[$uri] ?? null) !== $name) {
+		$launch = (self::LAUNCH_TOOLS[$uri] ?? null) === $name || isset($tools[$name]['launch']);
+		if ($own === '' || !$launch) {
 			return $own;
 		}
 		$union = [];
