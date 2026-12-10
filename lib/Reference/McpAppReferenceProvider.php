@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace OCA\Astrolabe\Reference;
 
 use OCA\Astrolabe\Service\McpApp\RedactionProposals;
+use OCA\Astrolabe\Service\McpApp\ViewTools;
 use OCP\Collaboration\Reference\IReference;
 use OCP\Collaboration\Reference\IReferenceProvider;
 use OCP\Collaboration\Reference\Reference;
@@ -44,7 +45,7 @@ final class McpAppReferenceProvider implements IReferenceProvider {
 		return $reference;
 	}
 
-	/** @return array{file_id: int, chunk_index: ?int, proposal: ?string}|null */
+	/** @return array{file_id: int, chunk_index: ?int, proposal: ?string, view: ?string}|null */
 	private function parse(string $text): ?array {
 		if (!str_starts_with($text, $this->urlGenerator->getAbsoluteURL('/'))
 			|| preg_match('#/apps/astrolabe/?\?#', $text) !== 1) {
@@ -55,6 +56,7 @@ final class McpAppReferenceProvider implements IReferenceProvider {
 		$fileId = $str('app_file_id');
 		$chunk = $str('chunk_index');
 		$proposal = $str('proposal');
+		$view = $str('app_view');
 		if (!ctype_digit($fileId)) {
 			return null;
 		}
@@ -63,6 +65,9 @@ final class McpAppReferenceProvider implements IReferenceProvider {
 			'chunk_index' => ctype_digit($chunk) ? (int)$chunk : null,
 			// Opaque id only; McpAppController resolves it per viewing user.
 			'proposal' => preg_match(RedactionProposals::ID_PATTERN, $proposal) === 1 ? $proposal : null,
+			// The view to open, when not the document viewer; McpAppController
+			// resolves its launch tool per viewing user.
+			'view' => ViewTools::isViewUri($view) ? $view : null,
 		];
 	}
 

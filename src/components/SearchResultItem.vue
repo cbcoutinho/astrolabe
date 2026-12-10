@@ -20,6 +20,20 @@
 					</template>
 					{{ t('astrolabe', 'Open') }}
 				</NcButton>
+				<!-- Server-advertised views for this file, e.g. a plugin's
+					redaction viewer (launchesFor() in utils/viewerChoice.js). -->
+				<NcButton
+					v-for="entry in launches"
+					:key="entry.uri"
+					variant="tertiary"
+					class="mcp-launch-result"
+					:data-launch-uri="entry.uri"
+					@click="$emit('launch', result, entry)">
+					<template #icon>
+						<OpenInApp :size="18" />
+					</template>
+					{{ entry.label }}
+				</NcButton>
 				<NcButton
 					v-if="sarCollecting"
 					variant="tertiary"
@@ -93,6 +107,7 @@
 import { generateUrl } from '@nextcloud/router'
 import NcButton from '@nextcloud/vue/components/NcButton'
 import Eye from 'vue-material-design-icons/Eye.vue'
+import OpenInApp from 'vue-material-design-icons/OpenInApp.vue'
 import OpenInNew from 'vue-material-design-icons/OpenInNew.vue'
 import PlaylistCheck from 'vue-material-design-icons/PlaylistCheck.vue'
 import PlaylistPlus from 'vue-material-design-icons/PlaylistPlus.vue'
@@ -111,6 +126,7 @@ export default {
 	components: {
 		NcButton,
 		Eye,
+		OpenInApp,
 		OpenInNew,
 		PlaylistCheck,
 		PlaylistPlus,
@@ -146,6 +162,12 @@ export default {
 			default: 'native',
 		},
 
+		/** Server-advertised views this result opens in: launchesFor(). */
+		launches: {
+			type: Array,
+			default: () => [],
+		},
+
 		/** The image preview failed to load before: show no thumbnail. */
 		previewBroken: {
 			type: Boolean,
@@ -153,7 +175,7 @@ export default {
 		},
 	},
 
-	emits: ['open', 'addToSar', 'previewError'],
+	emits: ['open', 'launch', 'addToSar', 'previewError'],
 
 	computed: {
 		// ADR-042 image hit: matched by what the picture shows, so it has no

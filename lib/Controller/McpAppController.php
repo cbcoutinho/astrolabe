@@ -38,6 +38,8 @@ final class McpAppController extends Controller {
 	/** Origins kept per CSP directive; a viewer needs one or two. */
 	private const MAX_CSP_DOMAINS = 10;
 	private const MAX_MESSAGE_CHARS = 4000;
+	/** Arguments only a stored proposal supplies to a tool taking redact_text; dropped from what the page sends it. */
+	private const PROPOSAL_ARGS = ['proposal' => true, 'redact_text' => true, 'review' => true];
 	public const AGENT_UNAVAILABLE = 'The assistant is not available. Reload the page, or ask an administrator to enable it.';
 
 	public function __construct(
@@ -61,12 +63,16 @@ final class McpAppController extends Controller {
 	 * step against the sandboxed view, which cannot reach this API, not an
 	 * authorization boundary: the user's own session could send it.
 	 *
+	 * `$launch` calls the view's launch tool, whatever `$name` says: a chat
+	 * link names only the view, and which tool opens it comes from this
+	 * user's listing ({@see ViewTools::launchTool()}), never from the link.
+	 *
 	 * @param array<string, mixed> $arguments
 	 */
 	#[NoAdminRequired]
 	#[UserRateLimit(limit: 120, period: 60)]
-	public function callTool(string $name, array $arguments = [], string $uri = '', bool $confirmed = false): JSONResponse {
-		if (!str_starts_with($uri, 'ui://') || strlen($uri) > ViewTools::MAX_URI) {
+	public function callTool(string $name, array $arguments = [], string $uri = '', bool $confirmed = false, bool $launch = false): JSONResponse {
+		if (!ViewTools::isViewUri($uri)) {
 			return new JSONResponse(['error' => 'Only ui:// views may call tools'], Http::STATUS_BAD_REQUEST);
 		}
 		try {
@@ -81,6 +87,9 @@ final class McpAppController extends Controller {
 			// (_meta["nextcloud-mcp/scopes"]); say so rather than refuse each tool.
 			$this->logger->info('The MCP server published no tools for {uri}; it may predate viewer tool discovery', ['uri' => $uri]);
 			return new JSONResponse(['error' => 'The MCP server offers no tools for this view. It may need to be updated.'], Http::STATUS_FORBIDDEN);
+		}
+		if ($launch) {
+			$name = ViewTools::launchTool($tools, $uri) ?? '';
 		}
 		$tool = $tools[$name] ?? null;
 		if ($tool === null) {
@@ -97,7 +106,11 @@ final class McpAppController extends Controller {
 		if ($tool['write'] && !$confirmed) {
 			return new JSONResponse(['error' => 'This change needs your confirmation', 'confirm' => true, 'title' => $tool['title']], Http::STATUS_CONFLICT);
 		}
-		if ($name === 'open_document') {
+		// Only a tool that takes redact_text gets a stored proposal, and the page
+		// never supplies one to it (open_document before nextcloud-mcp-server
+		// moved redaction to the SAR plugin, or that plugin's launch tool).
+		// Every other tool gets its arguments as sent.
+		if (in_array('redact_text', $tool['params'], true)) {
 			$arguments = $this->withProposal($arguments);
 		}
 		// The launch tool gets the view's scopes, so its `can` matches the view.
@@ -119,7 +132,7 @@ final class McpAppController extends Controller {
 	 */
 	private function withProposal(array $arguments): array {
 		$id = isset($arguments['proposal']) && is_string($arguments['proposal']) ? $arguments['proposal'] : null;
-		unset($arguments['proposal'], $arguments['redact_text'], $arguments['review']);
+		$arguments = array_diff_key($arguments, self::PROPOSAL_ARGS);
 		$fileId = self::fileId($arguments['file_id'] ?? null);
 		if (is_string($id) && $fileId !== null) {
 			$texts = $this->proposals->texts($this->uid(), $id, $fileId);

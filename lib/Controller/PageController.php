@@ -89,6 +89,13 @@ class PageController extends Controller {
 			// records open in the viewer comes from the server, e.g.
 			// collective_page; null when the server does not publish an enum.
 			'mcpRecordDocTypes' => self::recordDocTypes($recordListing),
+			// The other views' launch tools (e.g. a plugin's redaction viewer),
+			// each with where it applies; [] on any failure, so nothing extra
+			// is offered (nextcloud-mcp-server ADR-044 §3).
+			'mcpLaunchEntries' => $this->cachedListing(
+				'launch',
+				fn (string $userId): array => $this->viewTools->launchEntries($userId),
+			),
 		]);
 
 		return new TemplateResponse(Application::APP_ID, 'index');
@@ -123,9 +130,21 @@ class PageController extends Controller {
 	 * an unreachable server, a user without a token, or any other failure is
 	 * "not listed", so rendering the page cannot fail.
 	 *
-	 * @return array<string, array{scopes: string, write: bool, title: string, params: list<string>, enums?: array<string, list<string>>}>
+	 * @return array<string, array{scopes: string, write: bool, title: string, params: list<string>, enums?: array<string, list<string>>, launch?: array{placement: string, label: string, mime_types: list<string>}}>
 	 */
 	private function viewerListing(string $uri): array {
+		return $this->cachedListing($uri, fn (string $userId): array => $this->viewTools->forView($userId, $uri));
+	}
+
+	/**
+	 * `$list` for the session user, or [] when there is none, it failed
+	 * within the last {@see ViewTools::EMPTY_TTL} seconds, or it throws.
+	 *
+	 * @template T of array
+	 * @param \Closure(string): T $list
+	 * @return T|array{}
+	 */
+	private function cachedListing(string $uri, \Closure $list): array {
 		$userId = $this->userSession->getUser()?->getUID();
 		// ViewTools caches only an answer, never a failure. Without this, every
 		// page load while the server is down (or the user has no token) would
@@ -136,7 +155,7 @@ class PageController extends Controller {
 			return [];
 		}
 		try {
-			return $this->viewTools->forView($userId, $uri);
+			return $list($userId);
 		} catch (\Throwable $e) {
 			$this->logger->info('The MCP App view {uri} is not offered: its tools could not be listed', [
 				'uri' => $uri,

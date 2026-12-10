@@ -8,6 +8,8 @@ use Eris\Generators;
 use Eris\TestTrait;
 use Mcp\Client\Client;
 use Mcp\Schema\Content\TextResourceContents;
+use Mcp\Schema\ResourceDefinition;
+use Mcp\Schema\Result\ListResourcesResult;
 use Mcp\Schema\Result\ListToolsResult;
 use Mcp\Schema\Result\ReadResourceResult;
 use Mcp\Schema\Tool;
@@ -18,6 +20,7 @@ use OCA\Astrolabe\Tests\Unit\PropertyGenerators;
 use OCP\ICache;
 use OCP\ICacheFactory;
 use PHPUnit\Framework\TestCase;
+use Psr\Log\LoggerInterface;
 
 /**
  * Which tools a view may call, from what the MCP server publishes: the tool's
@@ -199,7 +202,7 @@ final class ViewToolsTest extends TestCase {
 			$minted[] = $scopes;
 			return $client;
 		});
-		$viewTools = new ViewTools($factory, $this->arrayCacheFactory());
+		$viewTools = new ViewTools($factory, $this->arrayCacheFactory(), $this->createMock(LoggerInterface::class));
 
 		$first = $viewTools->forView('alice', self::URI);
 		$second = $viewTools->forView('alice', self::URI);
@@ -219,7 +222,7 @@ final class ViewToolsTest extends TestCase {
 		$factory = $this->createMock(McpClientFactory::class);
 		$factory->method('connect')->willReturn($client);
 
-		$this->assertSame([], (new ViewTools($factory, $this->arrayCacheFactory()))->forView('alice', self::URI));
+		$this->assertSame([], (new ViewTools($factory, $this->arrayCacheFactory(), $this->createMock(LoggerInterface::class)))->forView('alice', self::URI));
 		// An older server: its upgrade shows up within seconds, not minutes.
 		$this->assertSame([30], $this->ttls);
 	}
@@ -254,7 +257,7 @@ final class ViewToolsTest extends TestCase {
 		$cacheFactory = $this->createMock(ICacheFactory::class);
 		$cacheFactory->method('createDistributed')->willReturn($cache);
 
-		$this->assertSame([], (new ViewTools($factory, $cacheFactory))->forView('alice', self::URI));
+		$this->assertSame([], (new ViewTools($factory, $cacheFactory, $this->createMock(LoggerInterface::class)))->forView('alice', self::URI));
 	}
 
 	public function testIsEntriesAcceptsOnlyWhatForViewReturns(): void {
@@ -267,6 +270,114 @@ final class ViewToolsTest extends TestCase {
 		$this->assertFalse(ViewTools::isEntries(['t' => ['scopes' => 'files.read', 'write' => false, 'title' => 'T']]));
 		$this->assertFalse(ViewTools::isEntries(['t' => ['scopes' => 'files.read', 'write' => false, 'title' => 'T', 'params' => ['a' => 'b']]]));
 		$this->assertFalse(ViewTools::isEntries(['t' => ['scopes' => 'files.read', 'write' => false, 'title' => 'T', 'params' => [1]]]));
+	}
+
+	private const SAR_URI = 'ui://sar/redaction-viewer.html';
+	private const LAUNCH = ['placement' => 'file_action', 'label' => 'Redact', 'icon' => 'shield-lock-outline', 'applies_to' => ['mime_types' => ['application/pdf']]];
+
+	public function testKeepsAPublishedLaunchOnTheToolThatPublishesIt(): void {
+		$tools = ViewTools::fromListing([
+			self::tool('sar_open_redaction', [...self::viewerMeta(['files.read'], null, self::SAR_URI), ViewTools::LAUNCH_META_KEY => self::LAUNCH]),
+			self::tool('sar_preview_changes', self::viewerMeta(['files.read'], ['app'], self::SAR_URI)),
+		], self::SAR_URI);
+
+		$this->assertSame(['placement' => 'file_action', 'label' => 'Redact', 'mime_types' => ['application/pdf']], $tools['sar_open_redaction']['launch']);
+		$this->assertArrayNotHasKey('launch', $tools['sar_preview_changes']);
+		$this->assertTrue(ViewTools::isEntries($tools));
+		$this->assertFalse(ViewTools::isEntries(['t' => [...$tools['sar_preview_changes'], 'launch' => ['placement' => 'file_action']]]));
+	}
+
+	public function testAMalformedLaunchIsNotOffered(): void {
+		// Each near-miss differs from a valid launch in one field.
+		$bad = [
+			['placement' => 'navigation'], ['placement' => 'record_action'], ['placement' => null],
+			['label' => ''], ['label' => str_repeat('x', 41)], ['label' => "Re\ndact"], ['label' => '<b>Redact</b>'], ['label' => 7],
+			['applies_to' => ['mime_types' => 'application/pdf']], ['applies_to' => ['mime_types' => ['application/pdf ']]],
+			['applies_to' => ['mime_types' => ['APPLICATION/PDF']]], ['applies_to' => ['mime_types' => ['pdf']]],
+		];
+		foreach ($bad as $change) {
+			$this->assertNull(ViewTools::launch([ViewTools::LAUNCH_META_KEY => [...self::LAUNCH, ...$change]]), json_encode($change));
+		}
+		$this->assertNull(ViewTools::launch(null));
+		$this->assertNull(ViewTools::launch([ViewTools::LAUNCH_META_KEY => 'file_action']));
+		// No MIME types: kept, and it applies to no file.
+		$this->assertSame([], ViewTools::launch([ViewTools::LAUNCH_META_KEY => ['placement' => 'file_action', 'label' => 'Go']])['mime_types']);
+	}
+
+	/**
+	 * A label is offered only as plain text of 1-40 characters: whatever the
+	 * server publishes, no control character or angle bracket gets through.
+	 */
+	public function testALaunchLabelIsOnlyEverPlainText(): void {
+		$alphabet = ['a', 'Z', ' ', 'é', '<', '>', "\n", "\t", "\0", '"', 'Redact'];
+		$this->forAll(Generators::frequency(
+			[3, Generators::elements('Redact', 'Open for redaction', str_repeat('a', 40))],
+			[2, PropertyGenerators::text($alphabet)],
+		))->then(function (string $label): void {
+			$launch = ViewTools::launch([ViewTools::LAUNCH_META_KEY => [...self::LAUNCH, 'label' => $label]]);
+			$plain = preg_match('/^[^\x00-\x1f<>]{1,40}$/uD', $label) === 1;
+			$this->assertSame($plain ? $label : null, $launch['label'] ?? null);
+		});
+	}
+
+	public function testScopesForWidensAToolThatPublishesALaunch(): void {
+		$entry = static fn (string $scopes, bool $launch = false): array => ['scopes' => $scopes, 'write' => false, 'title' => 't', 'params' => []]
+			+ ($launch ? ['launch' => ['placement' => 'file_action', 'label' => 'Redact', 'mime_types' => []]] : []);
+		$sar = ['sar_open_redaction' => $entry('files.read', true), 'sar_apply_changes' => $entry('files.read files.write')];
+
+		$this->assertSame('files.read files.write', ViewTools::scopesFor($sar, self::SAR_URI, 'sar_open_redaction'));
+		$this->assertSame('files.read files.write', ViewTools::scopesFor($sar, self::SAR_URI, 'sar_apply_changes'));
+		unset($sar['sar_open_redaction']['launch']);
+		$this->assertSame('files.read', ViewTools::scopesFor($sar, self::SAR_URI, 'sar_open_redaction'));
+	}
+
+	public function testLaunchEntriesListsEachOtherViewWithScopesAndKeepsItsLaunchTool(): void {
+		$scoped = [ViewTools::SCOPES_META_KEY => ['files.read']];
+		$client = $this->createMock(Client::class);
+		$client->method('listResources')->willReturn(new ListResourcesResult([
+			new ResourceDefinition(ViewTools::DOCUMENT_VIEWER_URI, 'doc', meta: $scoped),
+			new ResourceDefinition(self::SAR_URI, 'sar', meta: $scoped),
+			new ResourceDefinition('ui://other/unscoped.html', 'unscoped'),
+			new ResourceDefinition('nc://capabilities', 'caps', meta: $scoped),
+		]));
+		$client->expects($this->once())->method('readResource')->with(self::SAR_URI)->willReturn(new ReadResourceResult([
+			new TextResourceContents(self::SAR_URI, 'text/html;profile=mcp-app', '<p>', $scoped),
+		]));
+		$client->method('listTools')->willReturn(new ListToolsResult([
+			self::tool('sar_open_redaction', [...self::viewerMeta(['files.read'], null, self::SAR_URI), ViewTools::LAUNCH_META_KEY => self::LAUNCH]),
+			self::tool('sar_read_document_bytes', self::viewerMeta(['files.read'], ['app'], self::SAR_URI)),
+		]));
+		$factory = $this->createMock(McpClientFactory::class);
+		$factory->method('connect')->willReturn($client);
+
+		$this->assertSame([[
+			'uri' => self::SAR_URI, 'tool' => 'sar_open_redaction',
+			'placement' => 'file_action', 'label' => 'Redact', 'mime_types' => ['application/pdf'], 'params' => [],
+		]], (new ViewTools($factory, $this->arrayCacheFactory(), $this->createMock(LoggerInterface::class)))->launchEntries('alice'));
+	}
+
+	public function testLaunchEntriesSkipsAViewWhoseListingFails(): void {
+		$scoped = [ViewTools::SCOPES_META_KEY => ['files.read']];
+		$broken = 'ui://broken/view.html';
+		$client = $this->createMock(Client::class);
+		$client->method('listResources')->willReturn(new ListResourcesResult([
+			new ResourceDefinition($broken, 'broken', meta: $scoped),
+			new ResourceDefinition(self::SAR_URI, 'sar', meta: $scoped),
+		]));
+		$client->method('readResource')->willReturnCallback(static fn (string $uri): ReadResourceResult => $uri === $broken
+			? throw new \RuntimeException('boom')
+			: new ReadResourceResult([new TextResourceContents(self::SAR_URI, 'text/html;profile=mcp-app', '<p>', $scoped)]));
+		$client->method('listTools')->willReturn(new ListToolsResult([
+			self::tool('sar_open_redaction', [...self::viewerMeta(['files.read'], null, self::SAR_URI), ViewTools::LAUNCH_META_KEY => self::LAUNCH]),
+		]));
+		$factory = $this->createMock(McpClientFactory::class);
+		$factory->method('connect')->willReturn($client);
+		$logger = $this->createMock(LoggerInterface::class);
+		$logger->expects($this->once())->method('warning')->with($this->anything(), $this->callback(static fn (array $c): bool => $c['uri'] === $broken));
+
+		$entries = (new ViewTools($factory, $this->arrayCacheFactory(), $logger))->launchEntries('alice');
+
+		$this->assertSame(['sar_open_redaction'], array_column($entries, 'tool'));
 	}
 
 	/** @var list<int> TTLs the cache was written with. */

@@ -181,7 +181,9 @@
 							:inSar="inSar(result)"
 							:previewBroken="!!brokenPreviews[result.id]"
 							:viewer="viewerFor(result)"
+							:launches="launchesOf(result)"
 							@open="openResult"
+							@launch="openLaunch"
 							@addToSar="addToSar"
 							@previewError="brokenPreviews[$event.id] = true" />
 					</div>
@@ -251,6 +253,7 @@
 			:key="JSON.stringify(mcpApp)"
 			:fileId="mcpApp.fileId ?? null"
 			:record="mcpApp.record ?? null"
+			:launch="mcpApp.launch ?? null"
 			:focus="mcpApp.focus"
 			:agentAvailable="agentAvailable"
 			@close="mcpApp = null" />
@@ -289,7 +292,7 @@ import SearchResultsPlot from './components/SearchResultsPlot.vue'
 import { documentUrl } from './utils/documentUrl.js'
 import { hasUncalibrated as anyUncalibrated, scoreRange as computeScoreRange, displayRelevance, relevancePredicate, UNCALIBRATED } from './utils/relevance.js'
 import { pathFilterApplicable, toRfc3339 } from './utils/searchFilters.js'
-import { appFocus, chooseViewer, listing, parseLink, recordFocus, recordTypes } from './utils/viewerChoice.js'
+import { appFocus, chooseViewer, launchEntries, launchesFor, listing, parseLink, recordFocus, recordTypes } from './utils/viewerChoice.js'
 
 // The active SAR case is a per-browser convenience; the case itself is on the
 // server. Storage can be unavailable (private windows), so both are guarded.
@@ -440,6 +443,7 @@ export default {
 			// The doc types the record viewer opens, from open_record's
 			// `doc_type` enum (e.g. collective_page on newer servers).
 			recordDocTypes: markRaw(recordTypes(appConfig.mcpRecordDocTypes)),
+			launchEntries: markRaw(launchEntries(appConfig.mcpLaunchEntries)),
 			// Whether the agent answers the viewer's Summarize/Ask, as this page
 			// loaded it (kept until reload; a stale value fails in the answers panel).
 			agentAvailable: appConfig.agentAvailable === true,
@@ -672,7 +676,10 @@ export default {
 			// the MCP App viewer directly. The reference widget and stored
 			// assistant answers link this way (ADR-0001 §3).
 			if (link?.kind === 'file') {
-				this.mcpApp = { fileId: link.fileId, focus: link.chunkIndex === null ? {} : { chunk_index: link.chunkIndex } }
+				this.mcpApp = link.view
+					// A plugin's view; its launch tool from the listing, else the server picks it.
+					? { fileId: link.fileId, launch: { uri: link.view, tool: this.launchEntries.find((e) => e.uri === link.view)?.tool ?? null } }
+					: { fileId: link.fileId, focus: link.chunkIndex === null ? {} : { chunk_index: link.chunkIndex } }
 			}
 
 			// A chunk link (?doc_type&doc_id&chunk_start&chunk_end…), including
@@ -1192,6 +1199,26 @@ export default {
 				chunkEnd: result.chunk_end_offset ?? null,
 				chunkIndex: result.chunk_index ?? null,
 			}, this.viewerTools)
+		},
+
+		/**
+		 * The server-advertised views a result opens in (ADR-044 §3).
+		 *
+		 * @param {object} result a search result
+		 * @return {Array<object>}
+		 */
+		launchesOf(result) {
+			return launchesFor(result, this.launchEntries)
+		},
+
+		/**
+		 * Open a result's file in a server-advertised view.
+		 *
+		 * @param {object} result a search result launchesOf() offered entry for
+		 * @param {{ uri: string, tool: string }} entry the launch entry
+		 */
+		openLaunch(result, entry) {
+			this.mcpApp = { fileId: Number(result.id), launch: { uri: entry.uri, tool: entry.tool } }
 		},
 
 		/**
