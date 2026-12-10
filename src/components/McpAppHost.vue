@@ -1,5 +1,5 @@
 <template>
-	<div :class="{ 'mcp-app-overlay': !inline }" @click.self="close" @keydown.esc="close">
+	<div :class="{ 'mcp-app-overlay': !inline && !page }" @click.self="close" @keydown.esc="close">
 		<div v-if="collapsed" class="mcp-app-superseded">
 			<span>{{ t('astrolabe', 'Superseded by a later proposal') }}</span>
 			<NcButton variant="tertiary" @click="showSuperseded = true">
@@ -9,7 +9,7 @@
 		<div v-show="!collapsed"
 			ref="shell"
 			class="mcp-app-shell"
-			:class="{ fullscreen: displayMode === 'fullscreen', inline }">
+			:class="{ fullscreen: displayMode === 'fullscreen', inline, page }">
 			<div class="mcp-app-bar">
 				<strong>{{ title }}</strong>
 				<NcButton v-if="compact"
@@ -18,7 +18,7 @@
 					@click="displayMode = 'fullscreen'">
 					{{ t('astrolabe', 'Open viewer') }}
 				</NcButton>
-				<NcButton v-if="!inline || displayMode === 'fullscreen'"
+				<NcButton v-if="(!inline && !page) || displayMode === 'fullscreen'"
 					class="mcp-app-bar-action"
 					variant="tertiary"
 					@click="close">
@@ -114,6 +114,10 @@ export default {
 		focus: { type: Object, default: null },
 		// Embedded as a reference widget (e.g. Assistant chat) instead of a modal.
 		inline: { type: Boolean, default: false },
+		// A page of the app's own, opened from its navigation (a `navigation`
+		// launch): no file, so the launch tool gets no arguments, and it fills
+		// the content area instead of floating over it.
+		page: { type: Boolean, default: false },
 		// Shared with reference.js: { superseded } once a later message opens this file.
 		state: { type: Object, default: null },
 		// Opaque id of model-proposed redactions; the server swaps it for redact_text.
@@ -127,7 +131,8 @@ export default {
 	data() {
 		return {
 			viewUrl: generateUrl('/apps/astrolabe/mcp-app/view?uri={uri}', { uri: this.launch?.uri ?? (this.record ? RECORD_VIEW_URI : DOCUMENT_VIEW_URI) }),
-			title: t('astrolabe', 'Document'),
+			// A page is titled by its navigation label until its launch tool names one.
+			title: (this.page && this.launch?.label) || t('astrolabe', 'Document'),
 			displayMode: 'inline',
 			narrow: false,
 			frameHeight: 600,
@@ -177,7 +182,7 @@ export default {
 	},
 
 	mounted() {
-		if (this.record ? !(Number.isInteger(this.record.docId) && typeof this.record.docType === 'string') : !Number.isInteger(this.fileId)) {
+		if (!this.page && (this.record ? !(Number.isInteger(this.record.docId) && typeof this.record.docType === 'string') : !Number.isInteger(this.fileId))) {
 			this.error = t('astrolabe', 'This result has no ID to open.')
 			return
 		}
@@ -233,7 +238,7 @@ export default {
 
 	methods: {
 		createBridge() {
-			const bridge = new AppBridge(null, { name: 'Astrolabe', version: '0' }, hostCapabilities({ agentAvailable: this.agentAvailable, modelContext: !this.record }), {
+			const bridge = new AppBridge(null, { name: 'Astrolabe', version: '0' }, hostCapabilities({ agentAvailable: this.agentAvailable, modelContext: !this.record && !this.page }), {
 				hostContext: {
 					theme: document.body.matches('[data-theme-dark], [data-themes*="dark"]') ? 'dark' : 'light',
 					displayMode: this.displayMode,
@@ -282,7 +287,7 @@ export default {
 				}
 			}
 			// Stored against the file, so only the document viewer has a context to keep.
-			if (this.agentAvailable && !this.record) {
+			if (this.agentAvailable && !this.record && !this.page) {
 				bridge.onupdatemodelcontext = async (params) => {
 					// Kept server-side so the user's next chat turn sees the viewer's state.
 					const text = params.content?.map((c) => c.text).filter(Boolean).join('\n')
@@ -325,6 +330,9 @@ export default {
 		},
 
 		toolArgs() {
+			if (this.page) {
+				return {}
+			}
 			if (this.record) {
 				return { doc_type: this.record.docType, doc_id: this.record.docId, ...this.requestedFocus() }
 			}
@@ -398,7 +406,7 @@ export default {
 		},
 
 		close() {
-			if (this.inline) {
+			if (this.inline || this.page) {
 				// Inline: closing only leaves fullscreen; the widget stays in the chat.
 				this.displayMode = 'inline'
 				return
@@ -449,6 +457,10 @@ body.mcp-app-fullscreen #app-navigation-vue {
 
 .mcp-app-shell.inline { width: 100%; max-height: none; border: 1px solid var(--color-border); }
 
+.mcp-app-shell.page .mcp-app-bar { padding-inline-start: calc(var(--default-clickable-area) + 16px); }
+
+.mcp-app-shell.page { width: 100%; height: calc(100vh - var(--header-height, 50px)); max-height: none; border-radius: 0; }
+
 .mcp-app-shell.inline.fullscreen { position: fixed; inset: 0; z-index: 10000; }
 
 .mcp-app-shell.fullscreen { width: 100vw; height: 100vh; max-height: 100vh; border-radius: 0; }
@@ -472,7 +484,7 @@ body.mcp-app-fullscreen #app-navigation-vue {
 
 .mcp-app-body iframe { flex: 1; border: 0; min-width: 0; }
 
-.fullscreen .mcp-app-body iframe { height: auto !important; }
+.fullscreen .mcp-app-body iframe, .page .mcp-app-body iframe { height: auto !important; }
 
 .mcp-app-side { width: 340px; overflow: auto; padding: 12px; border-inline-start: 1px solid var(--color-border); }
 

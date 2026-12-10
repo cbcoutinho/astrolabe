@@ -281,7 +281,7 @@ final class ViewToolsTest extends TestCase {
 			self::tool('sar_preview_changes', self::viewerMeta(['files.read'], ['app'], self::SAR_URI)),
 		], self::SAR_URI);
 
-		$this->assertSame(['placement' => 'file_action', 'label' => 'Redact', 'mime_types' => ['application/pdf']], $tools['sar_open_redaction']['launch']);
+		$this->assertSame(['placement' => 'file_action', 'label' => 'Redact', 'icon' => 'shield-lock-outline', 'mime_types' => ['application/pdf']], $tools['sar_open_redaction']['launch']);
 		$this->assertArrayNotHasKey('launch', $tools['sar_preview_changes']);
 		$this->assertTrue(ViewTools::isEntries($tools));
 		$this->assertFalse(ViewTools::isEntries(['t' => [...$tools['sar_preview_changes'], 'launch' => ['placement' => 'file_action']]]));
@@ -290,7 +290,7 @@ final class ViewToolsTest extends TestCase {
 	public function testAMalformedLaunchIsNotOffered(): void {
 		// Each near-miss differs from a valid launch in one field.
 		$bad = [
-			['placement' => 'navigation'], ['placement' => 'record_action'], ['placement' => null],
+			['placement' => 'record_action'], ['placement' => 'Navigation'], ['placement' => null],
 			['label' => ''], ['label' => str_repeat('x', 41)], ['label' => "Re\ndact"], ['label' => '<b>Redact</b>'], ['label' => 7],
 			['applies_to' => ['mime_types' => 'application/pdf']], ['applies_to' => ['mime_types' => ['application/pdf ']]],
 			['applies_to' => ['mime_types' => ['APPLICATION/PDF']]], ['applies_to' => ['mime_types' => ['pdf']]],
@@ -302,6 +302,27 @@ final class ViewToolsTest extends TestCase {
 		$this->assertNull(ViewTools::launch([ViewTools::LAUNCH_META_KEY => 'file_action']));
 		// No MIME types: kept, and it applies to no file.
 		$this->assertSame([], ViewTools::launch([ViewTools::LAUNCH_META_KEY => ['placement' => 'file_action', 'label' => 'Go']])['mime_types']);
+	}
+
+	public function testANavigationLaunchIsOfferedWithNoFileTypes(): void {
+		$launch = ViewTools::launch([ViewTools::LAUNCH_META_KEY => [
+			'placement' => 'navigation', 'label' => 'Example', 'icon' => 'puzzle-outline',
+			// Not a navigation filter: ignored rather than applied.
+			'applies_to' => ['mime_types' => ['application/pdf']],
+		]]);
+
+		$this->assertSame(['placement' => 'navigation', 'label' => 'Example', 'icon' => 'puzzle-outline', 'mime_types' => []], $launch);
+	}
+
+	/** A malformed icon is dropped, not the launch: the page shows its default icon. */
+	public function testAMalformedIconFallsBackToNone(): void {
+		foreach (['https://x.test/i.svg', '<svg/>', 'Puzzle', 'puzzle_outline', 'puzzle-', '-puzzle', '', str_repeat('a', 65), 7, null] as $icon) {
+			$launch = ViewTools::launch([ViewTools::LAUNCH_META_KEY => [...self::LAUNCH, 'icon' => $icon]]);
+			$this->assertSame('', $launch['icon'] ?? 'dropped', json_encode($icon));
+		}
+		$withoutIcon = self::LAUNCH;
+		unset($withoutIcon['icon']);
+		$this->assertSame('', ViewTools::launch([ViewTools::LAUNCH_META_KEY => $withoutIcon])['icon'] ?? 'dropped');
 	}
 
 	/**
@@ -322,7 +343,7 @@ final class ViewToolsTest extends TestCase {
 
 	public function testScopesForWidensAToolThatPublishesALaunch(): void {
 		$entry = static fn (string $scopes, bool $launch = false): array => ['scopes' => $scopes, 'write' => false, 'title' => 't', 'params' => []]
-			+ ($launch ? ['launch' => ['placement' => 'file_action', 'label' => 'Redact', 'mime_types' => []]] : []);
+			+ ($launch ? ['launch' => ['placement' => 'file_action', 'label' => 'Redact', 'icon' => '', 'mime_types' => []]] : []);
 		$sar = ['sar_open_redaction' => $entry('files.read', true), 'sar_apply_changes' => $entry('files.read files.write')];
 
 		$this->assertSame('files.read files.write', ViewTools::scopesFor($sar, self::SAR_URI, 'sar_open_redaction'));
@@ -352,7 +373,7 @@ final class ViewToolsTest extends TestCase {
 
 		$this->assertSame([[
 			'uri' => self::SAR_URI, 'tool' => 'sar_open_redaction',
-			'placement' => 'file_action', 'label' => 'Redact', 'mime_types' => ['application/pdf'], 'params' => [],
+			'placement' => 'file_action', 'label' => 'Redact', 'icon' => 'shield-lock-outline', 'mime_types' => ['application/pdf'], 'params' => [],
 		]], (new ViewTools($factory, $this->arrayCacheFactory(), $this->createMock(LoggerInterface::class)))->launchEntries('alice'));
 	}
 

@@ -130,7 +130,7 @@ class PageController extends Controller {
 	 * an unreachable server, a user without a token, or any other failure is
 	 * "not listed", so rendering the page cannot fail.
 	 *
-	 * @return array<string, array{scopes: string, write: bool, title: string, params: list<string>, enums?: array<string, list<string>>, launch?: array{placement: string, label: string, mime_types: list<string>}}>
+	 * @return array<string, array{scopes: string, write: bool, title: string, params: list<string>, enums?: array<string, list<string>>, launch?: array{placement: string, label: string, icon: string, mime_types: list<string>}}>
 	 */
 	private function viewerListing(string $uri): array {
 		return $this->cachedListing($uri, fn (string $userId): array => $this->viewTools->forView($userId, $uri));
