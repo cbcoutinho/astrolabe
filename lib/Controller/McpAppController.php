@@ -38,7 +38,7 @@ final class McpAppController extends Controller {
 	/** Origins kept per CSP directive; a viewer needs one or two. */
 	private const MAX_CSP_DOMAINS = 10;
 	private const MAX_MESSAGE_CHARS = 4000;
-	/** Arguments only a stored proposal supplies; dropped from whatever the page sends. */
+	/** Arguments only a stored proposal supplies to a tool taking redact_text; dropped from what the page sends it. */
 	private const PROPOSAL_ARGS = ['proposal' => true, 'redact_text' => true, 'review' => true];
 	public const AGENT_UNAVAILABLE = 'The assistant is not available. Reload the page, or ask an administrator to enable it.';
 
@@ -106,12 +106,13 @@ final class McpAppController extends Controller {
 		if ($tool['write'] && !$confirmed) {
 			return new JSONResponse(['error' => 'This change needs your confirmation', 'confirm' => true, 'title' => $tool['title']], Http::STATUS_CONFLICT);
 		}
-		// The page never supplies these; a stored proposal does, and only for a
-		// tool that takes redact_text (open_document before nextcloud-mcp-server
+		// Only a tool that takes redact_text gets a stored proposal, and the page
+		// never supplies one to it (open_document before nextcloud-mcp-server
 		// moved redaction to the SAR plugin, or that plugin's launch tool).
-		$arguments = in_array('redact_text', $tool['params'], true)
-			? $this->withProposal($arguments)
-			: array_diff_key($arguments, self::PROPOSAL_ARGS);
+		// Every other tool gets its arguments as sent.
+		if (in_array('redact_text', $tool['params'], true)) {
+			$arguments = $this->withProposal($arguments);
+		}
 		// The launch tool gets the view's scopes, so its `can` matches the view.
 		// Its own scopes are the fallback: the listing is cached for minutes, and
 		// a user who lost a scope since still opens the view, read-only.

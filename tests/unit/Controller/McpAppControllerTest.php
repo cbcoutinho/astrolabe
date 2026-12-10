@@ -298,20 +298,16 @@ final class McpAppControllerTest extends TestCase {
 	}
 
 	/** A server whose open_document no longer redacts (nextcloud-mcp-server with the SAR plugin). */
-	public function testAToolWithoutRedactTextGetsNoProposalAndNothingInjected(): void {
+	public function testAToolWithoutRedactTextGetsNoProposal(): void {
 		$tools = self::VIEW_TOOLS;
 		$tools['open_document']['params'] = ['file_id', 'chunk_index'];
 		$this->documentTools = $tools;
 		$id = $this->proposals->store('alice', 7, ['Jane Doe']);
 
-		$this->controller->callTool('open_document', [
-			'file_id' => 7,
-			'proposal' => $id,
-			'redact_text' => ['injected'],
-			'review' => ['heading' => 'injected'],
-		], self::URI);
+		$this->controller->callTool('open_document', ['file_id' => 7, 'proposal' => $id], self::URI);
 
-		$this->assertSame([['open_document', ['file_id' => 7]]], $this->calls);
+		// The id is passed on as sent, never resolved to the stored texts.
+		$this->assertSame([['open_document', ['file_id' => 7, 'proposal' => $id]]], $this->calls);
 	}
 
 	public function testAnotherUsersOrFilesProposalOpensWithoutRegions(): void {
@@ -328,10 +324,11 @@ final class McpAppControllerTest extends TestCase {
 	}
 
 	public function testOtherToolsPassArgumentsThrough(): void {
-		$this->controller->callTool('preview_changes', ['file_id' => 7, 'etag' => 'e1', 'redact_text' => ['x']], self::URI);
+		$args = ['file_id' => 7, 'etag' => 'e1', 'review' => ['heading' => 'its own']];
+		$this->controller->callTool('preview_changes', $args, self::URI);
 
-		// Only a proposal ever supplies redact_text, so a tool without it never gets one.
-		$this->assertSame([['preview_changes', ['file_id' => 7, 'etag' => 'e1']]], $this->calls);
+		// A tool's own `review` (or any name a proposal also uses) is not touched.
+		$this->assertSame([['preview_changes', $args]], $this->calls);
 	}
 
 	public function testViewCspDefaultsToNothingExternal(): void {
