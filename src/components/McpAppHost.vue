@@ -103,7 +103,8 @@ export default {
 		record: { type: Object, default: null },
 		// A server-advertised view to open fileId in instead of the document
 		// viewer, { uri, tool }, from launchEntries() (ADR-044 §3): its launch
-		// tool gets only the file_id.
+		// tool gets only the file_id (and a proposal). A null tool (a chat link
+		// names only the view) lets the server pick the view's launch tool.
 		launch: { type: Object, default: null },
 		// The reference widget's focus (reference.js reads it from the link).
 		chunkIndex: { type: Number, default: null },
@@ -196,7 +197,8 @@ export default {
 			this.error = e.message
 		})
 		// The host calls the tool itself, then pushes the result once the view is initialized.
-		this.callTool(this.launch?.tool ?? (this.record ? RECORD_TOOL : 'open_document'), this.toolArgs()).then((r) => {
+		const launchTool = this.launch ? this.launch.tool : (this.record ? RECORD_TOOL : 'open_document')
+		this.callTool(launchTool ?? '', this.toolArgs(), false, !launchTool).then((r) => {
 			if (r?.isError) {
 				// Not pushed to the view: it would show the raw upstream text.
 				this.error = this.openError({ text: resultText(r) })
@@ -366,8 +368,8 @@ export default {
 			}
 		},
 
-		async callTool(name, args, confirmed = false) {
-			const { data } = await axios.post(generateUrl('/apps/astrolabe/api/v1/mcp-app/tools/call'), { name, arguments: args, uri: this.viewUri, confirmed })
+		async callTool(name, args, confirmed = false, launch = false) {
+			const { data } = await axios.post(generateUrl('/apps/astrolabe/api/v1/mcp-app/tools/call'), { name, arguments: args, uri: this.viewUri, confirmed, launch })
 			return data
 		},
 

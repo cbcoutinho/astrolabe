@@ -157,7 +157,7 @@ final class CitationCollector {
 	 * @param ?string $proposalId stored redact_text ({@see \OCA\Astrolabe\Service\McpApp\RedactionProposals}); the
 	 *                            strings themselves never go into the link
 	 */
-	public function openApp(array $args, ?string $proposalId = null): void {
+	public function openApp(array $args, ?string $proposalId = null, ?string $view = null): void {
 		$fileId = $args['file_id'] ?? null;
 		// First open wins, except that a later open carrying a proposal replaces
 		// one without: models often open first, then re-open with redact_text.
@@ -171,6 +171,11 @@ final class CitationCollector {
 		}
 		if ($proposalId !== null) {
 			$params['proposal'] = $proposalId;
+		}
+		// A view other than the document viewer, e.g. a plugin's; the host
+		// resolves its launch tool, so the link never names a tool.
+		if ($view !== null) {
+			$params['app_view'] = $view;
 		}
 		$this->appLink = $this->urlGenerator->getAbsoluteURL(
 			$this->urlGenerator->linkToRoute(Application::APP_ID . '.page.index') . '?' . http_build_query($params),

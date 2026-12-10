@@ -212,6 +212,32 @@ class ViewTools {
 	}
 
 	/**
+	 * The launch tool of the view at `$uri` among its listed tools: the
+	 * built-in one ({@see self::LAUNCH_TOOLS}), else the one publishing a
+	 * launch; null when neither is listed for this user.
+	 *
+	 * @param array<string, array{launch?: array<array-key, mixed>, ...}> $tools as forView() returned them
+	 */
+	public static function launchTool(array $tools, string $uri): ?string {
+		$builtIn = self::LAUNCH_TOOLS[$uri] ?? null;
+		if ($builtIn !== null) {
+			return isset($tools[$builtIn]) ? $builtIn : null;
+		}
+		foreach ($tools as $name => $tool) {
+			if (isset($tool['launch'])) {
+				return $name;
+			}
+		}
+		return null;
+	}
+
+	/** Whether `$uri` is well formed enough to be a view: ui://, and capped in length. */
+	public static function isViewUri(string $uri): bool {
+		return str_starts_with($uri, 'ui://') && strlen($uri) <= self::MAX_URI
+			&& preg_match('/[\s\x00-\x1f"<>]/', $uri) !== 1;
+	}
+
+	/**
 	 * The ui:// views in a resources/list result worth listing for launch
 	 * tools: not a built-in one, with a well-formed URI, publishing scopes.
 	 *
@@ -222,8 +248,7 @@ class ViewTools {
 		$uris = [];
 		foreach ($resources as $resource) {
 			$uri = $resource->uri;
-			if (str_starts_with($uri, 'ui://') && strlen($uri) <= self::MAX_URI
-				&& !isset(self::LAUNCH_TOOLS[$uri]) && self::scopes($resource->meta) !== '') {
+			if (self::isViewUri($uri) && !isset(self::LAUNCH_TOOLS[$uri]) && self::scopes($resource->meta) !== '') {
 				$uris[$uri] = true;
 			}
 		}

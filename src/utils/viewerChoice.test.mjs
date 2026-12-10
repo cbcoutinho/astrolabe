@@ -231,14 +231,18 @@ test('links: a malformed chunk_index is dropped, not trusted', () => {
 
 test('links: the shapes, pinned', () => {
 	assert.deepEqual(parseLink(new URLSearchParams('doc_type=file&doc_id=42&chunk_start=10&chunk_end=20&chunk_index=3')), { kind: 'chunk', docType: 'file', docId: 42, chunkStart: 10, chunkEnd: 20, chunkIndex: 3 })
-	assert.deepEqual(parseLink(new URLSearchParams('app_file_id=42')), { kind: 'file', fileId: 42, chunkIndex: null })
+	assert.deepEqual(parseLink(new URLSearchParams('app_file_id=42')), { kind: 'file', fileId: 42, chunkIndex: null, view: null })
+	assert.equal(parseLink(new URLSearchParams('app_file_id=42&app_view=' + encodeURIComponent('ui://sar/redaction-viewer.html'))).view, 'ui://sar/redaction-viewer.html')
+	for (const bad of ['https://evil.example', 'ui://a"b', 'ui://a\n', 'ui://' + 'u'.repeat(600), '']) {
+		assert.equal(parseLink(new URLSearchParams('app_file_id=42&app_view=' + encodeURIComponent(bad))).view, null, bad)
+	}
 	// End before start, or a missing piece: not a link.
 	assert.equal(parseLink(new URLSearchParams('doc_type=file&doc_id=42&chunk_start=20&chunk_end=10')), null)
 	assert.equal(parseLink(new URLSearchParams('doc_type=file&doc_id=42&chunk_start=10')), null)
 	assert.equal(parseLink(new URLSearchParams('')), null)
 	assert.equal(parseLink(new URLSearchParams('app_file_id=12abc')), null)
 	// The alias wins over chunk parameters in the same URL: it names the file outright.
-	assert.deepEqual(parseLink(new URLSearchParams('app_file_id=7&doc_type=note&doc_id=9&chunk_start=0&chunk_end=5')), { kind: 'file', fileId: 7, chunkIndex: null })
+	assert.deepEqual(parseLink(new URLSearchParams('app_file_id=7&doc_type=note&doc_id=9&chunk_start=0&chunk_end=5')), { kind: 'file', fileId: 7, chunkIndex: null, view: null })
 })
 
 test('a focus is missed only when one was asked for and the server echoed none', () => {

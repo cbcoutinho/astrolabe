@@ -676,7 +676,10 @@ export default {
 			// the MCP App viewer directly. The reference widget and stored
 			// assistant answers link this way (ADR-0001 §3).
 			if (link?.kind === 'file') {
-				this.mcpApp = { fileId: link.fileId, focus: link.chunkIndex === null ? {} : { chunk_index: link.chunkIndex } }
+				this.mcpApp = link.view
+					// A plugin's view; its launch tool from the listing, else the server picks it.
+					? { fileId: link.fileId, launch: { uri: link.view, tool: this.launchEntries.find((e) => e.uri === link.view)?.tool ?? null } }
+					: { fileId: link.fileId, focus: link.chunkIndex === null ? {} : { chunk_index: link.chunkIndex } }
 			}
 
 			// A chunk link (?doc_type&doc_id&chunk_start&chunk_end…), including

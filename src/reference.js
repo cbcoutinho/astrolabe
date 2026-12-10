@@ -48,6 +48,8 @@ registerWidget('astrolabe_mcp_app', (el, { richObject }) => {
 		fileId: richObject.file_id,
 		chunkIndex: richObject.chunk_index ?? null,
 		proposal: richObject.proposal ?? null,
+		// A plugin's view (e.g. SAR's redaction viewer); the server resolves its launch tool.
+		launch: typeof richObject.view === 'string' ? { uri: richObject.view, tool: null } : null,
 		inline: true,
 		agentAvailable: agentAvailable(),
 	})

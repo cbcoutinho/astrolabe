@@ -200,14 +200,16 @@ function digits(value) {
  *
  * @param {URLSearchParams} params the page's query
  * @return {{ kind: 'chunk', docType: string, docId: number, chunkStart: number, chunkEnd: number, chunkIndex: number|null }
- *   | { kind: 'file', fileId: number, chunkIndex: number|null }
+ *   | { kind: 'file', fileId: number, chunkIndex: number|null, view: string|null }
  *   | null}
  */
 export function parseLink(params) {
 	const chunkIndex = digits(params.get('chunk_index'))
 	const fileId = digits(params.get('app_file_id'))
 	if (fileId !== null) {
-		return { kind: 'file', fileId, chunkIndex }
+		// `app_view`: a server-advertised view to open the file in (ADR-044 §3).
+		const view = params.get('app_view')
+		return { kind: 'file', fileId, chunkIndex, view: typeof view === 'string' && /^ui:\/\/[^\s"<>]{1,507}$/.test(view) ? view : null }
 	}
 	const docType = params.get('doc_type')
 	const docId = digits(params.get('doc_id'))

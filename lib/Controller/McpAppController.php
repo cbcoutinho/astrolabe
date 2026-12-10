@@ -61,12 +61,16 @@ final class McpAppController extends Controller {
 	 * step against the sandboxed view, which cannot reach this API, not an
 	 * authorization boundary: the user's own session could send it.
 	 *
+	 * `$launch` calls the view's launch tool, whatever `$name` says: a chat
+	 * link names only the view, and which tool opens it comes from this
+	 * user's listing ({@see ViewTools::launchTool()}), never from the link.
+	 *
 	 * @param array<string, mixed> $arguments
 	 */
 	#[NoAdminRequired]
 	#[UserRateLimit(limit: 120, period: 60)]
-	public function callTool(string $name, array $arguments = [], string $uri = '', bool $confirmed = false): JSONResponse {
-		if (!str_starts_with($uri, 'ui://') || strlen($uri) > ViewTools::MAX_URI) {
+	public function callTool(string $name, array $arguments = [], string $uri = '', bool $confirmed = false, bool $launch = false): JSONResponse {
+		if (!ViewTools::isViewUri($uri)) {
 			return new JSONResponse(['error' => 'Only ui:// views may call tools'], Http::STATUS_BAD_REQUEST);
 		}
 		try {
@@ -81,6 +85,9 @@ final class McpAppController extends Controller {
 			// (_meta["nextcloud-mcp/scopes"]); say so rather than refuse each tool.
 			$this->logger->info('The MCP server published no tools for {uri}; it may predate viewer tool discovery', ['uri' => $uri]);
 			return new JSONResponse(['error' => 'The MCP server offers no tools for this view. It may need to be updated.'], Http::STATUS_FORBIDDEN);
+		}
+		if ($launch) {
+			$name = ViewTools::launchTool($tools, $uri) ?? '';
 		}
 		$tool = $tools[$name] ?? null;
 		if ($tool === null) {

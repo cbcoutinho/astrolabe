@@ -39,7 +39,7 @@ final class McpAppReferenceProviderTest extends TestCase {
 		$this->assertNotNull($reference);
 		$this->assertSame(McpAppReferenceProvider::RICH_OBJECT_TYPE, $reference->getRichObjectType());
 		$this->assertSame(
-			['file_id' => 42, 'chunk_index' => 3, 'proposal' => 'abcdefghijklmnopqrstuvwx'],
+			['file_id' => 42, 'chunk_index' => 3, 'proposal' => 'abcdefghijklmnopqrstuvwx', 'view' => null],
 			$reference->getRichObject(),
 		);
 	}
@@ -50,7 +50,16 @@ final class McpAppReferenceProviderTest extends TestCase {
 		);
 
 		$this->assertNotNull($reference);
-		$this->assertSame(['file_id' => 42, 'chunk_index' => null, 'proposal' => null], $reference->getRichObject());
+		$this->assertSame(['file_id' => 42, 'chunk_index' => null, 'proposal' => null, 'view' => null], $reference->getRichObject());
+	}
+
+	/** A plugin's view travels as its URI only; anything not a well-formed ui:// URI is dropped. */
+	public function testAViewIsKeptOnlyWhenItIsAUiUri(): void {
+		$view = fn (string $q): mixed => $this->provider->resolveReference('https://cloud.example/apps/astrolabe/?app_file_id=42&' . $q)?->getRichObject()['view'];
+		$this->assertSame('ui://sar/redaction-viewer.html', $view('app_view=' . rawurlencode('ui://sar/redaction-viewer.html')));
+		foreach (['app_view=https%3A%2F%2Fevil.example', 'app_view=ui%3A%2F%2Fa%22b', 'app_view=ui%3A%2F%2Fa%0A', 'app_view=' . str_repeat('u', 600), 'app_view[]=ui%3A%2F%2Fa'] as $q) {
+			$this->assertNull($view($q), $q);
+		}
 	}
 
 	/** PCRE's `$` matches before a final newline, so the id pattern ends in \z. */
