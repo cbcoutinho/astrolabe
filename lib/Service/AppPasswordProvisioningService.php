@@ -6,6 +6,7 @@ namespace OCA\Astrolabe\Service;
 
 use OC\Authentication\Token\IProvider as ITokenProvider;
 use OCP\Authentication\Token\IToken;
+use OCA\Astrolabe\Http\LocalMcpServerAccess;
 use OCP\Http\Client\IClientService;
 use OCP\IConfig;
 use OCP\Security\ISecureRandom;
@@ -125,7 +126,7 @@ class AppPasswordProvisioningService {
 					'Accept' => 'application/json',
 				],
 				'timeout' => 10,
-			]);
+			] + LocalMcpServerAccess::optionsFor($this->config, $mcpEndpoint));
 
 			$statusCode = $response->getStatusCode();
 			/** @psalm-suppress MixedAssignment json_decode returns mixed; narrowed via is_array below */
@@ -187,7 +188,7 @@ class AppPasswordProvisioningService {
 					'Accept' => 'application/json',
 				],
 				'timeout' => 10,
-			]);
+			] + LocalMcpServerAccess::optionsFor($this->config, $mcpEndpoint));
 
 			$statusCode = $response->getStatusCode();
 			// MCP returns 204 No Content on a successful delete; accept any 2xx.
