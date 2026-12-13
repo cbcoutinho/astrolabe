@@ -35,12 +35,12 @@ services:
       - db:/var/lib/mysql
 
   redis:
-    image: docker.io/library/redis:8.12.1-alpine@sha256:87c61606a75b9881ae72965b6c1e3a6d676294877cad108035812c34b06b7434
+    image: docker.io/library/redis:8.12.2-alpine@sha256:7c001f908c1ff6b7cb87fabf75dce17abea4de0f4a4a1e26d94a43a7c2a4ddb2
     restart: unless-stopped
 
   # ── authentik's own datastores ───────────────────────────────────────────
   authentik-db:
-    image: docker.io/library/postgres:19-alpine@sha256:cac45fb483caee3668946088a1c0532db89d5285c28dbfeac889b4068296e06f
+    image: docker.io/library/postgres:19-alpine@sha256:5ff02674c0b20dbb699e58729e56619dec69c9f3f691f303b629c0326f552c89
     restart: unless-stopped
     environment:
       POSTGRES_DB: authentik
@@ -57,7 +57,7 @@ services:
       retries: 30
 
   authentik-redis:
-    image: docker.io/library/redis:8.12.1-alpine@sha256:87c61606a75b9881ae72965b6c1e3a6d676294877cad108035812c34b06b7434
+    image: docker.io/library/redis:8.12.2-alpine@sha256:7c001f908c1ff6b7cb87fabf75dce17abea4de0f4a4a1e26d94a43a7c2a4ddb2
     restart: unless-stopped
 
   # ── The identity provider ────────────────────────────────────────────────
@@ -132,7 +132,7 @@ services:
 
   # ── Nextcloud + Astrolabe ────────────────────────────────────────────────
   app:
-    image: docker.io/library/nextcloud:35.0.3@sha256:8b59ac6b521409e84ae084429f1cc9e4b381aa39d836ac38f7a03e9fb913fd9f
+    image: docker.io/library/nextcloud:35.0.4@sha256:f5c16074b7ddf0b82f2a66083470067198480dfdf20eb3026b832cb0b70922f0
     restart: unless-stopped
     depends_on:
       db:
@@ -178,7 +178,7 @@ services:
 
   # ── The MCP server ───────────────────────────────────────────────────────
   mcp:
-    image: ghcr.io/cbcoutinho/nextcloud-mcp-server:0.250.0@sha256:2d1e2e7ec28af55fba8f3565b504bd8a85b9c86b6c6c94ac33b15e908976723a
+    image: ghcr.io/cbcoutinho/nextcloud-mcp-server:0.265.0@sha256:91a28c888ea0994be0af6c726d58e0e02a9fcb9535efe95202d0586bec940d74
     restart: unless-stopped
     command: ["--transport", "streamable-http", "--oauth"]
     depends_on:

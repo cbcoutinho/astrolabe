@@ -23,7 +23,7 @@ services:
       MYSQL_USER: nextcloud
 
   redis:
-    image: docker.io/library/redis:8.12.1-alpine@sha256:87c61606a75b9881ae72965b6c1e3a6d676294877cad108035812c34b06b7434
+    image: docker.io/library/redis:8.12.2-alpine@sha256:7c001f908c1ff6b7cb87fabf75dce17abea4de0f4a4a1e26d94a43a7c2a4ddb2
     restart: "no"
 
   app:
@@ -66,7 +66,7 @@ services:
 
   mcp:
     # renovate: datasource=docker depName=ghcr.io/cbcoutinho/nextcloud-mcp-server
-    image: ghcr.io/cbcoutinho/nextcloud-mcp-server:0.249.0@sha256:52b0943ee4934827ff7f8a276c425f44e96f71420b3e8b90ea5fcc7ae98edf2a
+    image: ghcr.io/cbcoutinho/nextcloud-mcp-server:0.265.0@sha256:91a28c888ea0994be0af6c726d58e0e02a9fcb9535efe95202d0586bec940d74
     restart: "no"
     command: ["--transport", "streamable-http", "--oauth"]
     depends_on:
