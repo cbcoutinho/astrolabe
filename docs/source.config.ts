@@ -1,10 +1,5 @@
-import { defineConfig, defineDocs } from "fumadocs-mdx/config";
+import { defineConfig } from "fumadocs-mdx/config";
 
-// Docs live in content/docs as MDX. The default frontmatter schema gives us
-// `title`, `description`, `toc`, and `full`. Customize schemas here if needed:
-// https://fumadocs.dev/docs/mdx/collections
-export const docs = defineDocs({
-  dir: "content/docs",
-});
-
+// Global MDX options. Collections are declared with the macro API in
+// lib/source.ts: https://fumadocs.dev/docs/mdx/collections
 export default defineConfig();
