@@ -482,4 +482,51 @@ final class ApiControllerSearchTest extends AbstractApiControllerTestCase {
 
 		$this->assertSame(Http::STATUS_UNPROCESSABLE_ENTITY, $response->getStatus());
 	}
+
+	// =========================================================================
+	// 402 tenant_suspended (the hosting gateway): no reason for users
+	// =========================================================================
+
+	/** @return array<string, array{array<string, mixed>}> */
+	public static function suspendedResults(): array {
+		return [
+			'payment overdue' => [['error' => 'tenant_suspended', 'tenant_suspended' => true, 'reason' => 'payment_overdue']],
+			'subscription paused' => [['error' => 'tenant_suspended', 'tenant_suspended' => true, 'reason' => 'subscription_paused']],
+			'no reason' => [['error' => 'tenant_suspended', 'tenant_suspended' => true, 'reason' => null]],
+			'unknown reason and an extra field' => [['error' => 'tenant_suspended', 'tenant_suspended' => true, 'reason' => 'other', 'message' => 'gateway text']],
+		];
+	}
+
+	private const SUSPENDED_FOR_USERS = [
+		'success' => false,
+		'code' => 'tenant_suspended',
+		'error' => 'This service is suspended.',
+	];
+
+	/** @param array<string, mixed> $result */
+	#[\PHPUnit\Framework\Attributes\DataProvider('suspendedResults')]
+	public function testSuspendedSearchIsA402WithoutReason(array $result): void {
+		$this->authenticateUserWithToken();
+		$this->searchCapabilities->method('isRerankAvailable')->willReturn(true);
+		$this->client->expects($this->once())->method('search')->willReturn($result);
+
+		$response = $this->controller->search(query: 'spec');
+
+		$this->assertSame(Http::STATUS_PAYMENT_REQUIRED, $response->getStatus());
+		$this->assertSame(self::SUSPENDED_FOR_USERS, $response->getData());
+	}
+
+	/** @param array<string, mixed> $result */
+	#[\PHPUnit\Framework\Attributes\DataProvider('suspendedResults')]
+	public function testSuspendedCaseSearchIsA402WithoutReason(array $result): void {
+		$this->authenticateUserWithToken();
+		$this->searchCapabilities->method('isSarAvailable')->willReturn(true);
+		$this->searchCapabilities->method('isRerankAvailable')->willReturn(true);
+		$this->client->expects($this->once())->method('search')->willReturn($result + ['status' => 402]);
+
+		$response = $this->controller->search(query: 'spec', sar_case: 101);
+
+		$this->assertSame(Http::STATUS_PAYMENT_REQUIRED, $response->getStatus());
+		$this->assertSame(self::SUSPENDED_FOR_USERS, $response->getData());
+	}
 }

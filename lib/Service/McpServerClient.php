@@ -191,6 +191,10 @@ class McpServerClient {
 				if ($folderError !== null) {
 					return $folderError;
 				}
+				$suspension = $this->suspension($response);
+				if ($suspension !== null) {
+					return $suspension;
+				}
 				// 422 is the exception: a well-formed request this deployment
 				// cannot serve (unsupported algorithm, document granularity on
 				// a dense-only algorithm, reranking when unconfigured). The
@@ -285,6 +289,61 @@ class McpServerClient {
 	}
 
 	/**
+	 * The hosting gateway's answer when the hosted MCP server is suspended.
+	 *
+	 * Contract: HTTP 402 with a JSON object body whose `error` is exactly
+	 * `tenant_suspended`, plus an optional `reason` that is one of
+	 * `payment_overdue` or `subscription_paused`. The hosting gateway in front
+	 * of the MCP server sends it for every path; nextcloud-mcp-server itself
+	 * never does, so no Pact interaction can pin it (no provider could verify
+	 * it). It is pinned instead by the data provider in
+	 * `tests/unit/Service/SuspensionErrorTest.php`: a change to that body must
+	 * change this parser and that data provider together.
+	 *
+	 * Only the token and the mapped reason are kept: a missing, null, unknown
+	 * or non-string `reason` becomes null, and nothing else from the body is
+	 * passed on. `Content-Type` is not consulted. Never sets `status`, which
+	 * the case-search caller adds. Pure, so it is property-tested over
+	 * arbitrary bodies, and it never throws.
+	 *
+	 * @return array{error: 'tenant_suspended', tenant_suspended: true, reason: 'payment_overdue'|'subscription_paused'|null}|null
+	 */
+	public static function suspensionError(int $status, string $body): ?array {
+		if ($status !== 402) {
+			return null;
+		}
+		/** @var mixed $decoded */
+		$decoded = json_decode($body, true);
+		if (!is_array($decoded)) {
+			return null;
+		}
+		if (($decoded['error'] ?? null) !== 'tenant_suspended') {
+			return null;
+		}
+		/** @var mixed $reason */
+		$reason = $decoded['reason'] ?? null;
+		return [
+			'error' => 'tenant_suspended',
+			'tenant_suspended' => true,
+			'reason' => $reason === 'payment_overdue' || $reason === 'subscription_paused' ? $reason : null,
+		];
+	}
+
+	/**
+	 * {@see suspensionError()} for a response, with a warning log (never the
+	 * body) when it matches.
+	 *
+	 * @return array{error: 'tenant_suspended', tenant_suspended: true, reason: 'payment_overdue'|'subscription_paused'|null}|null
+	 */
+	private function suspension(ResponseInterface $response): ?array {
+		$suspension = self::suspensionError($response->getStatusCode(), (string)$response->getBody());
+		if ($suspension !== null) {
+			$this->logger->warning('MCP server is suspended by the hosting gateway', ['reason' => $suspension['reason']]);
+		}
+		return $suspension;
+	}
+
+	/**
 	 * Convert a non-2xx response into a structured error array.
 	 *
 	 * Webhook-related methods set ``http_errors => false`` on the Guzzle
@@ -297,13 +356,19 @@ class McpServerClient {
 	 *
 	 * 428 → ``provisioning_required => true`` (mapped to a CTA in the UI).
 	 * 422 → the server's error, see {@see unsupportedResponse()}.
+	 * 402 from the hosting gateway → see {@see suspensionError()}.
 	 * Any other non-2xx → generic error with the status code in the message.
 	 * 2xx → null (caller continues with the success path).
 	 *
-	 * @return array{error: string, provisioning_required?: true, unsupported?: true, message?: string}|null
+	 * @return array{error: string, provisioning_required?: true, unsupported?: true, message?: string, tenant_suspended?: true, reason?: 'payment_overdue'|'subscription_paused'|null}|null
 	 */
 	private function detectErrorResponse(ResponseInterface $response): ?array {
 		$statusCode = $response->getStatusCode();
+
+		$suspension = $this->suspension($response);
+		if ($suspension !== null) {
+			return $suspension;
+		}
 
 		if ($statusCode === 428) {
 			return [
@@ -364,6 +429,8 @@ class McpServerClient {
 	 *   rerank_available?: bool,
 	 *   uptime_seconds?: int,
 	 *   management_api_version?: string,
+	 *   tenant_suspended?: true,
+	 *   reason?: 'payment_overdue'|'subscription_paused'|null,
 	 *   error?: string
 	 * }
 	 *
@@ -400,6 +467,8 @@ class McpServerClient {
 	 *   last_sync_time?: string,
 	 *   documents_per_second?: float,
 	 *   errors_24h?: int,
+	 *   tenant_suspended?: true,
+	 *   reason?: 'payment_overdue'|'subscription_paused'|null,
 	 *   error?: string
 	 * }
 	 *
@@ -848,7 +917,7 @@ class McpServerClient {
 	 *
 	 * @param int $webhookId Webhook ID to delete
 	 * @param string $token OAuth bearer token
-	 * @return array{success?: bool, error?: string, provisioning_required?: true, unsupported?: true, message?: string}
+	 * @return array{success?: bool, error?: string, provisioning_required?: true, unsupported?: true, message?: string, tenant_suspended?: true, reason?: 'payment_overdue'|'subscription_paused'|null}
 	 * @psalm-suppress PossiblyUnusedMethod — retained for the native-sync transition; slated for removal once native default is proven.
 	 */
 	public function deleteWebhook(int $webhookId, string $token): array {
@@ -1026,6 +1095,10 @@ class McpServerClient {
 				$folderError = self::folderScopeError($response->getStatusCode(), (string)$response->getBody());
 				if ($folderError !== null) {
 					return $folderError + ['status' => $status];
+				}
+				$suspension = $this->suspension($response);
+				if ($suspension !== null) {
+					return $suspension + ['status' => $status];
 				}
 				// A readable `message` when the server sends one, else its
 				// `error` token (a 422 for an unsupported algorithm has only that).

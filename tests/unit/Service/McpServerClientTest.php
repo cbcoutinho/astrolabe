@@ -810,4 +810,63 @@ final class McpServerClientTest extends TestCase {
 		$this->assertArrayNotHasKey('folder_not_found', $result);
 		$this->assertSame('Unexpected HTTP 400 from MCP server', $result['error']);
 	}
+
+	// =========================================================================
+	// 402 tenant_suspended from the hosting gateway, on all three error paths
+	// =========================================================================
+
+	/** @return array<string, array{string, string|null}> */
+	public static function suspensionBodies(): array {
+		return [
+			'payment overdue' => ['{"error":"tenant_suspended","reason":"payment_overdue"}', 'payment_overdue'],
+			'subscription paused' => ['{"error":"tenant_suspended","reason":"subscription_paused"}', 'subscription_paused'],
+			'no reason' => ['{"error":"tenant_suspended"}', null],
+			'unknown reason' => ['{"error":"tenant_suspended","reason":"other","note":"x"}', null],
+		];
+	}
+
+	/** @return array{error: string, tenant_suspended: true, reason: string|null} */
+	private static function suspended(?string $reason): array {
+		return ['error' => 'tenant_suspended', 'tenant_suspended' => true, 'reason' => $reason];
+	}
+
+	#[\PHPUnit\Framework\Attributes\DataProvider('suspensionBodies')]
+	public function testGetStatusReportsSuspension(string $body, ?string $reason): void {
+		$this->httpClient->method('sendRequest')->willReturn($this->makeResponse(402, $body));
+		$this->logger->expects($this->never())->method('error');
+		$this->logger->expects($this->once())->method('warning');
+
+		$this->assertSame(self::suspended($reason), $this->client->getStatus());
+	}
+
+	#[\PHPUnit\Framework\Attributes\DataProvider('suspensionBodies')]
+	public function testListWebhooksReportsSuspension(string $body, ?string $reason): void {
+		$this->httpClient->method('sendRequest')->willReturn($this->makeResponse(402, $body));
+
+		$this->assertSame(self::suspended($reason), $this->client->listWebhooks('tok'));
+	}
+
+	#[\PHPUnit\Framework\Attributes\DataProvider('suspensionBodies')]
+	public function testSarCasesReportsSuspensionWithStatus(string $body, ?string $reason): void {
+		$this->httpClient->method('sendRequest')->willReturn($this->makeResponse(402, $body));
+
+		$this->assertSame(
+			self::suspended($reason) + ['status' => 402],
+			$this->client->sarCases('GET', '/101', 'tok'),
+		);
+	}
+
+	public function testOther402KeepsTheGenericErrorOnEveryPath(): void {
+		$this->httpClient->method('sendRequest')->willReturn($this->makeResponse(402, 'Payment Required'));
+
+		$status = $this->client->getStatus();
+		$this->assertSame('Unexpected HTTP 402 from MCP server', $status['error']);
+		$this->assertArrayNotHasKey('tenant_suspended', $status);
+
+		$this->assertSame(['error' => 'Unexpected HTTP 402 from MCP server'], $this->client->listWebhooks('tok'));
+		$this->assertSame(
+			['error' => 'Unexpected HTTP 402 from MCP server', 'status' => 402],
+			$this->client->sarCases('GET', '/101', 'tok'),
+		);
+	}
 }

@@ -190,6 +190,28 @@ test.describe('Astrolabe search', () => {
 		await expect(page.locator('.mcp-error')).toContainText('Folder not found: /does-not-exist. Check the folder filter.')
 	})
 
+	test('a suspended service says so once, without the gateway reason', async ({ authenticatedPage: page }) => {
+		// The controller's answer when the hosting gateway reports the hosted
+		// MCP server as suspended. Stubbed: the e2e stack has no gateway.
+		await page.route('**/apps/astrolabe/api/search?**', async (route) => {
+			await route.fulfill({
+				status: 402,
+				contentType: 'application/json',
+				body: JSON.stringify({ success: false, code: 'tenant_suspended', error: 'This service is suspended.' }),
+			})
+		})
+		await page.goto('/apps/astrolabe')
+		const input = page.getByRole('textbox', { name: 'Search query' })
+		const message = page.getByText('This service is suspended. Contact your administrator.')
+		// A repeated search replaces the message rather than adding a second.
+		for (const query of ['quarterly report', 'annual report']) {
+			await input.fill(query)
+			await input.press('Control+Enter')
+			await expect(message).toHaveCount(1)
+		}
+		await expect(page.getByText('This service is suspended.', { exact: true })).toHaveCount(0)
+	})
+
 	test('a slow search says why and can be cancelled', async ({ authenticatedPage: page }) => {
 		// Hold the search past the "still searching" threshold (8 s), twice.
 		test.setTimeout(60_000)

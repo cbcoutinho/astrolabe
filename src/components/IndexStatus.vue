@@ -79,6 +79,7 @@ import NcButton from '@nextcloud/vue/components/NcButton'
 import NcLoadingIcon from '@nextcloud/vue/components/NcLoadingIcon'
 import NcNoteCard from '@nextcloud/vue/components/NcNoteCard'
 import Refresh from 'vue-material-design-icons/Refresh.vue'
+import { suspensionMessage } from '../utils/suspension.js'
 
 /**
  * The "Index Status" section: the user's vector-sync state.
@@ -121,7 +122,8 @@ export default {
 				}
 			} catch (err) {
 				console.error('Status error:', err)
-				this.statusError = err.response?.data?.error
+				this.statusError = suspensionMessage(err.response?.data, this.t)
+					|| err.response?.data?.error
 					|| this.t('astrolabe', 'Network error. Please try again.')
 			} finally {
 				this.statusLoading = false
