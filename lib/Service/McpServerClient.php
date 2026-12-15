@@ -360,7 +360,7 @@ class McpServerClient {
 	 * Any other non-2xx → generic error with the status code in the message.
 	 * 2xx → null (caller continues with the success path).
 	 *
-	 * @return array{error: string, provisioning_required?: true, unsupported?: true, message?: string, tenant_suspended?: true, reason?: string|null}|null
+	 * @return array{error: string, provisioning_required?: true, unsupported?: true, message?: string, tenant_suspended?: true, reason?: 'payment_overdue'|'subscription_paused'|null}|null
 	 */
 	private function detectErrorResponse(ResponseInterface $response): ?array {
 		$statusCode = $response->getStatusCode();
@@ -429,6 +429,8 @@ class McpServerClient {
 	 *   rerank_available?: bool,
 	 *   uptime_seconds?: int,
 	 *   management_api_version?: string,
+	 *   tenant_suspended?: true,
+	 *   reason?: 'payment_overdue'|'subscription_paused'|null,
 	 *   error?: string
 	 * }
 	 *
@@ -465,6 +467,8 @@ class McpServerClient {
 	 *   last_sync_time?: string,
 	 *   documents_per_second?: float,
 	 *   errors_24h?: int,
+	 *   tenant_suspended?: true,
+	 *   reason?: 'payment_overdue'|'subscription_paused'|null,
 	 *   error?: string
 	 * }
 	 *
@@ -913,7 +917,7 @@ class McpServerClient {
 	 *
 	 * @param int $webhookId Webhook ID to delete
 	 * @param string $token OAuth bearer token
-	 * @return array{success?: bool, error?: string, provisioning_required?: true, unsupported?: true, message?: string}
+	 * @return array{success?: bool, error?: string, provisioning_required?: true, unsupported?: true, message?: string, tenant_suspended?: true, reason?: 'payment_overdue'|'subscription_paused'|null}
 	 * @psalm-suppress PossiblyUnusedMethod — retained for the native-sync transition; slated for removal once native default is proven.
 	 */
 	public function deleteWebhook(int $webhookId, string $token): array {
