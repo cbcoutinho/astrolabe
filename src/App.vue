@@ -1109,6 +1109,7 @@ export default {
 					return
 				}
 				console.error('Search error:', err)
+				const suspended = suspensionMessage(err.response?.data, this.t)
 				if (err.response?.data?.code === 'search_timeout') {
 					this.searchTimedOut = true
 					// A timed-out "Load more" is retried as "Load more", keeping
@@ -1124,8 +1125,8 @@ export default {
 						: this.t('astrolabe', 'A folder in the folder filter was not found.')
 				} else if (err.response?.data?.code === 'folder_lookup_failed') {
 					this.error = this.t('astrolabe', 'The folder filter could not be checked. Try again shortly.')
-				} else if (suspensionMessage(err.response?.data, this.t)) {
-					this.error = suspensionMessage(err.response.data, this.t)
+				} else if (suspended) {
+					this.error = suspended
 				} else if (err.response && err.response.data && err.response.data.error) {
 					// A 422 from the MCP server carries a readable `message`
 					// next to its machine-readable `error` token: show that.
