@@ -359,6 +359,7 @@ import { computed, onMounted, ref } from 'vue'
 import Refresh from 'vue-material-design-icons/Refresh.vue'
 import ConnectionSettings from './ConnectionSettings.vue'
 import UserProvisioning from './UserProvisioning.vue'
+import { suspensionMessage } from '../../utils/suspension.js'
 
 // Reactive state
 const loading = ref(true)
@@ -482,7 +483,8 @@ async function loadServerStatus() {
 		}
 	} catch (err) {
 		console.error('Failed to load server status:', err)
-		error.value = err.response?.data?.error || err.message || t('astrolabe', 'Network error')
+		error.value = suspensionMessage(err.response?.data, t, { admin: true })
+			|| err.response?.data?.error || err.message || t('astrolabe', 'Network error')
 	} finally {
 		loading.value = false
 	}

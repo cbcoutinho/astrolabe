@@ -292,6 +292,7 @@ import SearchResultsPlot from './components/SearchResultsPlot.vue'
 import { documentUrl } from './utils/documentUrl.js'
 import { hasUncalibrated as anyUncalibrated, scoreRange as computeScoreRange, displayRelevance, relevancePredicate, UNCALIBRATED } from './utils/relevance.js'
 import { pathFilterApplicable, toRfc3339 } from './utils/searchFilters.js'
+import { suspensionMessage } from './utils/suspension.js'
 import { appFocus, chooseViewer, launchEntries, launchesFor, listing, parseLink, recordFocus, recordTypes } from './utils/viewerChoice.js'
 
 // The active SAR case is a per-browser convenience; the case itself is on the
@@ -1123,6 +1124,8 @@ export default {
 						: this.t('astrolabe', 'A folder in the folder filter was not found.')
 				} else if (err.response?.data?.code === 'folder_lookup_failed') {
 					this.error = this.t('astrolabe', 'The folder filter could not be checked. Try again shortly.')
+				} else if (suspensionMessage(err.response?.data, this.t)) {
+					this.error = suspensionMessage(err.response.data, this.t)
 				} else if (err.response && err.response.data && err.response.data.error) {
 					// A 422 from the MCP server carries a readable `message`
 					// next to its machine-readable `error` token: show that.
