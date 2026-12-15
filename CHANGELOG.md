@@ -25,6 +25,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Requires external MCP server deployment
 - See documentation for setup: https://github.com/cbcoutinho/nextcloud-mcp-server
 
+## v0.61.0 (2026-12-15)
+
+### Feat
+
+- show only the suspension message in the admin status card
+- show a translated message for a suspended service
+- report a hosted MCP server suspended by the hosting gateway
+
+### Fix
+
+- declare the suspension keys in the client's return types
+
 ## v0.60.3 (2026-12-13)
 
 ### Fix
