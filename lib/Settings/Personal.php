@@ -11,6 +11,7 @@ use OCA\Astrolabe\Service\SearchSources;
 use OCP\AppFramework\Http\TemplateResponse;
 use OCP\AppFramework\Services\IInitialState;
 use OCP\IAppConfig;
+use OCP\IL10N;
 use OCP\IUserSession;
 use OCP\Settings\ISettings;
 
@@ -33,6 +34,7 @@ class Personal implements ISettings {
 		private IAppConfig $appConfig,
 		private IInitialState $initialState,
 		private SearchSources $searchSources,
+		private IL10N $l,
 	) {
 	}
 
@@ -46,6 +48,17 @@ class Personal implements ISettings {
 
 		$userId = $user->getUID();
 		$serverStatus = $this->client->getStatus();
+
+		// Suspended by the hosting gateway: not a connectivity problem, so no
+		// troubleshooting steps, no raw details and no reason for users.
+		if (($serverStatus['tenant_suspended'] ?? false) === true) {
+			return new TemplateResponse(
+				Application::APP_ID,
+				'settings/suspended',
+				['message' => $this->l->t('This service is suspended. Contact your administrator.')],
+				TemplateResponse::RENDER_AS_BLANK,
+			);
+		}
 
 		if (isset($serverStatus['error'])) {
 			return new TemplateResponse(

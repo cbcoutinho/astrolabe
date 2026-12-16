@@ -427,6 +427,11 @@ class ApiController extends Controller {
 				'error' => 'The search did not finish in time. The embedding service may be starting up or unavailable.',
 			], Http::STATUS_GATEWAY_TIMEOUT);
 		}
+		// Before the case branch, so a case search reports it the same way.
+		$suspended = self::suspendedResponse($result, false);
+		if ($suspended !== null) {
+			return $suspended;
+		}
 		// A path_prefixes folder the MCP server could not use: the caller's to
 		// fix (400) or worth retrying (503), never a 500. Before the case branch,
 		// so a case search reports it the same way.
@@ -511,6 +516,10 @@ class ApiController extends Controller {
 	#[NoAdminRequired]
 	public function vectorStatus(): JSONResponse {
 		$status = $this->client->getVectorSyncStatus();
+		$suspended = self::suspendedResponse($status, false);
+		if ($suspended !== null) {
+			return $suspended;
+		}
 		if (isset($status['error'])) {
 			return new JSONResponse([
 				'success' => false,
@@ -536,6 +545,10 @@ class ApiController extends Controller {
 				'error' => 'Invalid response from MCP server',
 			], Http::STATUS_INTERNAL_SERVER_ERROR);
 		}
+		$suspended = self::suspendedResponse($status, true);
+		if ($suspended !== null) {
+			return $suspended;
+		}
 		if (isset($status['error'])) {
 			return new JSONResponse([
 				'success' => false,
@@ -556,6 +569,10 @@ class ApiController extends Controller {
 				'error' => 'Invalid response from MCP server',
 			], Http::STATUS_INTERNAL_SERVER_ERROR);
 		}
+		$suspended = self::suspendedResponse($status, true);
+		if ($suspended !== null) {
+			return $suspended;
+		}
 		if (isset($status['error'])) {
 			return new JSONResponse([
 				'success' => false,
@@ -563,6 +580,30 @@ class ApiController extends Controller {
 			], Http::STATUS_INTERNAL_SERVER_ERROR);
 		}
 		return new JSONResponse(['success' => true, 'status' => $status]);
+	}
+
+	/**
+	 * A client result for a hosted MCP server suspended by the hosting
+	 * gateway, as a 402 with a stable `code` and a fixed English sentence for
+	 * API callers (the UI shows its own translation of `code`). Nothing from
+	 * the gateway's body is passed on except the mapped reason, and that only
+	 * when $withReason is set: the admin-only endpoints. Endpoints any user can
+	 * reach leave the `reason` key out entirely.
+	 *
+	 * @param array<array-key, mixed> $result
+	 */
+	private static function suspendedResponse(array $result, bool $withReason): ?JSONResponse {
+		if (($result['tenant_suspended'] ?? false) !== true) {
+			return null;
+		}
+		$body = ['success' => false, 'code' => 'tenant_suspended'];
+		if ($withReason) {
+			/** @var mixed $reason */
+			$reason = $result['reason'] ?? null;
+			$body['reason'] = $reason === 'payment_overdue' || $reason === 'subscription_paused' ? $reason : null;
+		}
+		$body['error'] = 'This service is suspended.';
+		return new JSONResponse($body, Http::STATUS_PAYMENT_REQUIRED);
 	}
 
 	/**

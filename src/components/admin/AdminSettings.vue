@@ -18,9 +18,13 @@
 
 		<NcSettingsSection v-else-if="error" :name="t('astrolabe', 'Astrolabe')">
 			<NcNoteCard type="error">
-				<p><strong>{{ t('astrolabe', 'Cannot connect to MCP server') }}</strong></p>
+				<!-- A suspension is not a connectivity problem: the server was
+					reached, and the connection settings will not help. -->
+				<p v-if="!suspended">
+					<strong>{{ t('astrolabe', 'Cannot connect to MCP server') }}</strong>
+				</p>
 				<p>{{ error }}</p>
-				<p class="help-text">
+				<p v-if="!suspended" class="help-text">
 					{{ t('astrolabe', 'Ensure the MCP server is running and accessible, and check the MCP server connection settings above.') }}
 				</p>
 				<NcButton variant="primary" @click="retryConnection">
@@ -359,10 +363,13 @@ import { computed, onMounted, ref } from 'vue'
 import Refresh from 'vue-material-design-icons/Refresh.vue'
 import ConnectionSettings from './ConnectionSettings.vue'
 import UserProvisioning from './UserProvisioning.vue'
+import { suspensionMessage } from '../../utils/suspension.js'
 
 // Reactive state
 const loading = ref(true)
 const error = ref(null)
+// The status request answered that the hosting gateway suspended the service.
+const suspended = ref(false)
 const serverStatus = ref(null)
 const vectorSyncStatus = ref(null)
 const vectorSyncEnabled = ref(false)
@@ -450,6 +457,7 @@ const selectedFusionOption = computed(() => fusionOptions.value.find((opt) => op
 async function loadServerStatus() {
 	loading.value = true
 	error.value = null
+	suspended.value = false
 
 	try {
 		// Fetch server status first (required)
@@ -482,7 +490,9 @@ async function loadServerStatus() {
 		}
 	} catch (err) {
 		console.error('Failed to load server status:', err)
-		error.value = err.response?.data?.error || err.message || t('astrolabe', 'Network error')
+		const suspension = suspensionMessage(err.response?.data, t, { admin: true })
+		suspended.value = suspension !== null
+		error.value = suspension || err.response?.data?.error || err.message || t('astrolabe', 'Network error')
 	} finally {
 		loading.value = false
 	}

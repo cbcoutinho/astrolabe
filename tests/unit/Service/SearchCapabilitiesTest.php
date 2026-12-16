@@ -157,4 +157,20 @@ final class SearchCapabilitiesTest extends TestCase {
 		$this->assertFalse($this->subject()->isRerankAvailable());
 		$this->assertFalse($this->subject()->isRerankAvailable());
 	}
+
+	/**
+	 * A suspension from the hosting gateway is not cached: the next status
+	 * after service is restored is fetched and used.
+	 */
+	public function testSuspensionIsNotCachedAndTheNextStatusIsUsed(): void {
+		$this->client->expects($this->exactly(2))->method('getStatus')->willReturnOnConsecutiveCalls(
+			['error' => 'tenant_suspended', 'tenant_suspended' => true, 'reason' => 'payment_overdue'],
+			['supported_search_types' => ['bm25']],
+		);
+		$this->cache->expects($this->once())->method('set')
+			->with('supported_search_types', ['bm25'], $this->anything());
+
+		$this->assertSame(SearchCapabilities::ALL, $this->subject()->getSupportedSearchTypes());
+		$this->assertSame(['bm25'], $this->subject()->getSupportedSearchTypes());
+	}
 }

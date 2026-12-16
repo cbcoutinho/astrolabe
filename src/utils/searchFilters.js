@@ -1,4 +1,4 @@
-/**
+/*!
  * SPDX-FileCopyrightText: 2025 Astrolabe contributors
  * SPDX-License-Identifier: AGPL-3.0-or-later
  */
