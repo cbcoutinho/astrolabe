@@ -1,5 +1,5 @@
-// What a plugin's view gets from this page: Nextcloud's look, and the files the
-// user picked. Pure, so it is unit-tested.
+// What a plugin's view gets from this page: Nextcloud's look, and Nextcloud's
+// dialogs. Pure, so it is unit-tested; the dialogs come in as arguments.
 
 // The MCP Apps names for Nextcloud's theme variables.
 const STYLES = {
@@ -53,4 +53,40 @@ export function pickedFiles(nodes) {
 	return nodes
 		.map((n) => ({ path: n.path, name: n.basename, file_id: Number(n.fileid ?? n.id), folder: n.type === 'folder' }))
 		.filter((f) => Number.isSafeInteger(f.file_id) && f.file_id > 0)
+}
+
+/** hostCapabilities.experimental key and method prefix (nextcloud_mcp_server/apps/_shared/ui.js). */
+export const UI_KEY = 'nextcloud-mcp/ui'
+export const UI_CAPABILITY = { pickFiles: {}, openFile: {}, notify: {} }
+const MAX_TEXT = 300
+
+/**
+ * Answer a view's request for one of Nextcloud's dialogs. A view is third-party
+ * HTML, so only known methods and well-formed arguments get through.
+ *
+ * @param {{ method: string, params?: object }} request the JSON-RPC request
+ * @param {string} page the page's title: names who is asking
+ * @param {object} dialogs what opens them
+ * @param {(title: string, choose: 'files'|'folders'|'folder') => Promise<Array<object>>} dialogs.pickFiles the file picker
+ * @param {(text: string, error: boolean) => void} dialogs.notify shows a message
+ * @param {(file: { id: number, title: string }) => void} dialogs.openFile opens a file in Astrolabe
+ * @return {Promise<object>} the JSON-RPC result
+ */
+export async function answerUiRequest({ method, params = {} }, page, { pickFiles, notify, openFile }) {
+	const text = (value) => (typeof value === 'string' ? value : '').slice(0, MAX_TEXT)
+	switch (method) {
+		case `${UI_KEY}/pickFiles`:
+			return { files: await pickFiles(`${page}: ${text(params.title)}`, ['folders', 'folder'].includes(params.choose) ? params.choose : 'files') }
+		case `${UI_KEY}/notify`:
+			notify(text(params.text), params.error === true)
+			return {}
+		case `${UI_KEY}/openFile`:
+			if (!Number.isSafeInteger(params.file_id) || params.file_id < 1) {
+				throw new Error('file_id must be a positive integer')
+			}
+			openFile({ id: params.file_id, title: text(params.name) })
+			return {}
+		default:
+			throw new Error(`Method not found: ${text(method)}`)
+	}
 }

@@ -152,6 +152,12 @@ final class ViewToolsTest extends TestCase {
 		], self::URI);
 
 		$this->assertSame(['record' => false, 'copy' => true, 'in_place' => true], array_map(static fn (array $tool): bool => $tool['write'], $tools));
+
+		// Only that exact value: anything else still asks.
+		foreach (['Record', true, ['record'], null] as $effect) {
+			$tool = ViewTools::fromListing([self::tool('t', $meta + [ViewTools::EFFECT_META_KEY => $effect], false)], self::URI)['t'];
+			$this->assertTrue($tool['write'], var_export($effect, true));
+		}
 	}
 
 	public function testScopesForWidensOnlyEachViewsLaunchTool(): void {

@@ -89,8 +89,8 @@ import NcLoadingIcon from '@nextcloud/vue/components/NcLoadingIcon'
 import NcNoteCard from '@nextcloud/vue/components/NcNoteCard'
 import NcRichText from '@nextcloud/vue/components/NcRichText'
 import { failureKind, hostCapabilities, resultText } from '../utils/mcpAppHost.js'
-import { answerUiRequest, UI_CAPABILITY, UI_KEY } from '../utils/nextcloudUi.js'
-import { hostStyles } from '../utils/pluginPages.js'
+import { notify, pickFiles } from '../utils/nextcloudUi.js'
+import { answerUiRequest, hostStyles, UI_CAPABILITY, UI_KEY } from '../utils/pluginPages.js'
 import { DOCUMENT_VIEW_URI, focusMissed, RECORD_TOOL, RECORD_VIEW_URI, recordFocusMissed } from '../utils/viewerChoice.js'
 
 // Below this width (px) an inline viewer is too cramped to use (the Assistant
@@ -277,7 +277,7 @@ export default {
 					}
 					title = err.response.data.title || name
 				}
-				// ponytail: native confirm(); swap for a Nextcloud dialog if it jars.
+				// shortcut: the document viewer still asks with native confirm(); pages use Nextcloud's dialog, move the viewer over too if it jars.
 				const ok = this.page
 					? await showConfirmation({ name: title, text: t('astrolabe', '“{page}” wants to do this. It can change your files.', { page: this.title }), labelConfirm: t('astrolabe', 'Continue'), labelReject: t('astrolabe', 'Cancel') })
 					: window.confirm(t('astrolabe', 'The document viewer wants to: {title}. This changes your files. Continue?', { title }))
@@ -311,7 +311,7 @@ export default {
 				}
 			}
 			if (this.page) {
-				bridge.fallbackRequestHandler = (request) => answerUiRequest(request, this.title, (file) => this.$emit('openFile', file))
+				bridge.fallbackRequestHandler = (request) => answerUiRequest(request, this.title, { pickFiles, notify, openFile: (file) => this.$emit('openFile', file) })
 			}
 			bridge.onopenlink = async ({ url }) => {
 				if (/^https?:\/\//.test(url || '')) {

@@ -1,13 +1,9 @@
 // Nextcloud's own dialogs, for a plugin's view that asks for them. A view is
-// third-party HTML: it gets back only what the user picked.
+// third-party HTML: pluginPages.js checks what it asks for.
 
 import { FilePickerClosed, FilePickerType, getFilePickerBuilder, showError, showSuccess } from '@nextcloud/dialogs'
 import { pickedFiles } from './pluginPages.js'
 
-/** hostCapabilities.experimental key and method prefix (nextcloud_mcp_server/apps/_shared/ui.js). */
-export const UI_KEY = 'nextcloud-mcp/ui'
-export const UI_CAPABILITY = { pickFiles: {}, openFile: {}, notify: {} }
-const MAX_TEXT = 300
 // Permission.CREATE in @nextcloud/files.
 const PERMISSION_CREATE = 4
 
@@ -47,28 +43,11 @@ export async function pickFiles(title, choose) {
 }
 
 /**
- * Answer a view's request for one of Nextcloud's dialogs.
+ * Show a message the user can't miss.
  *
- * @param {{ method: string, params?: object }} request the JSON-RPC request
- * @param {string} page the page's title: names who is asking
- * @param {(file: { id: number, title: string }) => void} openFile opens a file in Astrolabe
- * @return {Promise<object>} the JSON-RPC result
+ * @param {string} text the message
+ * @param {boolean} error whether it reports a failure
  */
-export async function answerUiRequest({ method, params = {} }, page, openFile) {
-	const text = (value) => (typeof value === 'string' ? value : '').slice(0, MAX_TEXT)
-	switch (method) {
-		case `${UI_KEY}/pickFiles`:
-			return { files: await pickFiles(`${page}: ${text(params.title)}`, ['folders', 'folder'].includes(params.choose) ? params.choose : 'files') }
-		case `${UI_KEY}/notify`:
-			(params.error === true ? showError : showSuccess)(text(params.text))
-			return {}
-		case `${UI_KEY}/openFile`:
-			if (!Number.isSafeInteger(params.file_id) || params.file_id < 1) {
-				throw new Error('file_id must be a positive integer')
-			}
-			openFile({ id: params.file_id, title: text(params.name) })
-			return {}
-		default:
-			throw new Error(`Method not found: ${text(method)}`)
-	}
+export function notify(text, error) {
+	(error ? showError : showSuccess)(text)
 }
