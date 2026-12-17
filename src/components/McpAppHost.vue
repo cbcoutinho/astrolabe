@@ -249,6 +249,7 @@ export default {
 				...(this.page && { experimental: { [UI_KEY]: UI_CAPABILITY } }),
 			}, {
 				hostContext: {
+					// shortcut: read once when the page opens; a theme change shows after a reload, re-send the host context if users switch themes while it is open.
 					...(this.page && hostStyles((name) => getComputedStyle(document.body).getPropertyValue(name))),
 					theme: document.body.matches('[data-theme-dark], [data-themes*="dark"]') ? 'dark' : 'light',
 					displayMode: this.displayMode,

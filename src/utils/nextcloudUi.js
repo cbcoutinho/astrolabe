@@ -4,6 +4,7 @@
 import { FilePickerClosed, FilePickerType, getFilePickerBuilder, showError, showSuccess } from '@nextcloud/dialogs'
 import { pickedFiles } from './pluginPages.js'
 
+let picking = false
 // Permission.CREATE in @nextcloud/files.
 const PERMISSION_CREATE = 4
 
@@ -15,6 +16,10 @@ const PERMISSION_CREATE = 4
  * @return {Promise<ReturnType<typeof pickedFiles>>} [] when the user closes it
  */
 export async function pickFiles(title, choose) {
+	// A view must not stack pickers on top of each other.
+	if (picking) {
+		throw new Error('A file picker is already open')
+	}
 	const folders = choose !== 'files'
 	const picker = getFilePickerBuilder(title)
 		.setMultiSelect(choose !== 'folder')
@@ -30,6 +35,7 @@ export async function pickFiles(title, choose) {
 	// Tab and Escape never reach the dialog.
 	const frame = document.activeElement
 	frame?.blur()
+	picking = true
 	try {
 		return pickedFiles(await picker.build().pickNodes())
 	} catch (e) {
@@ -38,6 +44,7 @@ export async function pickFiles(title, choose) {
 		}
 		throw e
 	} finally {
+		picking = false
 		frame?.focus()
 	}
 }

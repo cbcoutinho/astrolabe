@@ -510,6 +510,14 @@ export default {
 			}
 		},
 
+		// Switching to dense-only search drops "One row per document", which
+		// it cannot serve, so the next search does not fail with a 422.
+		algorithm(value) {
+			if (value === 'semantic' && this.granularity === 'document') {
+				this.granularity = 'chunk'
+			}
+		},
+
 		docTypeOptions(opts) {
 			// Drop any selected doc type that is no longer offered (e.g. the
 			// user/admin disabled its source), so an invisible selection can't
