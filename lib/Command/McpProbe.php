@@ -54,8 +54,8 @@ final class McpProbe extends Command {
 			$server = $client->getServerInfo();
 			$output->writeln(sprintf(
 				'<info>connected</info> to %s %s',
-				$server?->name ?? '?',
-				$server?->version ?? '?',
+				$server->name ?? '?',
+				$server->version ?? '?',
 			));
 
 			$tools = $client->listTools()->tools;
@@ -70,8 +70,8 @@ final class McpProbe extends Command {
 				$output->writeln(sprintf(
 					'  %-42s readOnly=%-5s destructive=%-5s %s',
 					$tool->name,
-					var_export($hints?->readOnlyHint ?? null, true),
-					var_export($hints?->destructiveHint ?? null, true),
+					var_export($hints->readOnlyHint ?? null, true),
+					var_export($hints->destructiveHint ?? null, true),
 					substr((string)$tool->description, 0, 60),
 				));
 			}
