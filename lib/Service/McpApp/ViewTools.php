@@ -36,6 +36,7 @@ use Psr\Log\LoggerInterface;
  */
 class ViewTools {
 	public const SCOPES_META_KEY = 'nextcloud-mcp/scopes';
+	public const EFFECT_META_KEY = 'nextcloud-mcp/effect';
 	/** Where a host may offer a view's launch tool (nextcloud-mcp-server ADR-044 §3). */
 	public const LAUNCH_META_KEY = 'nextcloud-mcp/launch';
 	/** The document viewer McpAppHost.vue embeds. */
@@ -98,7 +99,7 @@ class ViewTools {
 		private LoggerInterface $logger,
 	) {
 		// Bump the version when the entry shape changes; isEntries() drops a stale one anyway.
-		$this->cache = $cacheFactory->createDistributed('astrolabe-mcp-app-tools-v5');
+		$this->cache = $cacheFactory->createDistributed('astrolabe-mcp-app-tools-v6');
 	}
 
 	/**
@@ -161,10 +162,12 @@ class ViewTools {
 			if ($scopes === '') {
 				continue;
 			}
-			// Anything not declared read-only is a write, which the host confirms.
+			// Anything not declared read-only is a write, which the host confirms,
+			// except one that says it changes only records the MCP server keeps
+			// (nextcloud-mcp-server ADR-046 §4), never the user's files.
 			$entry = [
 				'scopes' => $scopes,
-				'write' => $tool->annotations?->readOnlyHint !== true,
+				'write' => $tool->annotations?->readOnlyHint !== true && ($tool->meta[self::EFFECT_META_KEY] ?? null) !== 'record',
 				// What the host names in its confirmation.
 				'title' => mb_substr(self::title($tool), 0, self::MAX_TITLE),
 				// What the page probes for server features (ADR-0001 §2), such as

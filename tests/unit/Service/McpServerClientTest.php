@@ -458,42 +458,17 @@ final class McpServerClientTest extends TestCase {
 		$this->assertFalse($captured->hasHeader('traceparent'));
 	}
 
-	// =========================================================================
-	// SAR cases: status and message of a 4xx are passed through
-	// =========================================================================
-
-	public function testSarCasesSendsMethodPathBodyAndBearer(): void {
-		$captured = null;
-		$this->httpClient->method('sendRequest')
-			->willReturnCallback(function (RequestInterface $r) use (&$captured): ResponseInterface {
-				$captured = $r;
-				return $this->makeResponse(200, json_encode(['case_id' => 101]));
-			});
-
-		$body = ['add' => [['doc_type' => 'file', 'doc_id' => '12', 'reason' => 'r']]];
-		$result = $this->client->sarCases('POST', '/101/items', 'tok', $body);
-
-		$this->assertSame(['case_id' => 101], $result);
-		$this->assertSame('POST', $captured->getMethod());
-		$this->assertSame('/api/v1/sar/cases/101/items', $captured->getUri()->getPath());
-		$this->assertSame('Bearer tok', $captured->getHeaderLine('Authorization'));
-		$this->assertSame($body, json_decode((string)$captured->getBody(), true));
-	}
-
 	/**
-	 * A search that ran into Nextcloud's HTTP timeout is flagged, for the
-	 * normal and the case search alike, so the controller can answer 504.
+	 * A search that ran into Nextcloud's HTTP timeout is flagged, so the
+	 * controller can answer 504.
 	 */
 	public function testTimedOutSearchIsFlagged(): void {
 		$this->httpClient->method('sendRequest')
 			->willThrowException(new \RuntimeException('cURL error 28: Operation timed out after 30001 milliseconds with 0 bytes received'));
 
-		$plain = $this->client->search('q', 'hybrid', 20, true, ['file'], 'tok');
-		$inCase = $this->client->search('q', 'hybrid', 20, true, ['file'], 'tok', null, null, null, 101, 0);
+		$result = $this->client->search('q', 'hybrid', 20, true, ['file'], 'tok');
 
-		$this->assertTrue($plain['timeout'] ?? false);
-		$this->assertTrue($inCase['timeout'] ?? false);
-		$this->assertSame(504, $inCase['status'] ?? null);
+		$this->assertTrue($result['timeout'] ?? false);
 	}
 
 	public function testOtherTransportFailuresAreNotTimeouts(): void {
@@ -506,28 +481,6 @@ final class McpServerClientTest extends TestCase {
 
 		$this->assertArrayHasKey('error', $result);
 		$this->assertArrayNotHasKey('timeout', $result);
-	}
-
-	/**
-	 * A case search goes to the case's search route, one row per document,
-	 * paged, without PCA, and reports the MCP server's total_found as
-	 * total_documents.
-	 */
-	public function testCaseSearchSendsDocumentRowsToTheCase(): void {
-		$captured = null;
-		$this->httpClient->method('sendRequest')
-			->willReturnCallback(function (RequestInterface $r) use (&$captured): ResponseInterface {
-				$captured = $r;
-				return $this->makeResponse(200, json_encode(['results' => [], 'total_found' => 7]));
-			});
-
-		$result = $this->client->search('q', 'hybrid', 20, true, ['file'], 'tok', null, null, ['/HR'], 101, 40);
-
-		$this->assertSame('/api/v1/sar/cases/101/search', $captured->getUri()->getPath());
-		$body = json_decode((string)$captured->getBody(), true);
-		$this->assertSame(['document', 40, false], [$body['granularity'], $body['offset'], $body['include_pca']]);
-		$this->assertSame(['/HR'], $body['path_prefixes']);
-		$this->assertSame(7, $result['total_documents']);
 	}
 
 	/**
@@ -589,63 +542,6 @@ final class McpServerClientTest extends TestCase {
 		$this->assertArrayNotHasKey('total_documents', $result);
 	}
 
-	/**
-	 * The dense-only algorithm cannot group chunks per document (the server
-	 * answers 422), so a direct semantic case search asks for chunk rows. The
-	 * UI does not offer Semantic while a case is open.
-	 */
-	public function testSemanticCaseSearchFallsBackToChunkRows(): void {
-		$captured = null;
-		$this->httpClient->method('sendRequest')
-			->willReturnCallback(function (RequestInterface $r) use (&$captured): ResponseInterface {
-				$captured = $r;
-				return $this->makeResponse(200, json_encode(['results' => [], 'total_found' => 0]));
-			});
-
-		$this->client->search('q', 'semantic', 20, false, null, 'tok', null, null, null, 101, 0);
-
-		$this->assertSame('chunk', json_decode((string)$captured->getBody(), true)['granularity']);
-	}
-
-	public function testSarCasesEmptyBodyIsAJsonObject(): void {
-		$captured = null;
-		$this->httpClient->method('sendRequest')
-			->willReturnCallback(function (RequestInterface $r) use (&$captured): ResponseInterface {
-				$captured = $r;
-				return $this->makeResponse(202, '{}');
-			});
-
-		$this->client->sarCases('POST', '/101/exports', 'tok', []);
-
-		$this->assertSame('{}', (string)$captured->getBody());
-	}
-
-	public function testSarCasesKeepsServerStatusAndMessage(): void {
-		$this->httpClient->method('sendRequest')->willReturn($this->makeResponse(
-			409,
-			json_encode(['error' => 'sar_case_error', 'message' => 'the case is closed']),
-		));
-
-		$result = $this->client->sarCases('PATCH', '/101', 'tok', ['state' => 'open']);
-
-		$this->assertSame(['error' => 'the case is closed', 'status' => 409], $result);
-	}
-
-	public function testSarCasesSendsQueryAndMapsTransportFailureTo502(): void {
-		$captured = null;
-		$this->httpClient->method('sendRequest')
-			->willReturnCallback(function (RequestInterface $r) use (&$captured): ResponseInterface {
-				$captured = $r;
-				throw new \RuntimeException('connection refused');
-			});
-
-		$result = $this->client->sarCases('GET', '/101', 'tok', null, ['offset' => 0, 'limit' => 50]);
-
-		$this->assertSame(502, $result['status']);
-		$this->assertSame('offset=0&limit=50', $captured->getUri()->getQuery());
-		$this->assertSame('', (string)$captured->getBody());
-	}
-
 	// =========================================================================
 	// Search request body and 422 passthrough
 	// =========================================================================
@@ -682,18 +578,6 @@ final class McpServerClientTest extends TestCase {
 		$this->assertSame('document', $body['granularity']);
 	}
 
-	/**
-	 * A case search forces its own granularity even when the page sent one:
-	 * `+=` would have let the page's value win.
-	 */
-	public function testSarCaseSearchOverridesThePagesGranularity(): void {
-		$body = $this->searchBody(fn () => $this->client->search(
-			'q', 'semantic', 20, true, null, 'tok', sarCase: 101, granularity: 'document',
-		));
-		$this->assertSame('chunk', $body['granularity']);
-		$this->assertSame(0, $body['offset']);
-	}
-
 	public function test422KeepsOnlyErrorAndMessageAndCannotUnsetTheFlag(): void {
 		$this->httpClient->method('sendRequest')->willReturn($this->makeResponse(422, json_encode([
 			'error' => 'rerank_not_configured',
@@ -717,29 +601,6 @@ final class McpServerClientTest extends TestCase {
 		$result = $this->client->search('q', 'hybrid', 20, true, null, 'tok');
 
 		$this->assertSame(['error' => 'Request not supported by this server', 'unsupported' => true], $result);
-	}
-
-	/** Reranking reaches case searches too: they share the request body. */
-	public function testSarCaseSearchSendsRerank(): void {
-		$body = $this->searchBody(fn () => $this->client->search(
-			'q', 'hybrid', 20, true, null, 'tok', sarCase: 101, rerank: true,
-		));
-		$this->assertTrue($body['rerank']);
-	}
-
-	/**
-	 * A case search's 422 keeps its status, so the controller can pass it on,
-	 * and falls back to the `error` token when the body has no `message`.
-	 */
-	public function testSarCaseSearch422KeepsStatusAndServerError(): void {
-		$this->httpClient->method('sendRequest')->willReturn($this->makeResponse(422, json_encode([
-			'error' => 'unsupported_search_type',
-			'requested' => 'semantic',
-		])));
-
-		$result = $this->client->search('q', 'semantic', 20, true, null, 'tok', sarCase: 101);
-
-		$this->assertSame(['error' => 'unsupported_search_type', 'status' => 422], $result);
 	}
 	/** nextcloud-mcp-server GH #1982: a missing folder is a 400 naming the folders. */
 	public function testFolderNotFoundIsStructured(): void {
@@ -766,23 +627,6 @@ final class McpServerClientTest extends TestCase {
 		$result = $this->client->search('q', 'hybrid', 20, true, null, 'tok', pathPrefixes: ['/P']);
 
 		$this->assertSame(['error' => 'folder_lookup_failed', 'folder_lookup_failed' => true], $result);
-	}
-
-	/** A case search keeps the status next to the structured folder error. */
-	public function testSarCaseSearchFolderNotFoundKeepsStatus(): void {
-		$this->httpClient->method('sendRequest')->willReturn($this->makeResponse(400, json_encode([
-			'error' => 'folder_not_found',
-			'folders' => ['/Gone'],
-		])));
-
-		$result = $this->client->search('q', 'hybrid', 20, true, null, 'tok', pathPrefixes: ['/Gone'], sarCase: 101);
-
-		$this->assertSame([
-			'error' => 'folder_not_found',
-			'folder_not_found' => true,
-			'folders' => ['/Gone'],
-			'status' => 400,
-		], $result);
 	}
 
 	/** A non-array body or a non-list `folders` never breaks the mapping. */
@@ -812,7 +656,7 @@ final class McpServerClientTest extends TestCase {
 	}
 
 	// =========================================================================
-	// 402 tenant_suspended from the hosting gateway, on all three error paths
+	// 402 tenant_suspended from the hosting gateway, on both error paths
 	// =========================================================================
 
 	/** @return array<string, array{string, string|null}> */
@@ -846,16 +690,6 @@ final class McpServerClientTest extends TestCase {
 		$this->assertSame(self::suspended($reason), $this->client->listWebhooks('tok'));
 	}
 
-	#[\PHPUnit\Framework\Attributes\DataProvider('suspensionBodies')]
-	public function testSarCasesReportsSuspensionWithStatus(string $body, ?string $reason): void {
-		$this->httpClient->method('sendRequest')->willReturn($this->makeResponse(402, $body));
-
-		$this->assertSame(
-			self::suspended($reason) + ['status' => 402],
-			$this->client->sarCases('GET', '/101', 'tok'),
-		);
-	}
-
 	public function testOther402KeepsTheGenericErrorOnEveryPath(): void {
 		$this->httpClient->method('sendRequest')->willReturn($this->makeResponse(402, 'Payment Required'));
 
@@ -864,9 +698,5 @@ final class McpServerClientTest extends TestCase {
 		$this->assertArrayNotHasKey('tenant_suspended', $status);
 
 		$this->assertSame(['error' => 'Unexpected HTTP 402 from MCP server'], $this->client->listWebhooks('tok'));
-		$this->assertSame(
-			['error' => 'Unexpected HTTP 402 from MCP server', 'status' => 402],
-			$this->client->sarCases('GET', '/101', 'tok'),
-		);
 	}
 }
