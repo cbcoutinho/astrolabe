@@ -80,7 +80,8 @@ test('a subject access request is collected, shared and redacted', async ({ auth
 		await view.getByRole('button', { name: 'Add files…' }).click()
 		const picker = page.getByRole('dialog', { name: /Choose files to add/ })
 		await expect(picker).toBeVisible()
-		await page.keyboard.press('Escape')
+		// Closed with its X: Escape from the filter box is the fixme test below.
+		await picker.getByRole('button', { name: 'Close', exact: true }).click()
 		await expect(picker).toHaveCount(0)
 
 		// Share it: the colleague gets the folder, and loses it again.
@@ -116,5 +117,52 @@ test('a subject access request is collected, shared and redacted', async ({ auth
 		await nc('DELETE', `/index.php/apps/notes/api/v1/notes/${note.id}`)
 		await nc('DELETE', folder)
 		await nc('DELETE', `/ocs/v2.php/cloud/users/${colleague}`)
+	}
+})
+
+// Escape does not close Nextcloud's file picker while the cursor is in its
+// "Filter file list" box, which is where the picker puts it. The cause is in
+// @nextcloud/vue 9.15.0 (the latest release): NcModal registers its Escape
+// hotkey with useHotKey({ allowInModal: true }) but without allowInInput, and
+// useHotKey ignores keys whose target is an <input>. Not an Astrolabe bug.
+// TODO: link the nextcloud-libraries/nextcloud-vue issue here, and turn this
+// back into test() once a release that fixes it lands (search.spec.ts too).
+test.fixme('Escape from the file picker\'s filter box adds nothing and gives the view its focus back', async ({ authenticatedPage: page }) => {
+	test.setTimeout(120_000)
+	page.setDefaultTimeout(30_000)
+	const name = `SAR-e2e-esc-${Date.now()}`
+	const folder = `/remote.php/dav/files/admin/Subject access requests/${name}`
+
+	await completeAuthorization(page)
+	await page.goto('/apps/astrolabe')
+	const entry = page.locator('.app-navigation-entry__name', { hasText: 'Subject access requests' })
+	const available = await entry.waitFor({ timeout: 15_000 }).then(() => true, () => false)
+	test.skip(!available, 'MCP server does not offer subject access requests')
+
+	try {
+		await entry.click()
+		const frame = page.locator('.mcp-app-shell.page iframe')
+		const view = page.frameLocator('.mcp-app-shell.page iframe')
+		await view.getByRole('button', { name: 'New request' }).click()
+		await view.getByLabel(/^Name/).fill(name)
+		await view.getByLabel(/^Subject/).fill('Jane Doe')
+		await view.getByRole('button', { name: 'Create request' }).click()
+		await expect(view.getByRole('heading', { name })).toBeVisible()
+		const documents = view.getByRole('heading', { name: /^Documents \(\d+\)$/ })
+		const before = await documents.textContent()
+
+		await view.getByRole('button', { name: 'Add files…' }).click()
+		const picker = page.getByRole('dialog', { name: /Choose files to add/ })
+		await expect(picker.getByRole('textbox', { name: 'Filter file list' })).toBeFocused()
+		await page.keyboard.press('Escape')
+		await expect(picker).toHaveCount(0)
+		await expect(documents).toHaveText(before ?? '')
+
+		// The view has the keyboard again: Tab moves focus to one of its controls.
+		await expect(frame).toBeFocused()
+		await page.keyboard.press('Tab')
+		await expect(view.locator(':focus')).toHaveCount(1)
+	} finally {
+		await nc('DELETE', folder)
 	}
 })
