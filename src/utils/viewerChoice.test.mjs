@@ -301,13 +301,21 @@ const ENTRY = { uri: 'ui://sar/redaction-viewer.html', tool: 'sar_open_redaction
 test('launchEntries keeps a well-formed file_action entry', () => {
 	const [entry, ...rest] = launchEntries([ENTRY])
 	assert.equal(rest.length, 0)
-	assert.deepEqual({ ...entry, mimeTypes: [...entry.mimeTypes] }, { uri: ENTRY.uri, tool: ENTRY.tool, label: 'Redact', mimeTypes: ['application/pdf'] })
+	assert.deepEqual({ ...entry, mimeTypes: [...entry.mimeTypes] }, { uri: ENTRY.uri, tool: ENTRY.tool, placement: 'file_action', label: 'Redact', icon: '', mimeTypes: ['application/pdf'] })
+})
+
+const NAV = { uri: 'ui://example/echo.html', tool: 'example_open_echo', placement: 'navigation', label: 'Example', icon: 'puzzle-outline', mime_types: [], params: [] }
+
+test('launchEntries keeps a navigation entry, which no search result offers', () => {
+	const entries = launchEntries([NAV])
+	assert.deepEqual(entries.map((e) => [e.placement, e.icon]), [['navigation', 'puzzle-outline']])
+	assert.deepEqual(launchesFor({ doc_type: 'file', id: 7, metadata: { mime_type: 'application/pdf' } }, entries), [])
 })
 
 test('launchEntries drops any entry with a field missing or malformed', () => {
 	// Each near-miss differs from ENTRY in one field.
 	const bad = [
-		{ placement: 'navigation' },
+		{ placement: 'record_action' },
 		{ placement: undefined },
 		{ uri: 'https://evil.example/x' },
 		{ uri: 42 },
