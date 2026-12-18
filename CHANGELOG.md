@@ -25,6 +25,23 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Requires external MCP server deployment
 - See documentation for setup: https://github.com/cbcoutinho/nextcloud-mcp-server
 
+## v0.62.0 (2026-12-18)
+
+### BREAKING CHANGE
+
+- the subject access request pages and /api/v1/sar/* are removed.
+Servers that still have the sar_case_* tools (0.270.0 and earlier) show no
+subject access request page in this version.
+
+### Feat
+
+- **mcp-app**: show a plugin's page in Nextcloud's style, with its dialogs
+- **mcp-app**: open server-advertised views from the app navigation
+
+### Fix
+
+- **search**: keep the guard that switches to chunk rows for semantic search
+
 ## v0.61.0 (2026-12-15)
 
 ### Feat
