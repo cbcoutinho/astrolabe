@@ -200,11 +200,18 @@ Astrolabe integrates directly with Nextcloud's **Unified Search**:
 - Note `Initialization failed: Request timed out` is usually a rejected token
   rather than a real timeout; the MCP server logs it as a `401` on `POST /mcp`
 
-**`Token introspection denied: requesting client not authorized`:**
+**`Token introspection denied: requesting client not authorized`** (or
+`invalid_target` / "The requested resource is not approved" when an MCP client
+signs in):
 - Set the **resource URL** of the backend's confidential OIDC client to your MCP
-  server URL — the bare address, no `/mcp` suffix. It is matched against the
-  token audience as an exact string, so a trailing `/mcp` fails like an empty
-  field does.
+  server URL followed by `/mcp` (for example `https://tenant.example.com/mcp`,
+  no trailing slash). It is matched as an exact string, so the bare URL, `/mcp/`
+  or an empty field fails.
+- If the resource URL is already right, update the Astrolabe app: older
+  versions request Assistant tokens for the bare URL. Don't change the resource
+  URL back to the bare URL.
+- Upgrading an install set up with the earlier advice (bare URL)? See
+  [Upgrading an existing install](https://docs.astrolabecloud.com/using/assistant#upgrading-an-existing-install).
 
 **Authorization fails:**
 - Ensure MCP server is in OAuth mode

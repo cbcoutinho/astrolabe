@@ -18,12 +18,34 @@ description: Common issues connecting Astrolabe to your Cloud tenant, indexing c
   the management client id) and the **confidential** Astrolabe Cloud client.
 - Check that the management client id entered in the admin page matches the one
   you gave Astrolabe Cloud during tenant creation.
-- Give the **confidential** client a **resource URL** equal to your MCP Server
-  URL — the bare address, with no `/mcp` suffix. It is compared to the token
-  audience as an exact string, so a trailing `/mcp` fails just as an empty field
-  does. The symptom is `Token introspection denied: requesting client not
-  authorized` in the log; see [the Assistant
+- Give the **confidential** client a **resource URL** of exactly your tenant
+  URI followed by `/mcp` (for example `https://tenant.example.com/mcp`, no
+  trailing slash). It is compared as an exact string, so an empty field, the
+  bare tenant URI or `/mcp/` fails. The symptoms are
+  [`invalid_target`](#invalid_target--the-requested-resource-is-not-approved)
+  when an MCP client signs in, and `Token introspection denied: requesting
+  client not authorized` in the log for Assistant chat; see [the Assistant
   docs](/using/assistant#give-the-backends-oidc-client-a-resource-url).
+
+## `invalid_target` / "The requested resource is not approved"
+
+An MCP client (Claude, Mistral, Cursor, …) fails at the Nextcloud login with
+this error.
+
+- **Cause:** the resource URL of the **Astrolabe Cloud confidential client**
+  does not match `<tenant URI>/mcp` exactly — it is empty, the bare tenant
+  URI, has a trailing slash or `/mcp/`, or names a different host. The MCP
+  server signs every MCP client in through that client and asks Nextcloud for
+  `<tenant URI>/mcp`, so the MCP client's own Nextcloud client plays no part.
+- **Fix:** in **Settings → Administration → OpenID Connect Provider**, set the
+  confidential client's resource URL to exactly `<tenant URI>/mcp`, for example
+  `https://tenant.example.com/mcp`. If the client keeps showing the error,
+  delete the connector and add it again — some clients, Mistral among them,
+  don't recover from a failed first authorization by retrying.
+
+Installs set up with earlier docs used the bare tenant URI here; see
+[Upgrading an existing install](/using/assistant#upgrading-an-existing-install)
+before you change it.
 
 ## You sign in to Nextcloud through an external identity provider
 

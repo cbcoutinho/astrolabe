@@ -270,34 +270,52 @@ because neither goes through `/mcp` — only the Assistant chat fails.
 
 ## Give the backend's OIDC client a resource URL
 
-The confidential client you registered for the backend — the one whose
-credentials you handed over at tenant creation — should carry a **resource URL**
-equal to your **MCP Server URL (public)**: the bare server address, with **no
-`/mcp` on the end**.
+The confidential client you registered for the backend — the **Astrolabe Cloud
+confidential client**, whose credentials you handed over at tenant creation —
+must carry a **resource URL** of your **tenant URI** followed by `/mcp`, for
+example `https://tenant.example.com/mcp`, with no trailing slash. It is the
+same value MCP clients need ([setup step 05](/getting-started/setup)).
 
-That field decides whether the backend is allowed to *introspect* a token, and
-the `oidc` app compares it to the token's audience as an exact string. `/mcp` is
-the transport path, not the audience, so a resource URL ending in `/mcp` fails
-the comparison exactly as an empty one does:
+The `oidc` app compares that field to a token's resource as an exact string,
+both when an MCP client signs in through the MCP server and when the backend
+*introspects* a token. Astrolabe requests its Assistant tokens for
+`<tenant URI>/mcp` too, so with this one value the backend accepts them both
+by verifying the JWT locally and through introspection:
 
-| Client resource URL | Token audience | Introspection |
-|---|---|---|
-| *(empty)* | `https://tenant.example.com` | denied |
-| `https://tenant.example.com/mcp` | `https://tenant.example.com` | denied |
-| `https://tenant.example.com` | `https://tenant.example.com` | allowed |
+| Client resource URL | Assistant token audience | Local JWT check | Introspection | MCP client login |
+|---|---|---|---|---|
+| `https://tenant.example.com/mcp` | `https://tenant.example.com/mcp` | passes | allowed | works |
+| `https://tenant.example.com` | `https://tenant.example.com/mcp` | passes | denied | `invalid_target` |
+| *(empty)*, `…/mcp/` or another host | `https://tenant.example.com/mcp` | passes | denied | `invalid_target` |
 
-<Callout title="Why the chat can work without this">
+<Callout title="Why the chat can seem to work without this">
 
 The backend verifies a JWT access token by signature and only falls back to
-introspection when it cannot — so an instance issuing JWTs, with the URL
-settings above correct, never exercises this path and works with the field
-empty. It stops being optional the moment introspection is reached: an opaque
-token, or a JWT the backend cannot verify locally. When that happens the
-`oidc` app logs `Token introspection denied: requesting client not authorized`
-and `/mcp` returns 401.
+introspection when it cannot. An instance issuing JWTs, with the URL settings
+above correct, may never exercise that path. It stops being optional the
+moment introspection is reached: an opaque token, or a JWT the backend cannot
+verify locally. With the wrong resource URL the `oidc` app then logs `Token
+introspection denied: requesting client not authorized` and `/mcp` returns
+401. MCP client logins fail straight away either way.
 
-Setting it costs nothing and removes a failure that only appears later, under
-conditions that have nothing obvious to do with the client registration.
+</Callout>
+
+### Upgrading an existing install
+
+<Callout type="warn" title="For installs set up with the earlier docs">
+
+Earlier versions of these docs said to give the confidential client the
+**bare** server URL as its resource URL. When you update the Astrolabe app:
+
+- In Nextcloud, change the **Astrolabe Cloud (MCP server)** client's resource
+  URL from the bare server URL to `<server URL>/mcp`.
+- Do it together with the app update. The updated app requests Assistant
+  tokens for `/mcp`, and until the resource URL is changed Assistant chat can
+  fail with `Token introspection denied`. Changing the URL while still on an
+  older app has the opposite effect: the older app's bare-URL tokens are
+  denied instead.
+- The same change also fixes MCP client logins that fail with
+  `invalid_target` / "The requested resource is not approved".
 
 </Callout>
 
@@ -324,8 +342,9 @@ Astrolabe admin page still reports the backend healthy.
 Check all of these on a self-hosted backend:
 
 - **MCP Server URL (public)** in Astrolabe's admin settings must equal the
-  server's `NEXTCLOUD_MCP_SERVER_URL`. That string becomes the `aud` of every
-  minted token, and `/mcp` rejects anything else. Left blank, Astrolabe falls
+  server's `NEXTCLOUD_MCP_SERVER_URL`. Astrolabe mints every token for that
+  string followed by `/mcp`, which becomes the token's `aud`, and `/mcp`
+  rejects an audience for any other server. Left blank, Astrolabe falls
   back to the internal URL — fine when the two are the same, wrong the moment
   they differ (a container service name internally, a public hostname in `aud`).
 - Your Nextcloud's issuer must appear in the server's `OIDC_ISSUER` or
@@ -339,8 +358,11 @@ Check all of these on a self-hosted backend:
   [the URL settings above](#nextcloud-must-know-its-own-url) — which no amount
   of `OIDC_ISSUER` tuning fixes, since it is your Nextcloud minting the wrong
   issuer rather than the backend expecting the wrong one.
-- The `oidc` app must issue **JWT** access tokens — `/mcp` has no opaque-token
-  fallback.
+- The `oidc` app should issue **JWT** access tokens, which `/mcp` verifies
+  locally. For opaque tokens, or JWTs it cannot verify, it falls back to
+  introspection, which needs the confidential client's resource URL to be
+  exactly `<server URL>/mcp`
+  ([see above](#give-the-backends-oidc-client-a-resource-url)).
 - `ALLOWED_MGMT_CLIENT` must contain your Astrolabe **OIDC client identifier**,
   for the management API the rest of the app uses.
 - Each user must have completed provisioning, so the server holds a credential
@@ -379,11 +401,16 @@ you created by hand.
 
 ### `Token introspection denied: requesting client not authorized`
 
-In your Nextcloud log, with a 401 from `/mcp`. The backend's confidential client
-has no **resource URL**, or one that doesn't exactly match the token audience —
-most often because it has `/mcp` appended. Set it to the bare **MCP Server URL
-(public)**; see [Give the backend's OIDC client a resource
-URL](#give-the-backends-oidc-client-a-resource-url).
+In your Nextcloud log, with a 401 from `/mcp`. One of two causes:
+
+- The backend's confidential client's **resource URL** is not exactly
+  `<tenant URI>/mcp`: empty, the bare URL, a trailing slash, `/mcp/` or a
+  different host. Correct it; see [Give the backend's OIDC client a resource
+  URL](#give-the-backends-oidc-client-a-resource-url).
+- The Astrolabe app is older than the change that requests Assistant tokens
+  for `/mcp`, and still requests the bare URL. Update the app — don't change
+  the resource URL back to the bare URL, which breaks MCP client logins. See
+  [Upgrading an existing install](#upgrading-an-existing-install).
 
 ### “Astrolabe could not reach the MCP server”
 
