@@ -215,7 +215,8 @@ class McpClientFactory {
 	 *
 	 * `mcp_server_url` is the address this server can actually reach (a service
 	 * name inside a container network, typically), while the token is minted
-	 * against `mcp_server_public_url` because that is the identifier the MCP
+	 * for `mcp_server_public_url` with `/mcp` appended (see
+	 * McpTokenMinter::mcpResource()), because that is the resource the MCP
 	 * server validates `aud` against. Conflating the two produces a token that is
 	 * valid but unusable, or a URL that resolves nowhere.
 	 */
@@ -241,7 +242,7 @@ class McpClientFactory {
 		if (str_contains($message, '401') || stripos($message, 'unauthor') !== false) {
 			return 'The MCP server rejected Astrolabe\'s token. Check that this server\'s '
 				. '"mcp_server_public_url" matches the MCP server\'s NEXTCLOUD_MCP_SERVER_URL '
-				. '(the token audience), and that its issuer is listed in OIDC_ISSUER or '
+				. '(the token audience is that URL followed by /mcp), and that its issuer is listed in OIDC_ISSUER or '
 				. 'NEXTCLOUD_HOST. Original error: ' . $message;
 		}
 

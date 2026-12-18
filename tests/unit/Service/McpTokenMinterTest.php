@@ -4,8 +4,11 @@ declare(strict_types=1);
 
 namespace OCA\Astrolabe\Tests\Unit\Service;
 
+use Eris\Generators;
+use Eris\TestTrait;
 use OCA\Astrolabe\Service\McpTokenMinter;
 use OCA\Astrolabe\Service\McpTokenMintException;
+use OCA\Astrolabe\Tests\Unit\PropertyGenerators;
 use OCA\OIDCIdentityProvider\Event\TokenGenerationRequestEvent;
 use OCA\UserOIDC\Event\ExchangedTokenRequestedEvent;
 use OCA\UserOIDC\Event\ExternalTokenRequestedEvent;
@@ -16,11 +19,14 @@ use OCP\IConfig;
 use OCP\IUser;
 use OCP\IUserManager;
 use OCP\IUserSession;
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\MockObject\MockObject;
 use PHPUnit\Framework\TestCase;
 use Psr\Log\LoggerInterface;
 
 class McpTokenMinterTest extends TestCase {
+	use TestTrait;
+
 	private IEventDispatcher&MockObject $eventDispatcher;
 	private IConfig&MockObject $config;
 	private IAppManager&MockObject $appManager;
@@ -95,7 +101,7 @@ class McpTokenMinterTest extends TestCase {
 				$this->assertSame('astrolabe-client', $event->getClientIdentifier());
 				$this->assertSame('alice', $event->getUserId());
 				$this->assertSame('', $event->getExtraScopes());
-				$this->assertSame('https://mcp.example.com', $event->getResource());
+				$this->assertSame('https://mcp.example.com/mcp', $event->getResource());
 				$event->setAccessToken('eyJhbGciOi.JhcmJpdHJh.cnktdG9rZW4');
 			});
 
@@ -113,11 +119,69 @@ class McpTokenMinterTest extends TestCase {
 		$this->eventDispatcher->expects($this->once())
 			->method('dispatchTyped')
 			->willReturnCallback(function (TokenGenerationRequestEvent $event): void {
-				$this->assertSame('https://mcp-internal:8000', $event->getResource());
+				$this->assertSame('https://mcp-internal:8000/mcp', $event->getResource());
 				$event->setAccessToken('tok');
 			});
 
 		$this->minter->mintForUser('alice');
+	}
+
+	/**
+	 * The resource the Assistant mints for, from the configured URL.
+	 *
+	 * @return array<string, array{string, string}>
+	 */
+	public static function resourceCases(): array {
+		return [
+			'trailing slash' => ['https://mcp.example.com/', 'https://mcp.example.com/mcp'],
+			'already /mcp' => ['https://mcp.example.com/mcp', 'https://mcp.example.com/mcp'],
+			'already /mcp/' => ['https://mcp.example.com/mcp/', 'https://mcp.example.com/mcp'],
+			'nothing configured' => ['', ''],
+		];
+	}
+
+	#[DataProvider('resourceCases')]
+	public function testMintsForTheMcpEndpointResource(string $configured, string $expected): void {
+		$this->config->method('getSystemValue')->willReturnMap([
+			['astrolabe_client_id', '', 'astrolabe-client'],
+			['mcp_server_public_url', '', $configured],
+			['mcp_server_url', '', ''],
+		]);
+
+		$this->eventDispatcher->expects($this->once())
+			->method('dispatchTyped')
+			->willReturnCallback(function (TokenGenerationRequestEvent $event) use ($expected): void {
+				$this->assertSame($expected, $event->getResource());
+				$event->setAccessToken('tok');
+			});
+
+		$this->minter->mintForUser('alice');
+	}
+
+	/**
+	 * Whatever the admin typed, the resource is the URL without trailing
+	 * slashes plus exactly one `/mcp`, or empty when nothing is configured,
+	 * and normalising it again changes nothing.
+	 */
+	public function testMcpResourceAppendsExactlyOneMcpSuffix(): void {
+		$this->forAll(
+			Generators::frequency(
+				[3, PropertyGenerators::text(['a', '.', ':', '/', '/mcp', 'mcp'])],
+				[1, Generators::elements(['', '/', '//', '/mcp', '/mcp/'])],
+			),
+		)->then(function (string $configured): void {
+			$resource = McpTokenMinter::mcpResource($configured);
+			$base = rtrim($configured, '/');
+
+			$this->assertSame($resource, McpTokenMinter::mcpResource($resource));
+			if ($base === '') {
+				$this->assertSame('', $resource);
+				return;
+			}
+			$this->assertStringEndsWith('/mcp', $resource);
+			$this->assertStringStartsWith($base, $resource);
+			$this->assertContains(substr($resource, strlen($base)), ['', '/mcp']);
+		});
 	}
 
 	public function testMemoizesPerRequest(): void {

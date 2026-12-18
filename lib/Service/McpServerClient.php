@@ -742,7 +742,7 @@ class McpServerClient {
 	}
 
 	/**
-	 * Get the public MCP server URL (for display, OAuth audience).
+	 * Get the public MCP server URL (for display; the OAuth audience is this URL plus `/mcp`).
 	 *
 	 * Falls back to internal URL if public URL not configured.
 	 *

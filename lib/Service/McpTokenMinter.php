@@ -117,10 +117,13 @@ class McpTokenMinter {
 		// Resource indicator (RFC 8707) — becomes the `aud` of the minted
 		// token. Use the public URL the MCP server advertises, falling back
 		// to the internal URL when no separate public URL is configured.
-		$resource = (string)$this->config->getSystemValue('mcp_server_public_url', '');
-		if ($resource === '') {
-			$resource = (string)$this->config->getSystemValue('mcp_server_url', '');
+		// `/mcp` is appended (see mcpResource()), so the audience matches the
+		// resource the MCP server's own OAuth proxy requests.
+		$baseUrl = (string)$this->config->getSystemValue('mcp_server_public_url', '');
+		if ($baseUrl === '') {
+			$baseUrl = (string)$this->config->getSystemValue('mcp_server_url', '');
 		}
+		$resource = self::mcpResource($baseUrl);
 
 		$event = new TokenGenerationRequestEvent(
 			$clientId,
@@ -145,6 +148,26 @@ class McpTokenMinter {
 		}
 
 		return $token;
+	}
+
+	/**
+	 * The resource indicator (RFC 8707) for the MCP server's `/mcp` endpoint.
+	 *
+	 * The MCP server's own OAuth proxy asks Nextcloud for `<url>/mcp`, and the
+	 * `oidc` app lets the backend's confidential client introspect a token
+	 * only when the token's resource equals that client's resource URL exactly.
+	 * Requesting the same `<url>/mcp` here means one resource URL on that client
+	 * serves both MCP-client logins and the Assistant.
+	 *
+	 * A trailing slash is dropped, a value already ending in `/mcp` is kept as
+	 * it is, and an empty value stays empty (it is not turned into `/mcp`).
+	 */
+	public static function mcpResource(string $baseUrl): string {
+		$base = rtrim($baseUrl, '/');
+		if ($base === '' || str_ends_with($base, '/mcp')) {
+			return $base;
+		}
+		return $base . '/mcp';
 	}
 
 	/**
