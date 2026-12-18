@@ -7,15 +7,13 @@ import { expect, test } from './fixtures.ts'
 import { completeAuthorization } from './helpers/authorize.ts'
 
 /**
- * A SAR case, end to end: create it in a folder → it opens in a sidebar beside
- * the search page → search (logged in the case with its filters) → add a
- * result → give a reason in the sidebar → export a redacted archive → ready
- * for audit → close. The case is stored in Nextcloud, so it survives a reload.
+ * A subject access request, end to end, on the SAR plugin's own page inside
+ * Astrolabe: create it, add a document, share it with another user, redact, and
+ * read the archive from Nextcloud.
  *
- * Needs an MCP server that advertises `sar_available` (it needs the
- * embedding gateway's /v1/ner, stubbed in nextcloud-mcp-server's compose
- * stack). The UI is hidden otherwise, and the test skips saying so rather
- * than failing on a server that cannot serve the feature.
+ * Needs an MCP server with the SAR plugin enabled (which needs the embedding
+ * gateway's /v1/ner, stubbed in nextcloud-mcp-server's compose stack). Its menu
+ * entry is missing otherwise, and the test skips saying so.
  */
 
 const NC = new URL(process.env.BASE_URL ?? 'http://localhost:8080/index.php/').origin
@@ -24,144 +22,99 @@ const AUTH = { Authorization: 'Basic ' + Buffer.from('admin:admin').toString('ba
 async function nc(method: string, path: string, body?: unknown): Promise<Response> {
 	return fetch(NC + path, {
 		method,
-		headers: { ...AUTH, 'OCS-APIRequest': 'true', 'Content-Type': 'application/json' },
+		headers: { ...AUTH, 'OCS-APIRequest': 'true', Accept: 'application/json', 'Content-Type': 'application/json' },
 		body: body === undefined ? undefined : JSON.stringify(body),
 	})
 }
 
-test.describe('Subject Access Request cases', () => {
-	test('collects, exports, and closes a case from the search page', async ({ authenticatedPage: page }) => {
-		test.setTimeout(360_000)
-		const term = `zorblat${Date.now()}`
-		const folder = `SAR-e2e-${Date.now()}`
-		const caseDir = `/remote.php/dav/files/admin/${folder}/SAR-e2e`
+test('a subject access request is collected, shared and redacted', async ({ authenticatedPage: page }) => {
+	test.setTimeout(360_000)
+	page.setDefaultTimeout(30_000)
+	const id = Date.now()
+	const name = `SAR-e2e-${id}`
+	const colleague = `sar-e2e-${id}`
+	const folder = `/remote.php/dav/files/admin/Subject access requests/${name}`
 
-		await completeAuthorization(page)
-		await page.goto('/apps/astrolabe')
-		const sarNav = page.locator('.app-navigation-entry__name', { hasText: 'Subject Access Request' })
-		const available = await sarNav.isVisible({ timeout: 15_000 }).catch(() => false)
-		test.skip(!available, 'MCP server does not advertise sar_available')
+	await completeAuthorization(page)
+	await page.goto('/apps/astrolabe')
+	const entry = page.locator('.app-navigation-entry__name', { hasText: 'Subject access requests' })
+	const available = await entry.waitFor({ timeout: 15_000 }).then(() => true, () => false)
+	test.skip(!available, 'MCP server does not offer subject access requests')
 
-		const created = await nc('POST', '/index.php/apps/notes/api/v1/notes', {
-			title: `Letter re Karen Smith ${term}`,
-			content: `Jane Doe met Karen Smith about ${term}. Tom Brown took notes.`,
-			category: '',
-		})
-		expect(created.ok).toBe(true)
-		const note = await created.json()
-		expect((await nc('MKCOL', `/remote.php/dav/files/admin/${folder}`)).status).toBe(201)
+	const note = await (await nc('POST', '/index.php/apps/notes/api/v1/notes', {
+		title: `Letter re Karen Smith ${id}`,
+		content: `Jane Doe met Karen Smith about zorblat${id}. Tom Brown took notes.`,
+		category: '',
+	})).json()
+	const user = await nc('POST', '/ocs/v2.php/cloud/users', { userid: colleague, password: `E2e-${id}-pw!` })
+	expect(user.ok).toBe(true)
 
-		try {
-			// Create the case in the folder: it opens beside the search page.
-			await sarNav.click()
-			await page.getByRole('button', { name: 'New case' }).click()
-			await page.getByRole('textbox', { name: 'Case name' }).fill('SAR-e2e')
-			await page.locator('.sar-create textarea').fill('Jane Doe')
-			await page.getByRole('button', { name: 'Choose folder' }).click()
-			await page.locator('tr', { hasText: folder }).click()
-			await page.getByRole('button', { name: `Choose ${folder}` }).click()
-			await page.getByRole('button', { name: 'Create case' }).click()
-			await expect(page.getByText('Searching for SAR case SAR-e2e')).toBeVisible()
-			const sidebar = page.locator('.sar-sidebar')
-			await expect(sidebar).toContainText('SAR-e2e')
-			await expect(sidebar.locator('.sar-state')).toHaveText('Open')
+	try {
+		await entry.click()
+		await expect(page.getByRole('heading', { name: 'Subject access requests', level: 2 })).toBeVisible()
+		const view = page.frameLocator('.mcp-app-shell.page iframe')
+		await view.getByRole('button', { name: 'New request' }).click()
+		await view.getByLabel(/^Name/).fill(name)
+		await view.getByLabel(/^Subject/).fill('Jane Doe')
+		await view.getByRole('button', { name: 'Create request' }).click()
+		await expect(view.getByRole('heading', { name })).toBeVisible()
 
-			// Search until the note is indexed, then add it to the case.
-			const searchInput = page.getByRole('textbox', { name: 'Search query' })
-			const result = page.locator('.mcp-result-item', { hasText: term })
-			await expect.poll(async () => {
-				await searchInput.fill(term)
-				// Wait for the search itself, not a fixed delay: a case search
-				// also logs the query (3-4s locally), and the results list is
-				// hidden until it finishes.
-				const responded = page.waitForResponse((r) => r.url().includes('/api/search'))
-				await searchInput.press('Control+Enter')
-				await responded
-				await page.waitForTimeout(500)
-				return result.count()
-			}, { timeout: 240_000, intervals: [5_000] }).toBeGreaterThan(0)
-			// One row per document while searching for a case.
-			await expect(result).toHaveCount(1)
-			await result.locator('.mcp-add-to-sar').click()
-			await expect(result.locator('.mcp-add-to-sar')).toContainText('In SAR')
+		// Steps that can change files ask first, in Nextcloud's own dialog.
+		const agree = () => page.getByRole('dialog').getByRole('button', { name: 'Continue' }).click()
 
-			// The search is logged in the case, shown in the sidebar.
-			await expect(sidebar.locator('.sar-queries')).toContainText(term)
+		// Search until the note is indexed, then add it.
+		const result = view.getByRole('checkbox', { name: new RegExp(`^Select .*${id}`) })
+		await expect.poll(async () => {
+			await view.getByRole('textbox', { name: 'Search', exact: true }).fill(`zorblat${id}`)
+			const responded = page.waitForResponse((r) => r.url().includes('/mcp-app/tools/call'))
+			await view.getByRole('button', { name: 'Search', exact: true }).click()
+			await responded
+			await page.waitForTimeout(500)
+			return result.count()
+		}, { timeout: 240_000, intervals: [5_000] }).toBe(1)
+		await result.check()
+		await view.getByRole('button', { name: 'Add 1 selected' }).click()
+		await expect(view.getByRole('heading', { name: 'Documents (1)' })).toBeVisible()
 
-			// Give the reason in the sidebar and export.
-			const reason = sidebar.getByRole('textbox', { name: 'Reason for inclusion (optional)' })
-			// Typing while a save is in flight survives the reload the save
-			// returns: hold the save until the typing is done.
-			let release = () => {}
-			const held = new Promise<void>((resolve) => { release = resolve })
-			await page.route('**/api/v1/sar/cases/*/items', async (route) => {
-				await held
-				await route.continue()
-			})
-			await reason.fill('Karen Smith\'s letter')
-			const saved = page.waitForResponse((r) => r.url().includes('/items'))
-			await reason.blur()
-			await reason.focus()
-			await reason.press('End')
-			await reason.pressSequentially(' mentions the subject')
-			release()
-			await saved
-			await page.unroute('**/api/v1/sar/cases/*/items')
-			await expect(reason).toHaveValue('Karen Smith\'s letter mentions the subject')
-			await reason.blur()
-			await expect(sidebar.locator('.sar-item')).toHaveCount(1)
-			await sidebar.getByRole('button', { name: 'Create redacted archive' }).click()
-			await expect(sidebar.locator('.sar-state')).toHaveText('Ready for audit', { timeout: 120_000 })
-			await expect(sidebar.locator('.sar-exports')).toContainText('v1 · ready for review')
-			await expect(page.getByText('SAR case SAR-e2e is not open')).toBeVisible()
-			// A case that is not open takes no more documents: no add buttons.
-			await expect(result).toHaveCount(1)
-			await expect(page.locator('.mcp-add-to-sar')).toHaveCount(0)
+		// The plugin opens Nextcloud's own file picker, not one of its own.
+		await view.getByRole('button', { name: 'Add files…' }).click()
+		const picker = page.getByRole('dialog', { name: /Choose files to add/ })
+		await expect(picker).toBeVisible()
+		await page.keyboard.press('Escape')
+		await expect(picker).toHaveCount(0)
 
-			// The case and the archive are in Nextcloud.
-			const stored = await (await nc('GET', `${caseDir}/sar-case.json`)).json()
-			expect(stored.state).toBe('ready_for_audit')
-			expect(stored.items[0].reason).toBe('Karen Smith\'s letter mentions the subject')
-			const logged = stored.queries.find((q: { text: string }) => q.text === term)
-			expect(logged?.filters?.granularity).toBe('document')
-			const archive = await nc('GET', `${caseDir}/exports/SAR-e2e-v1.zip`)
-			expect(archive.ok).toBe(true)
-			// Zip entry names are stored uncompressed: the document's filename
-			// carries the redacted title.
-			const bytes = Buffer.from(await archive.arrayBuffer()).toString('latin1')
-			expect(bytes).toContain('documents/001-Letter-re-[PERSON_1]')
-			expect(bytes).not.toContain('Karen-Smith')
+		// Share it: the colleague gets the folder, and loses it again.
+		const shares = async () => (await (await nc('GET', '/ocs/v2.php/apps/files_sharing/api/v1/shares')).json())
+			.ocs.data.filter((s: { share_with: string }) => s.share_with === colleague)
+		await view.getByText('Sharing (only you)').click()
+		await view.getByRole('textbox', { name: 'Share with' }).fill(colleague)
+		await view.getByRole('button', { name: 'Find', exact: true }).click()
+		await view.getByRole('button', { name: `user: ${colleague}` }).click()
+		await agree()
+		const unshare = view.getByRole('button', { name: `Stop sharing with ${colleague}` })
+		await expect(unshare).toBeVisible()
+		expect((await shares()).map((s: { path: string }) => s.path)).toEqual([`/Subject access requests/${name}`])
+		await unshare.click()
+		await agree()
+		await expect(unshare).toHaveCount(0)
+		expect(await shares()).toEqual([])
 
-			// Close it; after a reload the case is still there, closed.
-			page.once('dialog', (dialog) => dialog.accept())
-			await sidebar.getByRole('button', { name: 'Close case' }).click()
-			await expect(sidebar.locator('.sar-state')).toHaveText('Closed')
-			await page.reload()
-			await page.locator('.app-navigation-entry__name', { hasText: 'Subject Access Request' }).click()
-			await expect(page.locator('.sar-list-row', { hasText: 'SAR-e2e' })).toContainText('Closed')
-		} finally {
-			await nc('DELETE', `/index.php/apps/notes/api/v1/notes/${note.id}`)
-			await nc('DELETE', `/remote.php/dav/files/admin/${folder}`)
-		}
-	})
+		await view.getByRole('button', { name: 'Send for review' }).click()
+		await agree()
+		await view.getByRole('button', { name: 'Redact and export' }).click()
+		await agree()
+		await expect(view.getByText(`${name}-v1.zip`).first()).toBeVisible({ timeout: 120_000 })
 
-	test('shows no SAR UI when the MCP server does not advertise it', async ({ authenticatedPage: page }) => {
-		// The SAR routes answer 404 exactly when sar_available is false.
-		const sar = await nc('GET', '/index.php/apps/astrolabe/api/v1/sar/cases')
-		test.skip(sar.status !== 404, 'MCP server advertises sar_available')
-
-		await completeAuthorization(page)
-		await page.goto('/apps/astrolabe')
-		await expect(page.locator('.app-navigation-entry__name', { hasText: 'Semantic Search' })).toBeVisible()
-		await expect(page.locator('.app-navigation-entry__name', { hasText: 'Subject Access Request' })).toHaveCount(0)
-
-		const searchInput = page.getByRole('textbox', { name: 'Search query' })
-		await searchInput.fill('report')
-		const responded = page.waitForResponse((r) => r.url().includes('/api/search'))
-		await searchInput.press('Control+Enter')
-		await responded
-		await expect(page.locator('.mcp-add-to-sar')).toHaveCount(0)
-		await expect(page.locator('.mcp-add-all-to-sar')).toHaveCount(0)
-		await expect(page.locator('.sar-sidebar')).toHaveCount(0)
-	})
+		const archive = await nc('GET', `${folder}/${name}-v1.zip`)
+		expect(archive.ok).toBe(true)
+		// Zip entry names are stored uncompressed: the document's filename
+		// carries the redacted title.
+		const bytes = Buffer.from(await archive.arrayBuffer()).toString('latin1')
+		expect(bytes).toContain('documents/001-Letter-re-[PERSON_1]')
+		expect(bytes).not.toContain('Karen-Smith')
+	} finally {
+		await nc('DELETE', `/index.php/apps/notes/api/v1/notes/${note.id}`)
+		await nc('DELETE', folder)
+		await nc('DELETE', `/ocs/v2.php/cloud/users/${colleague}`)
+	}
 })

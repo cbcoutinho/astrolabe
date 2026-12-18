@@ -10,7 +10,10 @@
 			ref="shell"
 			class="mcp-app-shell"
 			:class="{ fullscreen: displayMode === 'fullscreen', inline, page }">
-			<div class="mcp-app-bar">
+			<h2 v-if="page" class="mcp-app-page-title">
+				{{ title }}
+			</h2>
+			<div v-else class="mcp-app-bar">
 				<strong>{{ title }}</strong>
 				<NcButton v-if="compact"
 					class="mcp-app-bar-action"
@@ -79,12 +82,15 @@
 // so the bridge gets no MCP client of its own.
 import { AppBridge, PostMessageTransport } from '@modelcontextprotocol/ext-apps/app-bridge'
 import axios from '@nextcloud/axios'
+import { showConfirmation } from '@nextcloud/dialogs'
 import { generateUrl } from '@nextcloud/router'
 import NcButton from '@nextcloud/vue/components/NcButton'
 import NcLoadingIcon from '@nextcloud/vue/components/NcLoadingIcon'
 import NcNoteCard from '@nextcloud/vue/components/NcNoteCard'
 import NcRichText from '@nextcloud/vue/components/NcRichText'
 import { failureKind, hostCapabilities, resultText } from '../utils/mcpAppHost.js'
+import { notify, pickFiles } from '../utils/nextcloudUi.js'
+import { answerUiRequest, hostStyles, UI_CAPABILITY, UI_KEY } from '../utils/pluginPages.js'
 import { DOCUMENT_VIEW_URI, focusMissed, RECORD_TOOL, RECORD_VIEW_URI, recordFocusMissed } from '../utils/viewerChoice.js'
 
 // Below this width (px) an inline viewer is too cramped to use (the Assistant
@@ -127,7 +133,7 @@ export default {
 		agentAvailable: { type: Boolean, default: false },
 	},
 
-	emits: ['close'],
+	emits: ['close', 'openFile'],
 	data() {
 		return {
 			viewUrl: generateUrl('/apps/astrolabe/mcp-app/view?uri={uri}', { uri: this.launch?.uri ?? (this.record ? RECORD_VIEW_URI : DOCUMENT_VIEW_URI) }),
@@ -238,8 +244,13 @@ export default {
 
 	methods: {
 		createBridge() {
-			const bridge = new AppBridge(null, { name: 'Astrolabe', version: '0' }, hostCapabilities({ agentAvailable: this.agentAvailable, modelContext: !this.record && !this.page }), {
+			const bridge = new AppBridge(null, { name: 'Astrolabe', version: '0' }, {
+				...hostCapabilities({ agentAvailable: this.agentAvailable, modelContext: !this.record && !this.page }),
+				...(this.page && { experimental: { [UI_KEY]: UI_CAPABILITY } }),
+			}, {
 				hostContext: {
+					// shortcut: read once when the page opens; a theme change shows after a reload, re-send the host context if users switch themes while it is open.
+					...(this.page && hostStyles((name) => getComputedStyle(document.body).getPropertyValue(name))),
 					theme: document.body.matches('[data-theme-dark], [data-themes*="dark"]') ? 'dark' : 'light',
 					displayMode: this.displayMode,
 					availableDisplayModes: ['inline', 'fullscreen'],
@@ -267,8 +278,11 @@ export default {
 					}
 					title = err.response.data.title || name
 				}
-				// ponytail: native confirm(); swap for a Nextcloud dialog if it jars.
-				if (!window.confirm(t('astrolabe', 'The document viewer wants to: {title}. This changes your files. Continue?', { title }))) {
+				// shortcut: the document viewer still asks with native confirm(); pages use Nextcloud's dialog, move the viewer over too if it jars.
+				const ok = this.page
+					? await showConfirmation({ name: title, text: t('astrolabe', '“{page}” wants to do this. It can change your files.', { page: this.title }), labelConfirm: t('astrolabe', 'Continue'), labelReject: t('astrolabe', 'Cancel') })
+					: window.confirm(t('astrolabe', 'The document viewer wants to: {title}. This changes your files. Continue?', { title }))
+				if (!ok) {
 					return { content: [{ type: 'text', text: 'The user cancelled the change.' }], isError: true }
 				}
 				try {
@@ -296,6 +310,9 @@ export default {
 					}
 					return {}
 				}
+			}
+			if (this.page) {
+				bridge.fallbackRequestHandler = (request) => answerUiRequest(request, this.title, { pickFiles, notify, openFile: (file) => this.$emit('openFile', file) })
 			}
 			bridge.onopenlink = async ({ url }) => {
 				if (/^https?:\/\//.test(url || '')) {
@@ -460,6 +477,9 @@ body.mcp-app-fullscreen #app-navigation-vue {
 .mcp-app-shell.page .mcp-app-bar { padding-inline-start: calc(var(--default-clickable-area) + 16px); }
 
 .mcp-app-shell.page { width: 100%; height: calc(100vh - var(--header-height, 50px)); max-height: none; border-radius: 0; }
+
+/* Clears the button that opens the navigation. */
+.mcp-app-page-title { margin: 0; padding: 44px 24px 16px var(--default-clickable-area); font-size: 22px; font-weight: 600; }
 
 .mcp-app-shell.inline.fullscreen { position: fixed; inset: 0; z-index: 10000; }
 

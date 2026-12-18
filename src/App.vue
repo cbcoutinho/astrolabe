@@ -31,19 +31,6 @@
 						<component :is="navIcon(entry.icon)" :size="20" />
 					</template>
 				</NcAppNavigationItem>
-
-				<NcAppNavigationItem
-					v-if="sarAvailable"
-					:name="t('astrolabe', 'Subject Access Request')"
-					:active="activeSection === 'sar'"
-					@click="activeSection = 'sar'">
-					<template #icon>
-						<ShieldAccount :size="20" />
-					</template>
-					<template #counter>
-						<NcCounterBubble v-if="activeSarCase && sarCaseKeys.length" :count="sarCaseKeys.length" />
-					</template>
-				</NcAppNavigationItem>
 			</template>
 
 			<template #footer>
@@ -68,23 +55,6 @@
 						{{ t('astrolabe', 'Search your indexed content using semantic similarity. Find documents by meaning, not just keywords.') }}
 					</p>
 				</div>
-
-				<NcNoteCard v-if="sarAvailable && activeSarCase" type="info" class="sar-collecting">
-					<p>
-						<template v-if="sarCollecting">
-							{{ t('astrolabe', 'Searching for SAR case {name}: one result per document. Each search is logged in the case with its filters.', { name: activeSarCase.name }) }}
-						</template>
-						<template v-else>
-							{{ t('astrolabe', 'SAR case {name} is not open, so searches are not added to it.', { name: activeSarCase.name }) }}
-						</template>
-						<NcButton v-if="!showSarSidebar" variant="tertiary" @click="showSarSidebar = true">
-							{{ t('astrolabe', 'Show case') }}
-						</NcButton>
-						<NcButton variant="tertiary" @click="stopSarCase">
-							{{ t('astrolabe', 'Leave case') }}
-						</NcButton>
-					</p>
-				</NcNoteCard>
 
 				<SearchForm
 					v-model:query="query"
@@ -125,7 +95,7 @@
 				<NcNoteCard v-if="searchTimedOut" type="warning" class="mcp-error">
 					<div>{{ error }}</div>
 					<div class="mcp-timeout-actions">
-						<NcButton variant="secondary" @click="performSearch(retryLoadMore)">
+						<NcButton variant="secondary" @click="performSearch()">
 							{{ t('astrolabe', 'Try again') }}
 						</NcButton>
 						<NcButton
@@ -154,20 +124,6 @@
 								· {{ t('astrolabe', 'reranked') }}
 							</span>
 						</span>
-						<NcButton
-							v-if="sarCollecting"
-							variant="secondary"
-							class="mcp-add-all-to-sar"
-							:disabled="addingAllToSar || filteredResults.every((r) => inSar(r))"
-							@click="addAllToSar">
-							<template #icon>
-								<NcLoadingIcon v-if="addingAllToSar" :size="18" />
-								<PlaylistPlus v-else :size="18" />
-							</template>
-							{{ algorithmUsed === 'exact' && sarTotal > 0
-								? n('astrolabe', 'Add all %n match to SAR', 'Add all %n matches to SAR', sarTotal)
-								: t('astrolabe', 'Add all to SAR') }}
-						</NcButton>
 						<span class="mcp-algorithm-badge">{{ algorithmUsed }}</span>
 					</div>
 
@@ -189,26 +145,13 @@
 							:key="result.id || index"
 							:result="result"
 							:relevancePercent="relevancePercent(result)"
-							:sarCollecting="sarCollecting"
-							:inSar="inSar(result)"
 							:previewBroken="!!brokenPreviews[result.id]"
 							:viewer="viewerFor(result)"
 							:launches="launchesOf(result)"
 							@open="openResult"
 							@launch="openLaunch"
-							@addToSar="addToSar"
 							@previewError="brokenPreviews[$event.id] = true" />
 					</div>
-					<NcButton
-						v-if="sarCollecting && sarHasMore"
-						class="mcp-load-more"
-						:disabled="loadingMore"
-						@click="performSearch(true)">
-						<template #icon>
-							<NcLoadingIcon v-if="loadingMore" :size="20" />
-						</template>
-						{{ t('astrolabe', 'Load more') }}
-					</NcButton>
 				</div>
 
 				<!-- No Results -->
@@ -232,40 +175,17 @@
 				</NcEmptyContent>
 			</div>
 
-			<!-- Subject Access Request Section -->
-			<div v-if="sarAvailable" v-show="activeSection === 'sar'" class="mcp-section">
-				<div class="mcp-section-header">
-					<h2>{{ t('astrolabe', 'Subject Access Request') }}</h2>
-				</div>
-				<SarCases
-					ref="sarCases"
-					:activeCaseId="activeSarCase ? activeSarCase.id : null"
-					@activate="activateSarCase" />
-			</div>
-
 			<McpAppHost
 				v-if="activeNav"
 				:key="activeNav.uri"
 				page
 				:launch="{ uri: activeNav.uri, tool: activeNav.tool, label: activeNav.label }"
-				:agentAvailable="agentAvailable" />
+				:agentAvailable="agentAvailable"
+				@openFile="openResult({ doc_type: 'file', metadata: { path: $event.title }, ...$event })" />
 
 			<!-- Index Status Section -->
 			<IndexStatus v-show="activeSection === 'status'" ref="indexStatus" />
 		</NcAppContent>
-
-		<!-- The active SAR case, beside the search it is collected from. -->
-		<NcAppSidebar
-			v-if="sarAvailable && activeSarCase && showSarSidebar && activeSection === 'search'"
-			class="sar-sidebar"
-			:name="activeSarCase.name"
-			:subname="t('astrolabe', 'Subject access request')"
-			@close="showSarSidebar = false">
-			<SarCasePanel
-				ref="sarPanel"
-				:caseId="activeSarCase.id"
-				@changed="onSarCaseChanged" />
-		</NcAppSidebar>
 
 		<McpAppHost
 			v-if="mcpApp"
@@ -280,22 +200,19 @@
 </template>
 
 <script>
-import { getCurrentUser } from '@nextcloud/auth'
 import axios from '@nextcloud/axios'
-import { showError } from '@nextcloud/dialogs'
 import { loadState } from '@nextcloud/initial-state'
 import { generateUrl } from '@nextcloud/router'
 import { markRaw } from 'vue'
 import NcAppContent from '@nextcloud/vue/components/NcAppContent'
 import NcAppNavigation from '@nextcloud/vue/components/NcAppNavigation'
 import NcAppNavigationItem from '@nextcloud/vue/components/NcAppNavigationItem'
-import NcAppSidebar from '@nextcloud/vue/components/NcAppSidebar'
 import NcButton from '@nextcloud/vue/components/NcButton'
 import NcContent from '@nextcloud/vue/components/NcContent'
-import NcCounterBubble from '@nextcloud/vue/components/NcCounterBubble'
 import NcEmptyContent from '@nextcloud/vue/components/NcEmptyContent'
 import NcLoadingIcon from '@nextcloud/vue/components/NcLoadingIcon'
 import NcNoteCard from '@nextcloud/vue/components/NcNoteCard'
+import AccountSearch from 'vue-material-design-icons/AccountSearchOutline.vue'
 import Basket from 'vue-material-design-icons/BasketOutline.vue'
 import Briefcase from 'vue-material-design-icons/BriefcaseOutline.vue'
 import ChartBox from 'vue-material-design-icons/ChartBox.vue'
@@ -304,14 +221,11 @@ import Cog from 'vue-material-design-icons/Cog.vue'
 import FileDocument from 'vue-material-design-icons/FileDocumentOutline.vue'
 import Folder from 'vue-material-design-icons/FolderOutline.vue'
 import Magnify from 'vue-material-design-icons/Magnify.vue'
-import PlaylistPlus from 'vue-material-design-icons/PlaylistPlus.vue'
 import Puzzle from 'vue-material-design-icons/PuzzleOutline.vue'
 import ShieldAccount from 'vue-material-design-icons/ShieldAccount.vue'
 import ShieldLock from 'vue-material-design-icons/ShieldLockOutline.vue'
 import IndexStatus from './components/IndexStatus.vue'
 import McpAppHost from './components/McpAppHost.vue'
-import SarCasePanel from './components/SarCasePanel.vue'
-import SarCases from './components/SarCases.vue'
 import SearchForm from './components/SearchForm.vue'
 import SearchResultItem from './components/SearchResultItem.vue'
 import SearchResultsPlot from './components/SearchResultsPlot.vue'
@@ -321,14 +235,10 @@ import { pathFilterApplicable, toRfc3339 } from './utils/searchFilters.js'
 import { suspensionMessage } from './utils/suspension.js'
 import { appFocus, chooseViewer, launchEntries, launchesFor, listing, parseLink, recordFocus, recordTypes } from './utils/viewerChoice.js'
 
-// The active SAR case is a per-browser convenience; the case itself is on the
-// server. Storage can be unavailable (private windows), so both are guarded.
-// Per user: a shared browser profile must not carry one user's case to another.
-const ACTIVE_SAR_CASE_KEY = `astrolabe.activeSarCase.${getCurrentUser()?.uid ?? ''}`
-// Case items per request: the MCP server's maximum page.
 // The icons a server-advertised page may name: a fixed set, so a server never
 // chooses what the page loads. Anything else gets the puzzle piece.
 const NAV_ICONS = {
+	'account-search-outline': AccountSearch,
 	'basket-outline': Basket,
 	'briefcase-outline': Briefcase,
 	'clipboard-text-outline': Clipboard,
@@ -338,32 +248,8 @@ const NAV_ICONS = {
 	'shield-account': ShieldAccount,
 	'shield-lock-outline': ShieldLock,
 }
-const SAR_PAGE = 1000
-// MAX_ITEMS_PER_CALL on the MCP server's /sar/cases/{id}/items.
-const SAR_ITEMS_PER_CALL = 1000
 // After this long a search is probably waiting on the embedding service.
 const SLOW_SEARCH_MS = 8000
-
-function readActiveSarCase() {
-	try {
-		const value = JSON.parse(window.localStorage.getItem(ACTIVE_SAR_CASE_KEY))
-		return value && Number.isInteger(value.id) ? value : null
-	} catch {
-		return null
-	}
-}
-
-function writeActiveSarCase(value) {
-	try {
-		if (value) {
-			window.localStorage.setItem(ACTIVE_SAR_CASE_KEY, JSON.stringify(value))
-		} else {
-			window.localStorage.removeItem(ACTIVE_SAR_CASE_KEY)
-		}
-	} catch {
-		// Storage unavailable: the case simply is not remembered.
-	}
-}
 
 export default {
 	name: 'App',
@@ -372,21 +258,15 @@ export default {
 		NcAppNavigation,
 		NcAppNavigationItem,
 		NcAppContent,
-		NcAppSidebar,
 		NcButton,
 		NcLoadingIcon,
 		NcNoteCard,
 		NcEmptyContent,
 		IndexStatus,
-		SarCasePanel,
-		SarCases,
 		SearchForm,
 		SearchResultItem,
 		SearchResultsPlot,
 		McpAppHost,
-		NcCounterBubble,
-		PlaylistPlus,
-		ShieldAccount,
 		Magnify,
 		ChartBox,
 		Cog,
@@ -456,7 +336,6 @@ export default {
 			// out waiting on the embedding service (the server's 504).
 			searchSlow: false,
 			searchTimedOut: false,
-			retryLoadMore: false,
 			results: [],
 			algorithmUsed: '',
 			searched: false,
@@ -486,30 +365,6 @@ export default {
 			// Whether the agent answers the viewer's Summarize/Ask, as this page
 			// loaded it (kept until reload; a stale value fails in the answers panel).
 			agentAvailable: appConfig.agentAvailable === true,
-
-			// SAR cases (ADR-040). Hidden entirely unless the MCP server
-			// advertises them. `activeSarCase` ({id, name}) is the case shown in
-			// the sidebar; the case itself lives on the server, this only
-			// remembers which one is active. While it is open, searches run
-			// through it (logged with their filters, one row per document,
-			// paged) and "Add to SAR" writes to it. `sarCaseKeys`
-			// ("doc_type:doc_id") marks results already in it. A server whose
-			// SAR plugin offers its own page (ui://sar/…) replaces all of it.
-			sarAvailable: appConfig.sarAvailable === true
-				&& !launchEntries(appConfig.mcpLaunchEntries).some((e) => e.placement === 'navigation' && e.uri.startsWith('ui://sar/')),
-
-			activeSarCase: readActiveSarCase(),
-			sarCaseKeys: [],
-			sarCaseState: null,
-			showSarSidebar: true,
-			sarHasMore: false,
-			// Matches reported by the last case search (exact: every match).
-			sarTotal: 0,
-			loadingMore: false,
-			addingAllToSar: false,
-			sarNextOffset: 0,
-			sarLastQuery: '',
-			sarLastParams: {},
 		}
 	},
 
@@ -521,11 +376,6 @@ export default {
 		// The server-advertised page shown, or undefined.
 		activeNav() {
 			return this.navEntries.find((e) => this.activeSection === 'view:' + e.uri)
-		},
-
-		// Searches run through the active case only while it is open.
-		sarCollecting() {
-			return this.sarAvailable && this.activeSarCase !== null && this.sarCaseState === 'open'
 		},
 
 		// Keyword search runs without the embedding service: the way out of a
@@ -553,14 +403,6 @@ export default {
 				// "exact", so it is never offered on a guess.
 				? all.filter((opt) => opt.id !== 'exact')
 				: all.filter((opt) => this.supportedSearchTypes.includes(opt.id))
-			// A case search lists one row per document, which the dense-only
-			// algorithm cannot do; offer it only when nothing else is available.
-			if (this.sarCollecting) {
-				const grouped = offered.filter((opt) => opt.id !== 'semantic')
-				if (grouped.length > 0) {
-					return grouped
-				}
-			}
 			return offered
 		},
 
@@ -661,8 +503,7 @@ export default {
 			}
 		},
 
-		// Keep the chosen algorithm one that is offered: opening a case drops
-		// "Semantic", and the value sent must follow what the picker shows.
+		// Keep the chosen algorithm one that is offered.
 		algorithmOptions(opts) {
 			if (opts.length > 0 && !opts.some((opt) => opt.id === this.algorithm)) {
 				this.algorithm = opts[0].id
@@ -711,10 +552,6 @@ export default {
 	mounted() {
 		// A shared link opens its result (ADR-0001 §3)
 		this.handleUrlParameters()
-		// A case remembered from an earlier visit: check it is still open.
-		if (this.sarAvailable && this.activeSarCase) {
-			this.loadSarCaseKeys()
-		}
 	},
 
 	beforeUnmount() {
@@ -823,206 +660,8 @@ export default {
 			}
 		},
 
-		sarCaseUrl(suffix = '') {
-			return generateUrl('/apps/astrolabe/api/v1/sar/cases/{id}', { id: this.activeSarCase.id }) + suffix
-		},
-
-		/**
-		 * Whether a result's document is already in the active SAR case.
-		 * Keyed by document, not chunk: several chunks of one document are
-		 * one item.
-		 *
-		 * @param {object} result A search result
-		 * @return {boolean} True when the document is in the case.
-		 */
-		inSar(result) {
-			return this.sarCaseKeys.includes(`${result.doc_type}:${result.id}`)
-		},
-
-		/**
-		 * Open a case beside the search page.
-		 *
-		 * @param {{id: number, name: string}} sarCase The case
-		 */
-		async activateSarCase(sarCase) {
-			this.activeSarCase = sarCase
-			writeActiveSarCase(sarCase)
-			this.showSarSidebar = true
-			this.results = []
-			this.searched = false
-			await this.loadSarCaseKeys()
-			this.activeSection = 'search'
-		},
-
-		stopSarCase() {
-			this.activeSarCase = null
-			this.sarCaseKeys = []
-			this.sarCaseState = null
-			this.sarHasMore = false
-			this.sarTotal = 0
-			this.sarNextOffset = 0
-			this.sarLastParams = {}
-			writeActiveSarCase(null)
-			this.$refs.sarCases?.loadCases()
-		},
-
-		// Which documents are already in the active case. A case that is gone
-		// or no longer accessible stops being active.
-		async loadSarCaseKeys() {
-			// Every page: a case holds more items than one response carries.
-			const keys = []
-			try {
-				let data
-				do {
-					({ data } = await axios.get(this.sarCaseUrl(), {
-						params: { offset: keys.length, limit: SAR_PAGE },
-					}))
-					keys.push(...data.case.items.map((item) => `${item.doc_type}:${item.doc_id}`))
-				} while (keys.length < data.items_total && data.case.items.length > 0)
-				this.sarCaseState = data.case.state
-				this.sarCaseKeys = keys
-			} catch {
-				this.stopSarCase()
-			}
-		},
-
-		onSarCaseChanged(data) {
-			if (!this.activeSarCase || data.case_id !== this.activeSarCase.id) {
-				return
-			}
-			this.sarCaseState = data.case.state
-			if (data.items_total > data.case.items.length) {
-				// A change returns the first page only: fetch all the keys.
-				this.loadSarCaseKeys()
-				return
-			}
-			this.sarCaseKeys = data.case.items.map((item) => `${item.doc_type}:${item.doc_id}`)
-		},
-
-		// A case the user can no longer change (closed elsewhere, deleted,
-		// access removed) answers 404/409: refresh what the sidebar shows.
-		onSarCaseError(err, fallback) {
-			showError(err.response?.data?.error || fallback)
-			if (err.response?.status === 404) {
-				this.stopSarCase()
-			} else if (err.response?.status === 409) {
-				this.$refs.sarPanel ? this.$refs.sarPanel.load() : this.loadSarCaseKeys()
-			}
-		},
-
-		// Every result on the page that is not yet in the case, in one call.
-		async addAllToSar() {
-			if (this.addingAllToSar) {
-				return
-			}
-			this.addingAllToSar = true
-			try {
-				await this.addAllPagesToSar()
-			} finally {
-				this.addingAllToSar = false
-			}
-		},
-
-		async addAllPagesToSar() {
-			// An exact search means "every document", not "this page": fetch
-			// the remaining pages first. Stops if a page fails or adds nothing.
-			// Further pages reuse the stored query and parameters, so editing
-			// the form meanwhile changes nothing here.
-			if (this.algorithmUsed === 'exact') {
-				let offset = -1
-				while (this.sarHasMore && this.sarNextOffset !== offset) {
-					offset = this.sarNextOffset
-					await this.performSearch(true)
-				}
-			}
-			const found = this.sarLastQuery || null
-			// One entry per document: with chunk rows a document can appear twice.
-			const seen = new Set()
-			const add = this.filteredResults
-				.filter((result) => {
-					const key = `${result.doc_type}:${result.id}`
-					if (this.inSar(result) || seen.has(key)) {
-						return false
-					}
-					seen.add(key)
-					return true
-				})
-				.map((result) => ({
-					doc_type: result.doc_type,
-					doc_id: String(result.id),
-					reason: '',
-					title: result.title || '',
-					found_by: found,
-				}))
-			if (add.length === 0) {
-				return
-			}
-			// The server takes at most SAR_ITEMS_PER_CALL items per request.
-			// Each call returns the whole case, so the last one shows it all.
-			let data = null
-			try {
-				for (let i = 0; i < add.length; i += SAR_ITEMS_PER_CALL) {
-					({ data } = await axios.post(this.sarCaseUrl('/items'), {
-						add: add.slice(i, i + SAR_ITEMS_PER_CALL),
-					}))
-				}
-				this.showSarCase(data)
-			} catch (err) {
-				if (data === null) {
-					this.onSarCaseError(err, this.t('astrolabe', 'Could not add the documents to the case.'))
-					return
-				}
-				// Earlier batches are in the case: show them, and say the rest
-				// are not.
-				this.showSarCase(data)
-				this.onSarCaseError(err, this.t('astrolabe', 'Only some of the documents were added to the case. Add all again to add the rest.'))
-			}
-		},
-
-		// The server returns the whole case after each change: show it.
-		showSarCase(data) {
-			if (this.$refs.sarPanel) {
-				this.$refs.sarPanel.show(data)
-			} else {
-				this.onSarCaseChanged(data)
-			}
-		},
-
-		/**
-		 * Add a result's document to the active case, on the server, with the
-		 * query that found it. The reason is filled in on the case page.
-		 *
-		 * @param {object} result A search result
-		 */
-		async addToSar(result) {
-			if (!this.sarCollecting || this.inSar(result)) {
-				return
-			}
-			try {
-				const { data } = await axios.post(this.sarCaseUrl('/items'), {
-					add: [{
-						doc_type: result.doc_type,
-						doc_id: String(result.id),
-						reason: '',
-						title: result.title || '',
-						found_by: this.query.trim() || null,
-					}],
-				})
-				this.showSarCase(data)
-			} catch (err) {
-				this.onSarCaseError(err, this.t('astrolabe', 'Could not add the document to the case.'))
-			}
-		},
-
-		/**
-		 * Run the search, or with `more` fetch the next page of a case search.
-		 *
-		 * @param {boolean} more Append the next page (strictly true: a click
-		 *   handler passes its event here)
-		 */
-		async performSearch(more = false) {
-			const loadMore = more === true && this.sarCollecting
-			const queryText = loadMore ? this.sarLastQuery : this.query.trim()
+		async performSearch() {
+			const queryText = this.query.trim()
 			if (!queryText) {
 				return
 			}
@@ -1039,25 +678,15 @@ export default {
 			}
 			this.dateRangeError = null
 
-			if (loadMore) {
-				this.loadingMore = true
-				if (this.searchTimedOut) {
-					this.searchTimedOut = false
-					this.error = null
-				}
-			} else {
-				this.loading = true
-				this.error = null
-				this.searchTimedOut = false
-				// A stale "reranked" label must not sit next to this search's
-				// error or results.
-				this.rerankedUsed = false
-				this.searched = true
-				this.coordinates = []
-				this.queryCoords = []
-				this.sarNextOffset = 0
-				this.sarLastQuery = queryText
-			}
+			this.loading = true
+			this.error = null
+			this.searchTimedOut = false
+			// A stale "reranked" label must not sit next to this search's
+			// error or results.
+			this.rerankedUsed = false
+			this.searched = true
+			this.coordinates = []
+			this.queryCoords = []
 
 			// Cancellable, and flagged as slow once it has taken long enough that
 			// it is probably waiting on the embedding service. A newer search
@@ -1074,7 +703,7 @@ export default {
 
 			try {
 				const url = generateUrl('/apps/astrolabe/api/search')
-				let params = {
+				const params = {
 					query: queryText,
 					algorithm: this.algorithm,
 					// The server caps a page at 100.
@@ -1119,44 +748,13 @@ export default {
 					params.path_prefixes = this.pathPrefixes.join('\n')
 				}
 
-				// With an open case, the same search runs through it: logged there
-				// with these filters, one row per document, and paged.
-				// "Load more" repeats the first page's search exactly, whatever the
-				// filter fields show now.
-				if (loadMore) {
-					params = { ...this.sarLastParams, offset: this.sarNextOffset }
-				} else if (this.sarCollecting) {
-					params.sar_case = this.activeSarCase.id
-					params.offset = 0
-					this.sarLastParams = { ...params }
-				}
-
 				const response = await axios.get(url, { params, signal: controller.signal })
 
 				if (response.data.success) {
-					const page = response.data.results || []
-					this.results = loadMore ? [...this.results, ...page] : page
-					if (!loadMore) {
-						// A preview may exist by now (generated since the last search).
-						this.brokenPreviews = {}
-					}
+					this.results = response.data.results || []
+					// A preview may exist by now (generated since the last search).
+					this.brokenPreviews = {}
 					this.algorithmUsed = response.data.algorithm_used || this.algorithm
-					if (this.sarCollecting) {
-						this.sarNextOffset += params.limit
-						// An exact search reports the true number of matches, and
-						// a page can come back short (a stale match dropped by
-						// the server's access check), so page by the count. A
-						// ranked search's total is only its candidate pool:
-						// there a full page is what says more may follow.
-						this.sarTotal = response.data.total_documents || 0
-						this.sarHasMore = this.algorithmUsed === 'exact'
-							? this.sarNextOffset < this.sarTotal
-							: page.length === params.limit
-						if (!loadMore) {
-							// The case logged this search: show it in the sidebar.
-							this.$refs.sarPanel?.load()
-						}
-					}
 					// What the server actually did, not what was asked for --
 					// reranking degrades to retrieval order rather than failing.
 					this.rerankedUsed = response.data.reranked === true
@@ -1186,9 +784,6 @@ export default {
 				const suspended = suspensionMessage(err.response?.data, this.t)
 				if (err.response?.data?.code === 'search_timeout') {
 					this.searchTimedOut = true
-					// A timed-out "Load more" is retried as "Load more", keeping
-					// the rows already shown.
-					this.retryLoadMore = loadMore
 					this.error = this.canSearchByKeyword
 						? this.t('astrolabe', 'The search did not finish in time. The embedding service may be starting up or unavailable. Try again shortly, or search by keyword, which does not need it.')
 						: this.t('astrolabe', 'The search did not finish in time. Try again shortly.')
@@ -1210,19 +805,13 @@ export default {
 				} else {
 					this.error = this.t('astrolabe', 'Network error. Please try again.')
 				}
-				if (!loadMore) {
-					this.results = []
-				}
-				if (this.sarCollecting && [404, 409].includes(err.response?.status)) {
-					this.onSarCaseError(err, this.error)
-				}
+				this.results = []
 			} finally {
 				if (this.searchAbort === controller) {
 					this.searchAbort = null
 					clearTimeout(this.slowSearchTimer)
 					this.searchSlow = false
 					this.loading = false
-					this.loadingMore = false
 				}
 			}
 		},

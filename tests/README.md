@@ -100,7 +100,7 @@ for each.
 **Which tables to convert.** Convert a `#[DataProvider]` table whose rows are
 samples of a family: any path, any payload shape, any rejected input. Keep a
 table whose rows each pin a separate decision, such as one wording, one status
-code mapping, or one clamping boundary (`ApiControllerSarTest::clampedPages`).
+code mapping, or one clamping boundary.
 A row that documents an incident becomes a plain example test next to the
 property.
 

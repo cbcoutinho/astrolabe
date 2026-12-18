@@ -264,7 +264,7 @@ final class ApiControllerSearchTest extends AbstractApiControllerTestCase {
 
 	/**
 	 * Reranking is not a user choice: the controller asks for it exactly when
-	 * the server advertises it. search() arg 11 is $rerank (after sarCase, offset).
+	 * the server advertises it. search() arg 9 is $rerank.
 	 */
 	public function testRequestsRerankIffServerAdvertisesIt(): void {
 		$this->authenticateUserWithToken();
@@ -275,8 +275,8 @@ final class ApiControllerSearchTest extends AbstractApiControllerTestCase {
 		$this->client->expects($this->exactly(2))
 			->method('search')
 			->willReturnCallback(function (...$args) use (&$captured): array {
-				$captured[] = $args[11];
-				return ['results' => [], 'algorithm_used' => 'hybrid', 'reranked' => $args[11]];
+				$captured[] = $args[9];
+				return ['results' => [], 'algorithm_used' => 'hybrid', 'reranked' => $args[9]];
 			});
 
 		$on = $this->controller->search(query: 'spec');
@@ -290,7 +290,7 @@ final class ApiControllerSearchTest extends AbstractApiControllerTestCase {
 	/**
 	 * An exact phrase search is unranked, and the server refuses rerank with
 	 * it, so it is never requested however the capability reads. search() arg 2
-	 * is $limit, arg 11 is $rerank.
+	 * is $limit, arg 9 is $rerank.
 	 */
 	public function testExactSearchNeverRequestsRerankAndPagesUpToAHundred(): void {
 		$this->authenticateUserWithToken();
@@ -300,7 +300,7 @@ final class ApiControllerSearchTest extends AbstractApiControllerTestCase {
 		$this->client->expects($this->once())
 			->method('search')
 			->willReturnCallback(function (...$args) use (&$captured): array {
-				$captured = [$args[2], $args[11]];
+				$captured = [$args[2], $args[9]];
 				return ['results' => [], 'algorithm_used' => 'exact', 'reranked' => false];
 			});
 
@@ -333,7 +333,7 @@ final class ApiControllerSearchTest extends AbstractApiControllerTestCase {
 	/**
 	 * An empty fusion comes from the admin setting. A bad stored value is the
 	 * admin's config, not this request's fault, so it falls back to the
-	 * default instead of failing every search. search() arg 12 is $fusion.
+	 * default instead of failing every search. search() arg 10 is $fusion.
 	 */
 	public function testFusionFallsBackToAdminSettingThenToDefault(): void {
 		$this->authenticateUserWithToken();
@@ -342,7 +342,7 @@ final class ApiControllerSearchTest extends AbstractApiControllerTestCase {
 		$captured = [];
 		$this->client->method('search')
 			->willReturnCallback(function (...$args) use (&$captured): array {
-				$captured[] = $args[12];
+				$captured[] = $args[10];
 				return ['results' => [], 'algorithm_used' => 'hybrid'];
 			});
 
@@ -415,42 +415,10 @@ final class ApiControllerSearchTest extends AbstractApiControllerTestCase {
 		$this->assertSame('folder_lookup_failed', $response->getData()['code']);
 	}
 
-	/** A case search reports a missing folder the same way, not as a 200. */
-	public function testCaseSearchFolderNotFoundIsA400(): void {
-		$this->authenticateUserWithToken();
-		$this->searchCapabilities->method('isSarAvailable')->willReturn(true);
-		$this->client->method('search')->willReturn([
-			'error' => 'folder_not_found',
-			'folder_not_found' => true,
-			'folders' => ['/Gone'],
-			'status' => 400,
-		]);
-
-		$response = $this->controller->search(query: 'spec', sar_case: 101, path_prefixes: '/Gone');
-
-		$this->assertSame(Http::STATUS_BAD_REQUEST, $response->getStatus());
-		$this->assertSame('folder_not_found', $response->getData()['code']);
-	}
-
-	/** A case search's 422 reaches the client as a 422 too, not a 500. */
-	public function testUnsupportedCaseSearchIsPassedThroughAs422(): void {
-		$this->authenticateUserWithToken();
-		$this->searchCapabilities->method('isSarAvailable')->willReturn(true);
-		$this->client->method('search')->willReturn([
-			'error' => 'This server has no reranker.',
-			'status' => 422,
-		]);
-
-		$response = $this->controller->search(query: 'spec', sar_case: 101);
-
-		$this->assertSame(Http::STATUS_UNPROCESSABLE_ENTITY, $response->getStatus());
-		$this->assertSame('This server has no reranker.', $response->getData()['error']);
-	}
-
 	/**
 	 * A reranker removed while the capability is still cached answers 422:
 	 * the search is retried without reranking instead of failing. search()
-	 * arg 11 is $rerank.
+	 * arg 9 is $rerank.
 	 */
 	public function testRetriesWithoutRerankWhenTheServerRejectsIt(): void {
 		$this->authenticateUserWithToken();
@@ -459,8 +427,8 @@ final class ApiControllerSearchTest extends AbstractApiControllerTestCase {
 		$sent = [];
 		$this->client->expects($this->exactly(2))->method('search')
 			->willReturnCallback(function (...$args) use (&$sent): array {
-				$sent[] = $args[11];
-				return $args[11]
+				$sent[] = $args[9];
+				return $args[9]
 					? ['error' => 'rerank_not_configured', 'unsupported' => true]
 					: ['results' => [], 'algorithm_used' => 'hybrid', 'reranked' => false];
 			});
@@ -511,20 +479,6 @@ final class ApiControllerSearchTest extends AbstractApiControllerTestCase {
 		$this->client->expects($this->once())->method('search')->willReturn($result);
 
 		$response = $this->controller->search(query: 'spec');
-
-		$this->assertSame(Http::STATUS_PAYMENT_REQUIRED, $response->getStatus());
-		$this->assertSame(self::SUSPENDED_FOR_USERS, $response->getData());
-	}
-
-	/** @param array<string, mixed> $result */
-	#[\PHPUnit\Framework\Attributes\DataProvider('suspendedResults')]
-	public function testSuspendedCaseSearchIsA402WithoutReason(array $result): void {
-		$this->authenticateUserWithToken();
-		$this->searchCapabilities->method('isSarAvailable')->willReturn(true);
-		$this->searchCapabilities->method('isRerankAvailable')->willReturn(true);
-		$this->client->expects($this->once())->method('search')->willReturn($result + ['status' => 402]);
-
-		$response = $this->controller->search(query: 'spec', sar_case: 101);
 
 		$this->assertSame(Http::STATUS_PAYMENT_REQUIRED, $response->getStatus());
 		$this->assertSame(self::SUSPENDED_FOR_USERS, $response->getData());

@@ -34,18 +34,6 @@
 					</template>
 					{{ entry.label }}
 				</NcButton>
-				<NcButton
-					v-if="sarCollecting"
-					variant="tertiary"
-					class="mcp-add-to-sar"
-					:disabled="inSar"
-					@click="$emit('addToSar', result)">
-					<template #icon>
-						<PlaylistCheck v-if="inSar" :size="18" />
-						<PlaylistPlus v-else :size="18" />
-					</template>
-					{{ inSar ? t('astrolabe', 'In SAR') : t('astrolabe', 'Add to SAR') }}
-				</NcButton>
 			</div>
 		</div>
 		<a
@@ -109,8 +97,6 @@ import NcButton from '@nextcloud/vue/components/NcButton'
 import Eye from 'vue-material-design-icons/Eye.vue'
 import OpenInApp from 'vue-material-design-icons/OpenInApp.vue'
 import OpenInNew from 'vue-material-design-icons/OpenInNew.vue'
-import PlaylistCheck from 'vue-material-design-icons/PlaylistCheck.vue'
-import PlaylistPlus from 'vue-material-design-icons/PlaylistPlus.vue'
 import { documentUrl } from '../utils/documentUrl.js'
 import { isCalibrated } from '../utils/relevance.js'
 
@@ -128,8 +114,6 @@ export default {
 		Eye,
 		OpenInApp,
 		OpenInNew,
-		PlaylistCheck,
-		PlaylistPlus,
 	},
 
 	props: {
@@ -142,18 +126,6 @@ export default {
 		relevancePercent: {
 			type: Number,
 			required: true,
-		},
-
-		/** An open SAR case is collecting: show "Add to SAR". */
-		sarCollecting: {
-			type: Boolean,
-			default: false,
-		},
-
-		/** The result is already in the open SAR case. */
-		inSar: {
-			type: Boolean,
-			default: false,
 		},
 
 		/** Which viewer the Open action opens: chooseViewer() in utils/viewerChoice.js. */
@@ -175,7 +147,7 @@ export default {
 		},
 	},
 
-	emits: ['open', 'launch', 'addToSar', 'previewError'],
+	emits: ['open', 'launch', 'previewError'],
 
 	computed: {
 		// ADR-042 image hit: matched by what the picture shows, so it has no

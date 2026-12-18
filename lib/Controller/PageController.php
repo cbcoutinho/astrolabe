@@ -69,9 +69,6 @@ class PageController extends Controller {
 			// sync off). The search backend rejects unsupported requests (422) as
 			// the backstop.
 			'supportedSearchTypes' => $this->searchCapabilities->getSupportedSearchTypes(),
-			// Whether the MCP server builds redacted SAR export archives. False
-			// hides the SAR basket and view entirely (fails closed).
-			'sarAvailable' => $this->searchCapabilities->isSarAvailable(),
 			// Whether the agent answers the MCP App viewer's Summarize/Ask: the
 			// host advertises `message` and `updateModelContext` only then
 			// (ADR-0001 §5). An open page keeps this value until it is reloaded.

@@ -143,6 +143,23 @@ final class ViewToolsTest extends TestCase {
 		}
 	}
 
+	public function testOnlyAToolThatDeclaresItChangesRecordsNeedsNoConfirmation(): void {
+		$meta = self::viewerMeta(['files.read']);
+		$tools = ViewTools::fromListing([
+			self::tool('record', $meta + [ViewTools::EFFECT_META_KEY => 'record'], false),
+			self::tool('copy', $meta + [ViewTools::EFFECT_META_KEY => 'copy'], false),
+			self::tool('in_place', $meta + [ViewTools::EFFECT_META_KEY => 'in_place'], false),
+		], self::URI);
+
+		$this->assertSame(['record' => false, 'copy' => true, 'in_place' => true], array_map(static fn (array $tool): bool => $tool['write'], $tools));
+
+		// Only that exact value: anything else still asks.
+		foreach (['Record', true, ['record'], null] as $effect) {
+			$tool = ViewTools::fromListing([self::tool('t', $meta + [ViewTools::EFFECT_META_KEY => $effect], false)], self::URI)['t'];
+			$this->assertTrue($tool['write'], var_export($effect, true));
+		}
+	}
+
 	public function testScopesForWidensOnlyEachViewsLaunchTool(): void {
 		$entry = static fn (string $scopes): array => ['scopes' => $scopes, 'write' => false, 'title' => 't', 'params' => []];
 		$document = [
