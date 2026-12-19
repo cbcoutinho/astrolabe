@@ -83,7 +83,7 @@ const textFields = [
 		url: true,
 		label: t('astrolabe', 'MCP Server URL (public)'),
 		placeholder: 'https://mcp.example.com',
-		help: t('astrolabe', 'The audience (aud) of minted access tokens. Leave empty to use the internal URL.'),
+		help: t('astrolabe', 'The MCP server URL that minted access tokens are issued for: their audience (aud) is this URL followed by /mcp. Leave empty to use the internal URL.'),
 	},
 	{
 		key: 'clientId',

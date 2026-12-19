@@ -1,6 +1,6 @@
 ---
 title: Set up Astrolabe Cloud
-description: Install the apps, register two OIDC clients, create your tenant (with billing), point Astrolabe at your Cloud backend, and set the clients' redirect URIs.
+description: Install the apps, register two OIDC clients, create your tenant (with billing), point Astrolabe at your Cloud backend, then finish the clients with their redirect URIs and the confidential client's resource URL and allowed scopes.
 ---
 
 This guide connects your self-hosted Nextcloud to the managed Astrolabe Cloud
@@ -127,7 +127,8 @@ URI is also the **Public URL** shown on the tenant page, of the form
 
 - **MCP Server URL (internal)** — your **tenant URI**. Must be `https://`.
 - **MCP Server URL (public)** — leave blank to reuse the internal URL, or set
-  it explicitly; it becomes the audience (`aud`) of the minted access tokens.
+  it explicitly. Astrolabe mints access tokens for this URL followed by
+  `/mcp`, which becomes their audience (`aud`).
 - **OIDC client identifier** — your **management (public) client id** from
   step 1.
 
@@ -141,7 +142,8 @@ disabled until it's fixed, so a stray character never reaches your config.
 <Callout title="Field naming">
 
 The app has two URL fields — **“MCP Server URL (internal)”** (where Astrolabe
-reaches the MCP server) and **“MCP Server URL (public)”** (the token audience).
+reaches the MCP server) and **“MCP Server URL (public)”** (the token audience,
+with `/mcp` appended).
 For a Cloud tenant, put your tenant URI in the internal field; the public field
 can be left blank. The management client id goes in **“OIDC client
 identifier”**.
@@ -158,7 +160,7 @@ identifier”**.
 
 </Step>
 
-<Step n="05" title="Update the redirect URIs">
+<Step n="05" title="Finish the OIDC clients">
 
 Now that the tenant is live, replace the placeholder redirect URIs from step 1.
 In Nextcloud, open **Settings → Administration → OpenID Connect Provider**,
@@ -181,6 +183,56 @@ table below:
 Redirect URIs are matched exactly, so copy them rather than retyping them.
 Remove the `https://placeholder.invalid/callback` placeholder afterwards so it's no longer
 an accepted redirect target.
+
+### Resource URL and Allowed Scopes on the confidential client
+
+Do this before you connect any MCP client. On the **Astrolabe Cloud —
+confidential client**, also set:
+
+- **Resource URL:** your **tenant URI** followed by `/mcp`, for example
+  `https://tenant.example.com/mcp`. Nextcloud compares it as an exact string:
+  an empty field, the bare tenant URI, a trailing slash, `/mcp/` or a different
+  host is rejected. MCP client logins then fail with `invalid_target` /
+  "The requested resource is not approved", and Assistant chat can fail with
+  `Token introspection denied`. The Astrolabe app requests its Assistant
+  tokens for the same `<tenant URI>/mcp`, so this one value serves both.
+- **Allowed Scopes:** a space-separated list. The recommended starting point
+  is:
+
+  ```
+  openid profile email offline_access semantic.read notes.read files.read calendar.read
+  ```
+
+  Add write scopes, or scopes for other apps, as you need them — see
+  [Available scopes](/using/mcp-clients#available-scopes).
+
+<Callout title="These scopes apply to every MCP client">
+
+Every MCP client of your tenant — Claude, Mistral, Cursor and dynamically
+registered clients — signs in to Nextcloud through this confidential client,
+so its **Allowed Scopes** are a tenant-wide ceiling, not a per-connector
+setting. Scopes set on an MCP client's own Nextcloud client have no effect. To
+give one connector less, have that client request fewer scopes; Nextcloud does
+not narrow it per connector.
+
+- `semantic.read` takes effect only when vector sync is on, and
+  `offline_access` only when background access is enabled. Listing them
+  otherwise does no harm.
+- Leaving the field **empty** allows every scope the MCP server supports —
+  usually more than you need.
+- If the list leaves out `openid`, or none of the requested scopes remain
+  after filtering, login fails with `invalid_scope` "No requested scopes are
+  permitted."
+
+</Callout>
+
+<Callout title="Set up with an earlier version of these docs?">
+
+Earlier docs said to give the confidential client the bare tenant URI as its
+resource URL. Change it to `<tenant URI>/mcp` when you update the Astrolabe
+app — see [Upgrading an existing install](/using/assistant#upgrading-an-existing-install).
+
+</Callout>
 
 </Step>
 
