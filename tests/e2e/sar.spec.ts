@@ -125,7 +125,7 @@ test('a subject access request is collected, shared and redacted', async ({ auth
 // @nextcloud/vue 9.15.0 (the latest release): NcModal registers its Escape
 // hotkey with useHotKey({ allowInModal: true }) but without allowInInput, and
 // useHotKey ignores keys whose target is an <input>. Not an Astrolabe bug.
-// TODO: link the nextcloud-libraries/nextcloud-vue issue here, and turn this
+// TODO: nextcloud-libraries/nextcloud-vue#9382. Turn this
 // back into test() once a release that fixes it lands (search.spec.ts too).
 test.fixme('Escape from the file picker\'s filter box adds nothing and gives the view its focus back', async ({ authenticatedPage: page }) => {
 	test.setTimeout(120_000)

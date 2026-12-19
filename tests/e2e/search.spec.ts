@@ -193,7 +193,7 @@ test.describe('Astrolabe search', () => {
 	// Escape is ignored while the cursor is in the picker's "Filter file list"
 	// box, where the picker puts it: @nextcloud/vue 9.15.0's NcModal listens for
 	// Escape without allowInInput. See the fixme test in sar.spec.ts.
-	// TODO: link the upstream issue, and make this test() once a release fixes it.
+	// TODO: nextcloud-libraries/nextcloud-vue#9382. Make this test() once a release fixes it.
 	test.fixme('Escape from the folder picker\'s filter box keeps the selected folders', async ({ authenticatedPage: page }) => {
 		await page.goto('/apps/astrolabe')
 		await page.getByRole('button', { name: 'Advanced options' }).click()
