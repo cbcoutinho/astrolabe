@@ -190,6 +190,24 @@ test.describe('Astrolabe search', () => {
 		await expect(page.locator('.mcp-error')).toContainText('Folder not found: /does-not-exist. Check the folder filter.')
 	})
 
+	// Escape is ignored while the cursor is in the picker's "Filter file list"
+	// box, where the picker puts it: @nextcloud/vue 9.15.0's NcModal listens for
+	// Escape without allowInInput. See the fixme test in sar.spec.ts.
+	// TODO: nextcloud-libraries/nextcloud-vue#9382. Make this test() once a release fixes it.
+	test.fixme('Escape from the folder picker\'s filter box keeps the selected folders', async ({ authenticatedPage: page }) => {
+		await page.goto('/apps/astrolabe')
+		await page.getByRole('button', { name: 'Advanced options' }).click()
+		const chips = page.locator('.mcp-filter-chip')
+		const before = await chips.allTextContents()
+
+		await page.getByRole('main').getByRole('button', { name: /^(Choose|Add) folders…$/ }).click()
+		const picker = page.getByRole('dialog', { name: /Select folders to search/ })
+		await expect(picker.getByRole('textbox', { name: 'Filter file list' })).toBeFocused()
+		await page.keyboard.press('Escape')
+		await expect(picker).toHaveCount(0)
+		expect(await chips.allTextContents()).toEqual(before)
+	})
+
 	test('a suspended service says so once, without the gateway reason', async ({ authenticatedPage: page }) => {
 		// The controller's answer when the hosting gateway reports the hosted
 		// MCP server as suspended. Stubbed: the e2e stack has no gateway.
