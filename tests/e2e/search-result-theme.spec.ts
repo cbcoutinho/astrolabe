@@ -11,6 +11,7 @@
 import type { Page } from '@playwright/test'
 
 import { expect, test } from './fixtures.ts'
+import { contrast, luminance } from './helpers/colour.ts'
 
 const STYLED_TYPES = ['note', 'file', 'deck_card', 'calendar', 'contact', 'news_item', 'mail_message']
 
@@ -18,27 +19,6 @@ const STYLED_TYPES = ['note', 'file', 'deck_card', 'calendar', 'contact', 'news_
 const DARK_MAX = 0.2
 const LIGHT_MIN = 0.6
 const MIN_CONTRAST = 4.5
-
-function parseRgb(css: string): number[] {
-	const m = css.match(/rgba?\(([^)]+)\)/)
-	if (!m) {
-		throw new Error(`Unexpected colour: ${css}`)
-	}
-	return m[1].split(/[\s,/]+/).filter(Boolean).slice(0, 3).map(Number)
-}
-
-function luminance(css: string): number {
-	const [r, g, b] = parseRgb(css).map((v) => {
-		const c = v / 255
-		return c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4
-	})
-	return 0.2126 * r + 0.7152 * g + 0.0722 * b
-}
-
-function contrast(a: string, b: string): number {
-	const [hi, lo] = [luminance(a), luminance(b)].sort((x, y) => y - x)
-	return (hi + 0.05) / (lo + 0.05)
-}
 
 function badgeColours(page: Page) {
 	return page.locator('.mcp-result-type').evaluateAll((els) => els.map((el) => {

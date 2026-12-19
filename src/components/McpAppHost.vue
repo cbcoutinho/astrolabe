@@ -91,6 +91,7 @@ import NcRichText from '@nextcloud/vue/components/NcRichText'
 import { failureKind, hostCapabilities, resultText } from '../utils/mcpAppHost.js'
 import { notify, pickFiles } from '../utils/nextcloudUi.js'
 import { answerUiRequest, hostStyles, UI_CAPABILITY, UI_KEY } from '../utils/pluginPages.js'
+import { effectiveTheme, PREFERS_DARK, watchColorScheme } from '../utils/theme.js'
 import { DOCUMENT_VIEW_URI, focusMissed, RECORD_TOOL, RECORD_VIEW_URI, recordFocusMissed } from '../utils/viewerChoice.js'
 
 // Below this width (px) an inline viewer is too cramped to use (the Assistant
@@ -203,6 +204,7 @@ export default {
 		}
 		// Not in data(): a Vue proxy would break the bridge's private fields.
 		this.bridge = this.createBridge()
+		this.stopThemeWatch = watchColorScheme(window.matchMedia(PREFERS_DARK), () => this.sendTheme())
 		const win = this.$refs.frame.contentWindow
 		this.bridge.connect(new PostMessageTransport(win, win)).catch((e) => {
 			this.error = e.message
@@ -234,6 +236,7 @@ export default {
 
 	beforeUnmount() {
 		this.widthObserver?.disconnect()
+		this.stopThemeWatch?.()
 		document.body.classList.remove('mcp-app-fullscreen')
 		this.topLayer(false)
 		const bridge = this.bridge
@@ -244,14 +247,16 @@ export default {
 
 	methods: {
 		createBridge() {
+			const themed = this.themeContext()
+			// What ui/initialize answers with: sendTheme() compares against it.
+			this.sentTheme = themed.theme
 			const bridge = new AppBridge(null, { name: 'Astrolabe', version: '0' }, {
 				...hostCapabilities({ agentAvailable: this.agentAvailable, modelContext: !this.record && !this.page }),
 				...(this.page && { experimental: { [UI_KEY]: UI_CAPABILITY } }),
 			}, {
 				hostContext: {
-					// shortcut: read once when the page opens; a theme change shows after a reload, re-send the host context if users switch themes while it is open.
-					...(this.page && hostStyles((name) => getComputedStyle(document.body).getPropertyValue(name))),
-					theme: document.body.matches('[data-theme-dark], [data-themes*="dark"]') ? 'dark' : 'light',
+					// An OS colour-scheme switch re-sends these (sendTheme), so the view follows it without a reload.
+					...themed,
 					displayMode: this.displayMode,
 					availableDisplayModes: ['inline', 'fullscreen'],
 					containerDimensions: { maxHeight: Math.round(window.innerHeight * 0.85) },
@@ -261,6 +266,8 @@ export default {
 			})
 			bridge.oninitialized = () => {
 				this.viewReady = true
+				// A switch between createBridge() and now was not sent: send it now.
+				this.sendTheme()
 				this.pushResult()
 			}
 			bridge.oncalltool = async ({ name, arguments: args }) => {
@@ -330,6 +337,29 @@ export default {
 				}
 			}
 			return bridge
+		},
+
+		// The theme, and for a page Nextcloud's look, as this page shows them now.
+		themeContext() {
+			const body = document.body
+			const theme = effectiveTheme((selector) => body.matches(selector), window.matchMedia(PREFERS_DARK).matches)
+			return {
+				...(this.page && hostStyles((name) => getComputedStyle(body).getPropertyValue(name))),
+				theme,
+			}
+		},
+
+		// Tell an initialized view the theme changed; nothing when it has not.
+		sendTheme() {
+			if (!this.viewReady || !this.bridge) {
+				return
+			}
+			const context = this.themeContext()
+			if (context.theme === this.sentTheme) {
+				return
+			}
+			this.sentTheme = context.theme
+			this.bridge.sendHostContextChange(context)
 		},
 
 		// First line, capped: a Summarize "question" is the whole passage.

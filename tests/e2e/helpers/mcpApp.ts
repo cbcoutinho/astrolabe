@@ -53,9 +53,23 @@ export async function search(page: Page, rows = 1): Promise<void> {
 /**
  * A stand-in view: it runs the ui/initialize handshake, keeps the host's
  * result in `window.initResult`, answers the host's requests, and exposes
- * `window.probe.send` so a test can send the view's own requests.
+ * `window.probe.send` so a test can send the view's own requests. Like a real
+ * view it applies the host context (the background from the styles, the
+ * colour scheme from the theme) at initialize and on every
+ * host-context-changed, which it keeps in `window.contextChanges`.
+ * `window.loadMarker` is new on every load of the frame.
  */
-const PROBE_VIEW = `<!doctype html><html><body><script>
+const PROBE_VIEW = `<!doctype html><html><body><textarea id="probe-note" aria-label="Probe note"></textarea><script>
+window.loadMarker = String(Math.random())
+window.contextChanges = []
+function apply(ctx) {
+	const bg = ctx && ctx.styles && ctx.styles.variables && ctx.styles.variables['--color-background-primary']
+	if (bg) document.body.style.background = bg
+	if (ctx && ctx.theme) {
+		document.documentElement.style.colorScheme = ctx.theme
+		window.theme = ctx.theme
+	}
+}
 const pending = {}
 let next = 0
 function send(method, params) {
@@ -69,6 +83,9 @@ window.addEventListener('message', (event) => {
 	if (m.method === undefined && pending[m.id]) {
 		pending[m.id](m)
 		delete pending[m.id]
+	} else if (m.method === 'ui/notifications/host-context-changed') {
+		window.contextChanges.push(m.params)
+		apply(m.params)
 	} else if (m.method !== undefined && m.id !== undefined) {
 		parent.postMessage({ jsonrpc: '2.0', id: m.id, result: {} }, '*')
 	}
@@ -76,6 +93,7 @@ window.addEventListener('message', (event) => {
 window.probe = { send }
 send('ui/initialize', { protocolVersion: '2026-01-26', appInfo: { name: 'probe', version: '0' }, appCapabilities: {} }).then((m) => {
 	window.initResult = m.result
+	apply(m.result && m.result.hostContext)
 	parent.postMessage({ jsonrpc: '2.0', method: 'ui/notifications/initialized', params: {} }, '*')
 })
 </script></body></html>`
