@@ -25,6 +25,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Requires external MCP server deployment
 - See documentation for setup: https://github.com/cbcoutinho/nextcloud-mcp-server
 
+## v0.63.1 (2026-12-19)
+
+### Fix
+
+- **assistant**: mint Assistant tokens for the MCP server's /mcp resource
+
 ## v0.63.0 (2026-12-19)
 
 ### Feat
