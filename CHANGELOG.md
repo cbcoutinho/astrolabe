@@ -25,6 +25,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Requires external MCP server deployment
 - See documentation for setup: https://github.com/cbcoutinho/nextcloud-mcp-server
 
+## v0.65.1 (2026-12-20)
+
+### Fix
+
+- **renovate**: match aliased image names in packageRules
+
 ## v0.65.0 (2026-12-20)
 
 ### Feat
