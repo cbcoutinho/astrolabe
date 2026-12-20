@@ -18,7 +18,7 @@
   "packageRules": [
     {
       "description": "Pin the example compose files' Nextcloud image to 33.x (astrolabe's min-version); bump this when min-version moves",
-      "matchPackageNames": ["docker.io/library/nextcloud"],
+      "matchPackageNames": ["/(^|/)docker\\.io/library/nextcloud$/"],
       "matchFileNames": ["examples/**/compose.yml"],
       "allowedVersions": "/^33\\./"
     },
