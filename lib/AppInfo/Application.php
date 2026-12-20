@@ -21,6 +21,7 @@ use OCP\AppFramework\Bootstrap\IRegistrationContext;
 use OCP\EventDispatcher\IEventDispatcher;
 use OCP\Http\Client\IClientService;
 use OCP\IAppConfig;
+use OCP\IConfig;
 use OCP\Settings\Events\DeclarativeSettingsGetValueEvent;
 use OCP\Settings\Events\DeclarativeSettingsSetValueEvent;
 use Psr\Container\ContainerInterface;
@@ -44,7 +45,7 @@ class Application extends App implements IBootstrap {
 		// PSR-18 client (e.g. the Pact mock server).
 		$context->registerService(ClientInterface::class, function (ContainerInterface $c): ClientInterface {
 			$clientService = $c->get(IClientService::class);
-			return new NextcloudPsr18Client($clientService->newClient());
+			return new NextcloudPsr18Client($clientService->newClient(), $c->get(IConfig::class));
 		});
 		$context->registerService(HttpFactory::class, static fn (): HttpFactory => new HttpFactory());
 		$context->registerServiceAlias(RequestFactoryInterface::class, HttpFactory::class);
