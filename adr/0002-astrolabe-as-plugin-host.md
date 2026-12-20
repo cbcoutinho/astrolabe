@@ -177,6 +177,49 @@ view, which brings its own search (ADR-044 §7, card #2262). The view must reach
 parity with today's case workflow before step 1 can hide anything. Card #2262
 holds that checklist.
 
+### 6. Tools a view may call without opening it (amendment, 2026-12-20)
+
+Deck card #2422. Until now a view could call only the tools bound to it through
+`_meta.ui.resourceUri`, and binding a tool also makes MCP Apps hosts open the
+view on every model call of it. The server now publishes a tool a view may call
+*without* opening it: no `resourceUri`, and the views it serves in
+`_meta["nextcloud-mcp/views"]` (nextcloud-mcp-server ADR-043 §4,
+`app_tool(..., opens_view=False)`).
+
+**Host rule.** View `U` may call tool `T` when all of these hold:
+
+- `T._meta.ui.resourceUri === U`, or `T` carries a well-formed
+  `nextcloud-mcp/views` marker that contains `U`;
+- `T`'s visibility (default `["model", "app"]`) includes `"app"`;
+- `T` publishes well-formed `nextcloud-mcp/scopes`.
+
+A marker is well formed when it is a JSON array of 1 to 16 distinct strings,
+each a view URI as `ViewTools::isViewUri` accepts it (`ui://`, at most 512
+bytes, no whitespace, control character, `"`, `<` or `>`). Anything else is
+ignored as a whole (fail closed).
+
+**The marker grants the call only.**
+
+- `nextcloud-mcp/launch` is read only from a tool bound through `resourceUri`.
+  A marked tool is never a view's launch tool, so it never appears in
+  `launchEntries()`, and a built-in view's launch tool (`LAUNCH_TOOLS`) must be
+  bound to it.
+- Every other check applies to marked tools unchanged: anything not read-only is
+  a write the host confirms, except `effect: "record"`; title, params and enums
+  are read as for a bound tool. `scopesFor()` gives the launch tool the union of
+  every listed tool, marked ones included.
+- The listing cache moved to `astrolabe-mcp-app-tools-v7`, so a listing cached
+  before the upgrade does not hide marked tools for up to its 300 s TTL.
+
+**Versions.** Astrolabe 0.65.0 is the first release that reads the marker; its
+CHANGELOG entry is written by commitizen from this change's `feat` commit.
+Against a server that publishes no marker, listings are exactly as before.
+Astrolabe 0.64.x and earlier drop a marked tool from the view's listing, so the
+view's call to it is refused with 403 `Tool '<name>' is not available to this
+app`; the view's bound tools and launch keep working. Astrolabe does not
+advertise the rule in `hostCapabilities`: other MCP Apps hosts allow such calls
+without advertising them, so a view reacts to a refused call instead.
+
 ## Testing
 
 Per `tests/README.md`, each check in the cheapest tier:

@@ -296,6 +296,57 @@ final class McpJsonRpcPactTest extends TestCase {
 		$this->assertFalse($tools['open_record']['write'] ?? true);
 	}
 
+	/**
+	 * A tool marked for a view (`nextcloud-mcp/views`) rather than bound to it:
+	 * the example plugin's example_ping, which its view calls and the model
+	 * calls without opening the view (ADR-0002 §6). The pact names no
+	 * `ui.resourceUri` for it; astrolabe keeps it for the view from the marker.
+	 */
+	public function testToolsListNamesAToolMarkedForTheExampleView(): void {
+		$view = 'ui://example/home.html';
+		$config = $this->config();
+		$builder = new InteractionBuilder($config);
+		$this->discover($builder);
+		$builder
+			->given("the example plugin's view tools are listed")
+			->uponReceiving('a tools/list request from astrolabe for the example view')
+			->with($this->rpc(2, 'tools/list'))
+			->willRespondWith($this->json([
+				'jsonrpc' => '2.0',
+				'id' => $this->m->integer(2),
+				'result' => [
+					'tools' => $this->m->arrayContaining([[
+						'name' => 'example_ping',
+						'description' => $this->m->like('Answer with pong.'),
+						'inputSchema' => ['type' => 'object'],
+						// effect "read" derives a read-only hint: the host runs it without asking.
+						'annotations' => ['readOnlyHint' => true],
+						'_meta' => [
+							ViewTools::VIEWS_META_KEY => $this->m->arrayContaining([$view]),
+							ViewTools::SCOPES_META_KEY => ['example.read'],
+							ViewTools::EFFECT_META_KEY => 'read',
+						],
+					]]),
+				],
+			]));
+
+		$client = $this->connect($config);
+		try {
+			$listed = $client->listTools()->tools;
+		} finally {
+			$client->disconnect();
+		}
+
+		$this->assertTrue($builder->verify(), 'Pact consumer verification failed');
+		$ping = array_values(array_filter($listed, static fn ($tool): bool => $tool->name === 'example_ping'))[0] ?? null;
+		$this->assertNotNull($ping);
+		$this->assertArrayNotHasKey('resourceUri', is_array($ping->meta['ui'] ?? null) ? $ping->meta['ui'] : []);
+		$tools = ViewTools::fromListing($listed, $view);
+		$this->assertSame('example.read', $tools['example_ping']['scopes'] ?? null);
+		$this->assertFalse($tools['example_ping']['write'] ?? true);
+		$this->assertArrayNotHasKey('launch', $tools['example_ping'] ?? []);
+	}
+
 	/** @return array<string, mixed> open_record's structuredContent from the mock. */
 	private function openRecord(string $state, string $description, array $arguments, mixed $focus): array {
 		return $this->launch($state, $description, 'open_record', $arguments, [
