@@ -497,7 +497,7 @@ final class ViewToolsTest extends TestCase {
 		);
 		$this->forAll(Generators::seq($view))->withMaxSize(6)
 			->then(function (array $published): void {
-				$wellFormed = static fn (string $v): bool => str_starts_with($v, 'ui://') && strlen($v) <= 512 && preg_match('/[\s\x00-\x1f"<>]/', $v) !== 1;
+				$wellFormed = static fn (string $v): bool => str_starts_with($v, 'ui://') && strlen($v) <= 512 && preg_match('/[ \x00-\x1f"<>]/', $v) !== 1;
 				$expected = $published !== [] && count(array_unique($published)) === count($published)
 					&& count(array_filter($published, $wellFormed)) === count($published) ? $published : [];
 				$this->assertSame($expected, ViewTools::views([ViewTools::VIEWS_META_KEY => $published]));
@@ -578,7 +578,7 @@ final class ViewToolsTest extends TestCase {
 		$factory = $this->createMock(ICacheFactory::class);
 		$factory->expects($this->once())->method('createDistributed')->with('astrolabe-mcp-app-tools-v7')->willReturn($this->createMock(ICache::class));
 
-		new ViewTools($this->createMock(McpClientFactory::class), $factory, $this->createMock(LoggerInterface::class));
+		$this->assertInstanceOf(ViewTools::class, new ViewTools($this->createMock(McpClientFactory::class), $factory, $this->createMock(LoggerInterface::class)));
 	}
 
 	/** @var list<int> TTLs the cache was written with. */

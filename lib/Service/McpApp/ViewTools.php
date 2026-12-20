@@ -29,8 +29,8 @@ use Psr\Log\LoggerInterface;
  * the user's tokens and data. The host's own guarantees do not depend on it:
  * the IdP caps every token at the user's grant and the Astrolabe client's
  * allowed scopes, scopes must be well-formed, only tools bound to this view
- * or marked for it, and visible to apps, are reachable, and a tool not declared read-only waits
- * for the user's confirmation.
+ * or marked for it and visible to apps are reachable, and a tool not
+ * declared read-only waits for the user's confirmation.
  *
  * @psalm-suppress ClassMustBeFinal — kept non-final so the controller tests can mock it.
  */
@@ -161,21 +161,8 @@ class ViewTools {
 	public static function fromListing(array $listed, string $uri): array {
 		$tools = [];
 		foreach ($listed as $tool) {
-			$ui = $tool->meta['ui'] ?? [];
-			if (!is_array($ui)) {
-				continue;
-			}
-			$bound = ($ui['resourceUri'] ?? null) === $uri;
-			if (!$bound && (!in_array($uri, self::views($tool->meta), true)
-				|| (self::LAUNCH_TOOLS[$uri] ?? null) === $tool->name)) {
-				continue;
-			}
-			// MCP Apps: no visibility means ["model", "app"].
-			$visibility = $ui['visibility'] ?? ['model', 'app'];
-			if (!is_array($visibility) || !in_array('app', $visibility, true)) {
-				continue;
-			}
-			$scopes = self::scopes($tool->meta);
+			$bound = self::reach($tool, $uri);
+			$scopes = $bound === null ? '' : self::scopes($tool->meta);
 			if ($scopes === '') {
 				continue;
 			}
@@ -207,6 +194,28 @@ class ViewTools {
 			$tools[$tool->name] = $entry;
 		}
 		return $tools;
+	}
+
+	/**
+	 * How `$tool` reaches the view at `$uri`: true when bound to it, false when
+	 * only marked for it, null when the view may not call it (neither, or not
+	 * visible to apps). A built-in view's launch tool ({@see self::LAUNCH_TOOLS})
+	 * must be bound: the marker grants the call only, never the launch.
+	 */
+	private static function reach(Tool $tool, string $uri): ?bool {
+		$ui = $tool->meta['ui'] ?? [];
+		if (!is_array($ui)) {
+			return null;
+		}
+		$bound = ($ui['resourceUri'] ?? null) === $uri;
+		$marked = !$bound && in_array($uri, self::views($tool->meta), true)
+			&& (self::LAUNCH_TOOLS[$uri] ?? null) !== $tool->name;
+		// MCP Apps: no visibility means ["model", "app"].
+		$visibility = $ui['visibility'] ?? ['model', 'app'];
+		if (!($bound || $marked) || !is_array($visibility) || !in_array('app', $visibility, true)) {
+			return null;
+		}
+		return $bound;
 	}
 
 	/**
