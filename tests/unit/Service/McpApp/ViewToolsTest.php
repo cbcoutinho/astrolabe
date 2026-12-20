@@ -418,6 +418,169 @@ final class ViewToolsTest extends TestCase {
 		$this->assertSame(['sar_open_redaction'], array_column($entries, 'tool'));
 	}
 
+	private const EXAMPLE_URI = 'ui://example/home.html';
+	private const NAV_LAUNCH = ['placement' => 'navigation', 'label' => 'Example', 'icon' => 'puzzle-outline'];
+
+	/**
+	 * A tool the server publishes as view-callable without opening a view:
+	 * no `ui.resourceUri`, the views in `nextcloud-mcp/views`.
+	 *
+	 * @param list<string> $scopes
+	 * @return array<string, mixed>
+	 */
+	private static function markedMeta(array $scopes, mixed $views = [self::EXAMPLE_URI], ?array $visibility = null): array {
+		$meta = [ViewTools::VIEWS_META_KEY => $views, ViewTools::SCOPES_META_KEY => $scopes, ViewTools::EFFECT_META_KEY => 'read'];
+		if ($visibility !== null) {
+			$meta['ui'] = ['visibility' => $visibility];
+		}
+		return $meta;
+	}
+
+	public function testKeepsAToolMarkedForTheViewBesideItsBoundTools(): void {
+		$tools = ViewTools::fromListing([
+			self::tool('example_home', [...self::viewerMeta(['example.read'], null, self::EXAMPLE_URI), ViewTools::LAUNCH_META_KEY => self::NAV_LAUNCH]),
+			self::tool('example_ping', self::markedMeta(['example.read'])),
+			self::tool('example_both', self::markedMeta(['example.read'], ['ui://example/other.html', self::EXAMPLE_URI], ['model', 'app'])),
+		], self::EXAMPLE_URI);
+
+		$this->assertSame(['example_home', 'example_ping', 'example_both'], array_keys($tools));
+		$this->assertSame(['scopes' => 'example.read', 'write' => false, 'title' => 'example_ping', 'params' => []], $tools['example_ping']);
+		$this->assertTrue(ViewTools::isEntries($tools));
+		// A tool marked for two views is callable from each.
+		$this->assertArrayHasKey('example_both', ViewTools::fromListing([self::tool('example_both', self::markedMeta(['example.read'], ['ui://example/other.html', self::EXAMPLE_URI]))], 'ui://example/other.html'));
+	}
+
+	public function testLeavesOutAMarkedToolTheViewMayNotCall(): void {
+		$tools = ViewTools::fromListing([
+			self::tool('other_view', self::markedMeta(['example.read'], ['ui://example/other.html'])),
+			self::tool('no_scopes', [ViewTools::VIEWS_META_KEY => [self::EXAMPLE_URI]]),
+			self::tool('bad_scope', self::markedMeta(['example.read openid'])),
+			self::tool('model_only', self::markedMeta(['example.read'], [self::EXAMPLE_URI], ['model'])),
+			self::tool('ui_not_a_map', [...self::markedMeta(['example.read']), 'ui' => 'app']),
+		], self::EXAMPLE_URI);
+
+		$this->assertSame([], $tools);
+	}
+
+	/** A marker that is not well formed is ignored as a whole (fail closed). */
+	public function testAMalformedMarkerNamesNoView(): void {
+		$tooMany = array_map(static fn (int $i): string => "ui://example/v$i.html", range(1, 16));
+		$malformed = [
+			self::EXAMPLE_URI, [], null, 7, ['uri' => self::EXAMPLE_URI],
+			[...$tooMany, self::EXAMPLE_URI],
+			[self::EXAMPLE_URI, 'https://example.test/home.html'],
+			[self::EXAMPLE_URI, 7],
+			[self::EXAMPLE_URI, self::EXAMPLE_URI],
+			[self::EXAMPLE_URI, 'ui://example/a b.html'],
+			[self::EXAMPLE_URI, 'ui://example/<x>.html'],
+			[self::EXAMPLE_URI, 'ui://' . str_repeat('a', 600)],
+		];
+		foreach ($malformed as $views) {
+			$this->assertSame([], ViewTools::views([ViewTools::VIEWS_META_KEY => $views]), json_encode($views));
+			$this->assertSame([], ViewTools::fromListing([self::tool('t', self::markedMeta(['example.read'], $views))], self::EXAMPLE_URI), json_encode($views));
+		}
+		$this->assertSame([], ViewTools::views(null));
+		// Sixteen distinct views is the most a marker may name.
+		$this->assertSame($tooMany, ViewTools::views([ViewTools::VIEWS_META_KEY => $tooMany]));
+	}
+
+	/**
+	 * Whatever the server publishes as a marker, the views read from it are
+	 * either all of its entries, each a view URI, or none.
+	 */
+	public function testAMarkerIsReadAllOrNothing(): void {
+		$alphabet = ['a', '/', '.', ' ', "\n", '"', '<', 'ui://', 'ui://example/home.html'];
+		$view = Generators::frequency(
+			[4, Generators::elements(self::EXAMPLE_URI, 'ui://example/other.html', 'ui://plugin/view.html')],
+			[1, PropertyGenerators::text($alphabet)],
+			[1, Generators::map(static fn (string $s): string => self::EXAMPLE_URI . $s, PropertyGenerators::text($alphabet))],
+		);
+		$this->forAll(Generators::seq($view))->withMaxSize(6)
+			->then(function (array $published): void {
+				$wellFormed = static fn (string $v): bool => str_starts_with($v, 'ui://') && strlen($v) <= 512 && preg_match('/[ \x00-\x1f"<>]/', $v) !== 1;
+				$expected = $published !== [] && count(array_unique($published)) === count($published)
+					&& count(array_filter($published, $wellFormed)) === count($published) ? $published : [];
+				$this->assertSame($expected, ViewTools::views([ViewTools::VIEWS_META_KEY => $published]));
+			});
+	}
+
+	public function testAMarkedToolWritesUnlessReadOnlyOrRecord(): void {
+		$tools = ViewTools::fromListing([
+			self::tool('read', self::markedMeta(['example.read'])),
+			self::tool('change', [...self::markedMeta(['example.write']), ViewTools::EFFECT_META_KEY => 'copy'], false),
+			self::tool('record', [...self::markedMeta(['example.write']), ViewTools::EFFECT_META_KEY => 'record'], false),
+			self::tool('in_place', [...self::markedMeta(['example.write']), ViewTools::EFFECT_META_KEY => 'in_place'], null),
+		], self::EXAMPLE_URI);
+
+		$this->assertSame(['read' => false, 'change' => true, 'record' => false, 'in_place' => true], array_map(static fn (array $tool): bool => $tool['write'], $tools));
+	}
+
+	/** The marker grants the call only: never the view's launch. */
+	public function testAMarkedToolIsNeverTheViewsLaunchTool(): void {
+		$tools = ViewTools::fromListing([
+			self::tool('example_ping', [...self::markedMeta(['example.read']), ViewTools::LAUNCH_META_KEY => self::NAV_LAUNCH]),
+			self::tool('example_home', [...self::viewerMeta(['example.read'], null, self::EXAMPLE_URI), ViewTools::LAUNCH_META_KEY => self::NAV_LAUNCH]),
+		], self::EXAMPLE_URI);
+
+		$this->assertArrayNotHasKey('launch', $tools['example_ping']);
+		$this->assertSame('example_home', ViewTools::launchTool($tools, self::EXAMPLE_URI));
+		// Alone, a marked tool publishing a launch leaves the view with none.
+		unset($tools['example_home']);
+		$this->assertNull(ViewTools::launchTool($tools, self::EXAMPLE_URI));
+		// A built-in view's launch tool must be bound to it.
+		$this->assertSame([], ViewTools::fromListing([self::tool('open_document', self::markedMeta(['files.read'], [ViewTools::DOCUMENT_VIEWER_URI]))], ViewTools::DOCUMENT_VIEWER_URI));
+	}
+
+	public function testTheLaunchToolsScopesIncludeTheMarkedTools(): void {
+		$tools = ViewTools::fromListing([
+			self::tool('example_home', [...self::viewerMeta(['example.read'], null, self::EXAMPLE_URI), ViewTools::LAUNCH_META_KEY => self::NAV_LAUNCH]),
+			self::tool('example_save', [...self::markedMeta(['example.write']), ViewTools::EFFECT_META_KEY => 'copy'], false),
+		], self::EXAMPLE_URI);
+
+		$this->assertSame('example.read example.write', ViewTools::scopesFor($tools, self::EXAMPLE_URI, 'example_home'));
+		$this->assertSame('example.write', ViewTools::scopesFor($tools, self::EXAMPLE_URI, 'example_save'));
+	}
+
+	public function testLaunchEntriesNeverOfferAMarkedTool(): void {
+		$scoped = [ViewTools::SCOPES_META_KEY => ['example.read']];
+		$client = $this->createMock(Client::class);
+		$client->method('listResources')->willReturn(new ListResourcesResult([new ResourceDefinition(self::EXAMPLE_URI, 'example', meta: $scoped)]));
+		$client->method('readResource')->willReturn(new ReadResourceResult([new TextResourceContents(self::EXAMPLE_URI, 'text/html;profile=mcp-app', '<p>', $scoped)]));
+		$client->method('listTools')->willReturn(new ListToolsResult([
+			self::tool('example_ping', [...self::markedMeta(['example.read']), ViewTools::LAUNCH_META_KEY => self::NAV_LAUNCH]),
+		]));
+		$factory = $this->createMock(McpClientFactory::class);
+		$factory->method('connect')->willReturn($client);
+
+		$this->assertSame([], (new ViewTools($factory, $this->arrayCacheFactory(), $this->createMock(LoggerInterface::class)))->launchEntries('alice'));
+	}
+
+	/** A server from before the marker publishes bound tools only: the entries are as they were. */
+	public function testAnOlderServersListingGivesTheSameEntries(): void {
+		$tools = ViewTools::fromListing([
+			self::tool('sar_open_redaction', [...self::viewerMeta(['files.read'], null, self::SAR_URI), ViewTools::LAUNCH_META_KEY => self::LAUNCH]),
+			self::tool('sar_apply_changes', [...self::viewerMeta(['files.read', 'files.write'], ['app'], self::SAR_URI), ViewTools::EFFECT_META_KEY => 'copy'], null, 'Save'),
+			self::tool('sar_note', [...self::viewerMeta(['files.read'], ['app'], self::SAR_URI), ViewTools::EFFECT_META_KEY => 'record'], false),
+			self::tool('other_view', self::viewerMeta(['files.read'], ['app'], 'ui://other/view.html')),
+			self::tool('model_tool', [ViewTools::SCOPES_META_KEY => ['files.read']]),
+		], self::SAR_URI);
+
+		$this->assertSame([
+			'sar_open_redaction' => ['scopes' => 'files.read', 'write' => false, 'title' => 'sar_open_redaction', 'params' => [],
+				'launch' => ['placement' => 'file_action', 'label' => 'Redact', 'icon' => 'shield-lock-outline', 'mime_types' => ['application/pdf']]],
+			'sar_apply_changes' => ['scopes' => 'files.read files.write', 'write' => true, 'title' => 'Save', 'params' => []],
+			'sar_note' => ['scopes' => 'files.read', 'write' => false, 'title' => 'sar_note', 'params' => []],
+		], $tools);
+	}
+
+	/** A listing cached before the marker was read would hide marked tools until it expired. */
+	public function testTheCacheNamespaceMovedWithTheMarker(): void {
+		$factory = $this->createMock(ICacheFactory::class);
+		$factory->expects($this->once())->method('createDistributed')->with('astrolabe-mcp-app-tools-v7')->willReturn($this->createMock(ICache::class));
+
+		$this->assertInstanceOf(ViewTools::class, new ViewTools($this->createMock(McpClientFactory::class), $factory, $this->createMock(LoggerInterface::class)));
+	}
+
 	/** @var list<int> TTLs the cache was written with. */
 	private array $ttls = [];
 

@@ -29,8 +29,8 @@ use Psr\Log\LoggerInterface;
  * the user's tokens and data. The host's own guarantees do not depend on it:
  * the IdP caps every token at the user's grant and the Astrolabe client's
  * allowed scopes, scopes must be well-formed, only tools bound to this view
- * and visible to apps are reachable, and a tool not declared read-only waits
- * for the user's confirmation.
+ * or marked for it and visible to apps are reachable, and a tool not
+ * declared read-only waits for the user's confirmation.
  *
  * @psalm-suppress ClassMustBeFinal — kept non-final so the controller tests can mock it.
  */
@@ -39,6 +39,12 @@ class ViewTools {
 	public const EFFECT_META_KEY = 'nextcloud-mcp/effect';
 	/** Where a host may offer a view's launch tool (nextcloud-mcp-server ADR-044 §3). */
 	public const LAUNCH_META_KEY = 'nextcloud-mcp/launch';
+	/**
+	 * The views that may call a tool without the tool opening them
+	 * (nextcloud-mcp-server ADR-043 §4): such a tool is published without
+	 * `_meta.ui.resourceUri`, so a model call of it opens no view.
+	 */
+	public const VIEWS_META_KEY = 'nextcloud-mcp/views';
 	/** The document viewer McpAppHost.vue embeds. */
 	public const DOCUMENT_VIEWER_URI = 'ui://nextcloud-mcp/document-viewer.html';
 	/**
@@ -89,6 +95,8 @@ class ViewTools {
 	private const MIME_PATTERN = '/^[a-z0-9][a-z0-9.+-]{0,63}\/[a-z0-9][a-z0-9.+-]{0,63}\z/';
 	/** Most launchable views offered: each costs a listing per page load. */
 	private const MAX_VIEWS = 16;
+	/** Most views one tool's {@see self::VIEWS_META_KEY} marker may name. */
+	private const MAX_MARKED_VIEWS = 16;
 
 	private ICache $cache;
 
@@ -99,7 +107,7 @@ class ViewTools {
 		private LoggerInterface $logger,
 	) {
 		// Bump the version when the entry shape changes; isEntries() drops a stale one anyway.
-		$this->cache = $cacheFactory->createDistributed('astrolabe-mcp-app-tools-v6');
+		$this->cache = $cacheFactory->createDistributed('astrolabe-mcp-app-tools-v7');
 	}
 
 	/**
@@ -139,9 +147,13 @@ class ViewTools {
 	}
 
 	/**
-	 * The tools in a tools/list result that `$uri` may call: bound to that view,
+	 * The tools in a tools/list result that `$uri` may call: bound to that view
+	 * (`_meta.ui.resourceUri`) or marked for it ({@see self::VIEWS_META_KEY}),
 	 * visible to apps, and publishing their scopes. A tool without published
 	 * scopes is left out (fail closed): there is no token to mint for it.
+	 *
+	 * The marker grants the call only (ADR-0002 §6): a marked tool's launch is
+	 * ignored, and a built-in view's launch tool must be bound to it.
 	 *
 	 * @param array<array-key, Tool> $listed
 	 * @return array<string, array{scopes: string, write: bool, title: string, params: list<string>, enums?: array<string, list<string>>, launch?: array{placement: string, label: string, icon: string, mime_types: list<string>}}>
@@ -149,16 +161,8 @@ class ViewTools {
 	public static function fromListing(array $listed, string $uri): array {
 		$tools = [];
 		foreach ($listed as $tool) {
-			$ui = $tool->meta['ui'] ?? null;
-			if (!is_array($ui) || ($ui['resourceUri'] ?? null) !== $uri) {
-				continue;
-			}
-			// MCP Apps: no visibility means ["model", "app"].
-			$visibility = $ui['visibility'] ?? ['model', 'app'];
-			if (!is_array($visibility) || !in_array('app', $visibility, true)) {
-				continue;
-			}
-			$scopes = self::scopes($tool->meta);
+			$bound = self::reach($tool, $uri);
+			$scopes = $bound === null ? '' : self::scopes($tool->meta);
 			if ($scopes === '') {
 				continue;
 			}
@@ -181,14 +185,37 @@ class ViewTools {
 			if ($enums !== []) {
 				$entry['enums'] = $enums;
 			}
-			// Where the host may offer it; a malformed launch is not offered.
-			$launch = self::launch($tool->meta);
+			// Where the host may offer it; a malformed launch is not offered, nor
+			// one on a tool only marked for this view.
+			$launch = $bound ? self::launch($tool->meta) : null;
 			if ($launch !== null) {
 				$entry['launch'] = $launch;
 			}
 			$tools[$tool->name] = $entry;
 		}
 		return $tools;
+	}
+
+	/**
+	 * How `$tool` reaches the view at `$uri`: true when bound to it, false when
+	 * only marked for it, null when the view may not call it (neither, or not
+	 * visible to apps). A built-in view's launch tool ({@see self::LAUNCH_TOOLS})
+	 * must be bound: the marker grants the call only, never the launch.
+	 */
+	private static function reach(Tool $tool, string $uri): ?bool {
+		$ui = $tool->meta['ui'] ?? [];
+		if (!is_array($ui)) {
+			return null;
+		}
+		$bound = ($ui['resourceUri'] ?? null) === $uri;
+		$marked = !$bound && in_array($uri, self::views($tool->meta), true)
+			&& (self::LAUNCH_TOOLS[$uri] ?? null) !== $tool->name;
+		// MCP Apps: no visibility means ["model", "app"].
+		$visibility = $ui['visibility'] ?? ['model', 'app'];
+		if (!($bound || $marked) || !is_array($visibility) || !in_array('app', $visibility, true)) {
+			return null;
+		}
+		return $bound;
 	}
 
 	/**
@@ -244,6 +271,29 @@ class ViewTools {
 			}
 		}
 		return null;
+	}
+
+	/**
+	 * The views a tool's {@see self::VIEWS_META_KEY} marker names, or [] when it
+	 * has none or the marker is malformed as a whole (fail closed): not a list
+	 * of strings, empty, over the cap, holding a duplicate, or an entry that is
+	 * not a view URI.
+	 *
+	 * @param array<array-key, mixed>|null $meta
+	 * @return list<string>
+	 */
+	public static function views(?array $meta): array {
+		$views = $meta[self::VIEWS_META_KEY] ?? null;
+		if (!self::isNameList($views) || $views === [] || count($views) > self::MAX_MARKED_VIEWS
+			|| count(array_unique($views)) !== count($views)) {
+			return [];
+		}
+		foreach ($views as $view) {
+			if (!self::isViewUri($view)) {
+				return [];
+			}
+		}
+		return $views;
 	}
 
 	/** Whether `$uri` is well formed enough to be a view: ui://, and capped in length. */

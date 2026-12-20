@@ -11,6 +11,8 @@ use Mcp\Schema\Content\BlobResourceContents;
 use Mcp\Schema\Content\TextContent;
 use Mcp\Schema\Result\CallToolResult;
 use Mcp\Schema\Result\ReadResourceResult;
+use Mcp\Schema\Tool;
+use Mcp\Schema\ToolAnnotations;
 use OCA\Astrolabe\Controller\McpAppController;
 use OCA\Astrolabe\Service\Assistant\AgentException;
 use OCA\Astrolabe\Service\Assistant\AgentLoop;
@@ -60,6 +62,33 @@ final class McpAppControllerTest extends TestCase {
 			'launch' => ['placement' => 'navigation', 'label' => 'Example', 'icon' => 'puzzle-outline', 'mime_types' => []]],
 		'example_echo' => ['scopes' => 'example.read', 'write' => false, 'title' => 'Example: echo', 'params' => ['text']],
 	];
+
+	/** A plugin view whose other tools are marked for it (`nextcloud-mcp/views`), not bound to it. */
+	private const MARKED_URI = 'ui://example/home.html';
+
+	/**
+	 * What forView() makes of a listing with a bound launch tool and two marked
+	 * tools, one a write that also (wrongly) publishes a launch.
+	 *
+	 * @return array<string, array{scopes: string, write: bool, title: string, params: list<string>, enums?: array<string, list<string>>, launch?: array{placement: string, label: string, icon: string, mime_types: list<string>}}>
+	 */
+	private static function markedViewTools(): array {
+		$launch = ['placement' => 'navigation', 'label' => 'Example', 'icon' => 'puzzle-outline'];
+		$marked = static fn (string $scope, string $effect): array => [
+			ViewTools::VIEWS_META_KEY => [self::MARKED_URI], ViewTools::SCOPES_META_KEY => [$scope], ViewTools::EFFECT_META_KEY => $effect,
+		];
+		$tool = static fn (string $name, array $meta, bool $readOnly, ?string $title = null): Tool => new Tool(
+			$name, $title, ['type' => 'object'], null, new ToolAnnotations(readOnlyHint: $readOnly), null, $meta,
+		);
+		return ViewTools::fromListing([
+			$tool('example_save', [...$marked('example.write', 'copy'), ViewTools::LAUNCH_META_KEY => $launch], false, 'Example: save'),
+			$tool('example_home', [
+				'ui' => ['resourceUri' => self::MARKED_URI], ViewTools::SCOPES_META_KEY => ['example.read'],
+				ViewTools::EFFECT_META_KEY => 'read', ViewTools::LAUNCH_META_KEY => $launch,
+			], true),
+			$tool('example_ping', $marked('example.read', 'read'), true),
+		], self::MARKED_URI);
+	}
 
 	private Client&MockObject $client;
 	private RedactionProposals $proposals;
@@ -113,6 +142,7 @@ final class McpAppControllerTest extends TestCase {
 				self::URI => $this->documentTools,
 				ViewTools::RECORD_VIEWER_URI => self::RECORD_TOOLS,
 				self::NAV_URI => self::NAV_TOOLS,
+				self::MARKED_URI => self::markedViewTools(),
 				default => [],
 			},
 		);
@@ -343,6 +373,36 @@ final class McpAppControllerTest extends TestCase {
 		$this->controller->callTool('', [], self::NAV_URI, false, true);
 
 		$this->assertSame([['example_open_echo', []]], $this->calls);
+	}
+
+	/** A view calls a tool marked for it with that tool's own scopes. */
+	public function testAViewCallsAToolMarkedForIt(): void {
+		$response = $this->controller->callTool('example_ping', [], self::MARKED_URI);
+
+		$this->assertSame(Http::STATUS_OK, $response->getStatus());
+		$this->assertSame(['example.read'], $this->minted);
+		$this->assertSame([['example_ping', []]], $this->calls);
+	}
+
+	/** A marked write waits for the host's confirmation, as a bound one does. */
+	public function testAMarkedWriteWaitsForTheHostsConfirmation(): void {
+		$response = $this->controller->callTool('example_save', [], self::MARKED_URI);
+
+		$this->assertSame(Http::STATUS_CONFLICT, $response->getStatus());
+		$this->assertTrue($response->getData()['confirm']);
+		$this->assertSame('Example: save', $response->getData()['title']);
+		$this->assertSame([], $this->calls);
+	}
+
+	/**
+	 * The launch is the bound tool, never a marked one that publishes a launch,
+	 * and it is minted with the scopes of the marked tools too.
+	 */
+	public function testTheLaunchIsTheBoundToolWithTheMarkedToolsScopes(): void {
+		$this->controller->callTool('example_save', [], self::MARKED_URI, false, true);
+
+		$this->assertSame([['example_home', []]], $this->calls);
+		$this->assertSame(['example.read example.write'], $this->minted);
 	}
 
 	/** A file id the page sends is checked even when the tool does not list one. */
