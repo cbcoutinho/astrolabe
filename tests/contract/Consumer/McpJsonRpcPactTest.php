@@ -26,7 +26,7 @@ use Psr\Log\NullLogger;
  * ADR-043 §5 and §9A; Deck board 11 card #1769).
  *
  * Astrolabe's real McpClientFactory and the mcp/sdk client drive the mock, so
- * the pact holds the requests astrolabe actually sends: the handshake, then
+ * the pact holds the requests astrolabe actually sends: `server/discover`, then
  * `tools/list` (read by ViewTools to choose a viewer from argument names) and
  * `tools/call open_document` (whose `structuredContent.focus_chunk` drives the
  * stale-passage notice).
@@ -42,6 +42,8 @@ use Psr\Log\NullLogger;
  */
 final class McpJsonRpcPactTest extends TestCase {
 	private const VIEWER = 'ui://nextcloud-mcp/document-viewer.html';
+	/** Pinned on purpose: McpClientFactory pins this revision, and moving to another one changes this pact. */
+	private const PROTOCOL = '2026-07-28';
 	private const FILE_ID = 4242;
 	private const NOTE_ID = 77;
 
@@ -64,14 +66,30 @@ final class McpJsonRpcPactTest extends TestCase {
 		return $config;
 	}
 
-	/** A JSON-RPC POST to /mcp with the given body. */
-	private function post(array $body): ConsumerRequest {
-		return (new ConsumerRequest())
+	/**
+	 * A JSON-RPC request to /mcp. From 2026-07-28 on there is no session: every
+	 * request carries the protocol version, the client and its capabilities.
+	 */
+	private function rpc(int $id, string $method, array $params = []): ConsumerRequest {
+		$request = (new ConsumerRequest())
 			->setMethod('POST')
 			->setPath('/mcp')
 			->addHeader('Authorization', $this->m->regex('Bearer test-token', '^Bearer \S+$'))
 			->addHeader('Content-Type', 'application/json')
-			->setBody($body);
+			->addHeader('MCP-Protocol-Version', self::PROTOCOL)
+			->addHeader('Mcp-Method', $method)
+			->setBody([
+				'jsonrpc' => '2.0',
+				'id' => $this->m->integer($id),
+				'method' => $method,
+				'params' => $params + ['_meta' => [
+					'io.modelcontextprotocol/protocolVersion' => self::PROTOCOL,
+					// The MCP Apps extension: without it the server offers no app tools.
+					'io.modelcontextprotocol/clientCapabilities' => ['extensions' => ['io.modelcontextprotocol/ui' => ['mimeTypes' => ['text/html;profile=mcp-app']]]],
+					'io.modelcontextprotocol/clientInfo' => $this->m->like(['name' => 'Astrolabe', 'version' => '0.0.0', 'description' => 'Nextcloud Astrolabe']),
+				]],
+			]);
+		return isset($params['name']) ? $request->addHeader('Mcp-Name', $params['name']) : $request;
 	}
 
 	private function json(array $body): ProviderResponse {
@@ -82,41 +100,21 @@ final class McpJsonRpcPactTest extends TestCase {
 	}
 
 	/**
-	 * The handshake every connection makes: initialize, then the initialized
-	 * notification. The server is stateless, so it sends no Mcp-Session-Id and
-	 * the client opens no listen stream or session DELETE.
+	 * How every connection starts: astrolabe asks which versions the server
+	 * speaks. There is no session to open, so nothing else precedes the call.
 	 */
-	private function handshake(InteractionBuilder $builder): void {
+	private function discover(InteractionBuilder $builder): void {
 		$builder
-			->uponReceiving('an MCP initialize request from astrolabe')
-			->with($this->post([
-				'jsonrpc' => '2.0',
-				'id' => $this->m->integer(1),
-				'method' => 'initialize',
-				'params' => [
-					// Pinned on purpose: McpClientFactory pins this revision, and moving
-					// to another one changes this pact.
-					'protocolVersion' => '2025-11-25',
-					// The MCP Apps extension: without it the server offers no app tools.
-					'capabilities' => ['extensions' => ['io.modelcontextprotocol/ui' => ['mimeTypes' => ['text/html;profile=mcp-app']]]],
-					'clientInfo' => $this->m->like(['name' => 'Astrolabe', 'version' => '0.0.0', 'description' => 'Nextcloud Astrolabe']),
-				],
-			]))
+			->uponReceiving('an MCP server/discover request from astrolabe')
+			->with($this->rpc(1, 'server/discover'))
 			->willRespondWith($this->json([
 				'jsonrpc' => '2.0',
 				'id' => $this->m->integer(1),
 				'result' => [
-					'protocolVersion' => '2025-11-25',
+					'supportedVersions' => $this->m->arrayContaining([self::PROTOCOL]),
 					'capabilities' => ['tools' => $this->m->like(new \stdClass())],
-					'serverInfo' => $this->m->like(['name' => 'Nextcloud MCP', 'version' => '0.0.0']),
 				],
 			]), false);
-
-		$builder->newInteraction();
-		$builder
-			->uponReceiving('the MCP initialized notification from astrolabe')
-			->with($this->post(['jsonrpc' => '2.0', 'method' => 'notifications/initialized']))
-			->willRespondWith((new ProviderResponse())->setStatus(202), false);
 
 		$builder->newInteraction();
 	}
@@ -157,11 +155,11 @@ final class McpJsonRpcPactTest extends TestCase {
 	public function testToolsListNamesTheViewerToolsAndTheirArguments(): void {
 		$config = $this->config();
 		$builder = new InteractionBuilder($config);
-		$this->handshake($builder);
+		$this->discover($builder);
 		$builder
 			->given('the document viewer tools are listed')
 			->uponReceiving('a tools/list request from astrolabe')
-			->with($this->post(['jsonrpc' => '2.0', 'id' => $this->m->integer(2), 'method' => 'tools/list']))
+			->with($this->rpc(2, 'tools/list'))
 			->willRespondWith($this->json([
 				'jsonrpc' => '2.0',
 				'id' => $this->m->integer(2),
@@ -208,18 +206,13 @@ final class McpJsonRpcPactTest extends TestCase {
 	private function launch(string $state, string $description, string $tool, array $arguments, array $structuredContent): array {
 		$config = $this->config();
 		$builder = new InteractionBuilder($config);
-		$this->handshake($builder);
+		$this->discover($builder);
 		$builder
 			->given($state)
 			->uponReceiving($description)
-			->with($this->post([
-				'jsonrpc' => '2.0',
-				'id' => $this->m->integer(2),
-				'method' => 'tools/call',
-				// The tool name is exact; the arguments are recorded with their real
-				// values, which the provider states are written against.
-				'params' => ['name' => $tool, 'arguments' => $this->m->like($arguments)],
-			]))
+			// The tool name is exact; the arguments are recorded with their real
+			// values, which the provider states are written against.
+			->with($this->rpc(2, 'tools/call', ['name' => $tool, 'arguments' => $this->m->like($arguments)]))
 			->willRespondWith($this->json([
 				'jsonrpc' => '2.0',
 				'id' => $this->m->integer(2),
@@ -274,11 +267,11 @@ final class McpJsonRpcPactTest extends TestCase {
 	public function testToolsListNamesTheRecordViewerTool(): void {
 		$config = $this->config();
 		$builder = new InteractionBuilder($config);
-		$this->handshake($builder);
+		$this->discover($builder);
 		$builder
 			->given('the record viewer tools are listed')
 			->uponReceiving('a tools/list request from astrolabe for the record viewer')
-			->with($this->post(['jsonrpc' => '2.0', 'id' => $this->m->integer(2), 'method' => 'tools/list']))
+			->with($this->rpc(2, 'tools/list'))
 			->willRespondWith($this->json([
 				'jsonrpc' => '2.0',
 				'id' => $this->m->integer(2),
