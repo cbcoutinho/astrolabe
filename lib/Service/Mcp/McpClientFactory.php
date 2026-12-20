@@ -164,10 +164,10 @@ class McpClientFactory {
 			->setInitTimeout(self::INIT_TIMEOUT)
 			->setRequestTimeout(self::REQUEST_TIMEOUT)
 			->setLogger($this->logger)
-			// mcp/sdk 0.9 defaults to 2026-07-28 and probes `server/discover` before
-			// falling back. Pin the revision the server speaks today: one round trip,
-			// deterministic. Drop this once the server adopts the 2026-07-28 spec.
-			->setProtocolVersion(ProtocolVersion::V2025_11_25);
+			// Pinned so that an SDK update cannot move the wire format unnoticed. A
+			// server that does not speak it is reached through the SDK's fallback,
+			// the 2025-11-25 `initialize` handshake, at the cost of one round trip.
+			->setProtocolVersion(ProtocolVersion::V2026_07_28);
 		if ($apps) {
 			// MCP Apps host (POC): without it the server's client_supports_apps() is false.
 			$client->enableExtension(new \Mcp\Schema\Extension\Apps\McpApps());
