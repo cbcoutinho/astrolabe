@@ -42,8 +42,6 @@ final class ConfirmationGate implements ElicitationCallbackInterface {
 	/** @var array{message: string, schema: array<string, mixed>, digest: string}|null */
 	private ?array $question = null;
 	private bool $refused = false;
-	/** @psalm-suppress UnusedProperty — read through accepted(), which the unit tests call. */
-	private bool $accepted = false;
 
 	/**
 	 * Prepare for one `callTool()`. Every answer this gate gives belongs to
@@ -58,7 +56,6 @@ final class ConfirmationGate implements ElicitationCallbackInterface {
 		$this->asked = 0;
 		$this->question = null;
 		$this->refused = false;
-		$this->accepted = false;
 	}
 
 	/**
@@ -74,15 +71,6 @@ final class ConfirmationGate implements ElicitationCallbackInterface {
 	/** Whether the last call asked for input this gate cannot collect. */
 	public function refused(): bool {
 		return $this->refused;
-	}
-
-	/**
-	 * Whether the last call's question was accepted.
-	 *
-	 * @psalm-suppress PossiblyUnusedMethod — called by the unit tests.
-	 */
-	public function accepted(): bool {
-		return $this->accepted;
 	}
 
 	#[\Override]
@@ -119,7 +107,6 @@ final class ConfirmationGate implements ElicitationCallbackInterface {
 		$digest = self::digest($message, $schema);
 		if ($this->expectedDigest !== null && hash_equals($this->expectedDigest, $digest)) {
 			$this->expectedDigest = null;
-			$this->accepted = true;
 			// No content for a form without fields: accepting the question is
 			// the yes. An empty PHP array would go out as a JSON list, which is
 			// not an object a server can read as form content.

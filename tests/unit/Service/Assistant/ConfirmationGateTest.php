@@ -41,7 +41,6 @@ final class ConfirmationGateTest extends TestCase {
 		$this->assertNull($answer->content);
 		$this->assertSame(self::MESSAGE, $gate->question()['message'] ?? null);
 		$this->assertSame(self::digestOf(), $gate->question()['digest'] ?? null);
-		$this->assertFalse($gate->accepted());
 		$this->assertFalse($gate->refused());
 	}
 
@@ -53,8 +52,8 @@ final class ConfirmationGateTest extends TestCase {
 
 		$this->assertSame(ElicitAction::Accept, $answer->action);
 		$this->assertSame(['confirm' => true], $answer->content);
-		$this->assertTrue($gate->accepted());
-		$this->assertNull($gate->question());
+		$this->assertNull($gate->question(), 'an accepted question is not recorded as pending');
+		$this->assertFalse($gate->refused());
 	}
 
 	/**
@@ -83,7 +82,7 @@ final class ConfirmationGateTest extends TestCase {
 		$answer = $gate(self::request(self::CHANGED_MESSAGE));
 
 		$this->assertSame(ElicitAction::Cancel, $answer->action);
-		$this->assertFalse($gate->accepted());
+		$this->assertFalse($gate->refused());
 		$this->assertSame(self::CHANGED_MESSAGE, $gate->question()['message'] ?? null);
 		$this->assertNotSame(self::digestOf(), $gate->question()['digest'] ?? null);
 	}

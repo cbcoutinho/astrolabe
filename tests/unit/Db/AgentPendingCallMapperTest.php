@@ -12,9 +12,9 @@ use PHPUnit\Framework\TestCase;
 /**
  * The single-use policy of a pending confirmation.
  *
- * There is no DB-backed test tier, so the two statements behind consume() are
- * substituted by an in-memory table. Its lookup deliberately matches on the
- * token alone, so that the user check in consume() itself is what is tested.
+ * There is no DB-backed test tier, so the statements behind consume() are
+ * substituted by the in-memory table of {@see InMemoryAgentPendingCallMapper};
+ * consume() itself runs as written.
  */
 final class AgentPendingCallMapperTest extends TestCase {
 	private const NOW = 1_800_000_000;
@@ -34,38 +34,12 @@ final class AgentPendingCallMapperTest extends TestCase {
 	/**
 	 * @param list<AgentPendingCall> $rows
 	 */
-	private function mapper(array $rows): AgentPendingCallMapper {
-		return new class($this->createMock(IDBConnection::class), $rows) extends AgentPendingCallMapper {
-			/** @var list<AgentPendingCall> */
-			public array $rows = [];
-
-			/** @param list<AgentPendingCall> $rows */
-			public function __construct(IDBConnection $db, array $rows) {
-				parent::__construct($db);
-				$this->rows = $rows;
-			}
-
-			#[\Override]
-			protected function findFor(string $userId, string $token): ?AgentPendingCall {
-				foreach ($this->rows as $row) {
-					if ($row->getToken() === $token) {
-						return $row;
-					}
-				}
-				return null;
-			}
-
-			#[\Override]
-			protected function deleteRow(AgentPendingCall $pending): int {
-				foreach ($this->rows as $i => $row) {
-					if ($row->getId() === $pending->getId()) {
-						unset($this->rows[$i]);
-						return 1;
-					}
-				}
-				return 0;
-			}
-		};
+	private function mapper(array $rows): InMemoryAgentPendingCallMapper {
+		$mapper = new InMemoryAgentPendingCallMapper($this->createMock(IDBConnection::class));
+		foreach ($rows as $row) {
+			$mapper->rows[(int)$row->getId()] = $row;
+		}
+		return $mapper;
 	}
 
 	public function testTheOwnerConsumesItOnce(): void {
