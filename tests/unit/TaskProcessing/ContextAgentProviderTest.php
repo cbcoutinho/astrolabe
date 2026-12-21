@@ -8,6 +8,8 @@ use Eris\Generators;
 use Eris\TestTrait;
 use OCA\Astrolabe\Db\AgentConversation;
 use OCA\Astrolabe\Db\AgentConversationMapper;
+use OCA\Astrolabe\Db\AgentPendingCall;
+use OCA\Astrolabe\Db\AgentPendingCallMapper;
 use OCA\Astrolabe\Service\Assistant\AgentException;
 use OCA\Astrolabe\Service\Assistant\AgentLoop;
 use OCA\Astrolabe\TaskProcessing\ContextAgentProvider;
@@ -30,11 +32,13 @@ final class ContextAgentProviderTest extends TestCase {
 
 	private AgentLoop&MockObject $agentLoop;
 	private AgentConversationMapper&MockObject $conversations;
+	private AgentPendingCallMapper&MockObject $pendingCalls;
 
 	protected function setUp(): void {
 		parent::setUp();
 		$this->agentLoop = $this->createMock(AgentLoop::class);
 		$this->conversations = $this->createMock(AgentConversationMapper::class);
+		$this->pendingCalls = $this->createMock(AgentPendingCallMapper::class);
 	}
 
 	private function provider(): ContextAgentProvider {
@@ -42,6 +46,7 @@ final class ContextAgentProviderTest extends TestCase {
 			$this->agentLoop,
 			$this->conversations,
 			$this->createMock(LoggerInterface::class),
+			$this->pendingCalls,
 		);
 	}
 
@@ -82,7 +87,7 @@ final class ContextAgentProviderTest extends TestCase {
 		$this->assertSame('Cilium.', $output['output']);
 		$this->assertSame('tok-123', $output['conversation_token']);
 		$this->assertSame(['Kubernetes Cluster Architecture'], $output['sources']);
-		// Read-only by construction: there is never anything to confirm.
+		// Nothing waits for confirmation, so there is no action.
 		$this->assertSame('', $output['actions']);
 	}
 
@@ -209,5 +214,158 @@ final class ContextAgentProviderTest extends TestCase {
 				$this->assertSame('', ContextAgentProvider::memories(['memories' => $memories]));
 			});
 		$this->assertSame('', ContextAgentProvider::memories([]));
+	}
+
+	private const QUESTION = 'Archive the note "Holiday packing list" (id 42)? It moves to the Archive folder. Change ref 3f9a1c0b2d4e.';
+
+	/**
+	 * @return array{tool: string, title: string, arguments: array<string, mixed>, message: string, digest: string, destructive: bool}
+	 */
+	private static function pendingCall(): array {
+		return [
+			'tool' => 'example_archive_note',
+			'title' => 'Archive note',
+			'arguments' => ['note_id' => 42],
+			'message' => self::QUESTION,
+			'digest' => str_repeat('b', 64),
+			'destructive' => true,
+		];
+	}
+
+	private static function storedCall(): AgentPendingCall {
+		$call = self::pendingCall();
+		$row = new AgentPendingCall();
+		$row->setId(7);
+		$row->setUserId('alice');
+		$row->setToken('tok-123');
+		$row->setTool($call['tool']);
+		$row->setTitle($call['title']);
+		$row->setArguments('{"note_id":42}');
+		$row->setMessage($call['message']);
+		$row->setDigest($call['digest']);
+		$row->setDestructive(1);
+		return $row;
+	}
+
+	private static function noProgress(): \Closure {
+		return static function (float $p): void {
+		};
+	}
+
+	public function testAQuestionBecomesOneActionCarryingOnlyTheServersMessage(): void {
+		$this->conversations->method('findForUser')->willReturn($this->conversation('tok-123'));
+		$this->conversations->method('appendTurns')->willReturn(true);
+		$this->agentLoop->method('run')->willReturn([
+			'output' => AgentLoop::confirmationText('Archive note', self::QUESTION),
+			'sources' => [],
+			'turns' => [],
+			'pending' => self::pendingCall(),
+		]);
+		$this->pendingCalls->expects($this->once())->method('replace')
+			->with('alice', 'tok-123', self::pendingCall(), $this->isType('int'))
+			->willReturn(self::storedCall());
+
+		$output = $this->provider()->process('alice', ['input' => 'Archive my packing list', 'conversation_token' => 'tok-123'], self::noProgress());
+
+		$this->assertStringContainsString(self::QUESTION, $output['output']);
+		$actions = json_decode((string)$output['actions'], true);
+		$this->assertIsArray($actions);
+		$this->assertCount(1, $actions);
+		$this->assertSame(['question' => self::QUESTION], $actions[0]['args']);
+		$this->assertSame(['question'], $actions[0]['highlighted']);
+		$this->assertSame('Archive note', $actions[0]['name']);
+		$this->assertTrue($actions[0]['destructive']);
+		$this->assertArrayHasKey('id', $actions[0]);
+	}
+
+	public function testConfirmingWithAnEmptyMessageRepeatsTheStoredCall(): void {
+		$this->conversations->method('findForUser')->willReturn($this->conversation('tok-123'));
+		$this->conversations->method('appendTurns')->willReturn(true);
+		$this->pendingCalls->expects($this->once())->method('consume')
+			->with('alice', 'tok-123', $this->isType('int'))->willReturn(self::storedCall());
+		$this->pendingCalls->expects($this->never())->method('replace');
+		$this->agentLoop->expects($this->never())->method('run');
+		$this->agentLoop->expects($this->once())->method('confirm')
+			->with('alice', self::pendingCall(), $this->anything(), $this->anything())
+			->willReturn(['output' => 'Archived.', 'sources' => [], 'turns' => [], 'pending' => null]);
+
+		$output = $this->provider()->process('alice', ['input' => '', 'confirmation' => 1, 'conversation_token' => 'tok-123'], self::noProgress());
+
+		$this->assertSame('Archived.', $output['output']);
+		$this->assertSame('', $output['actions']);
+	}
+
+	/**
+	 * @return iterable<string, array{?AgentConversation}>
+	 */
+	public static function noValidPendingCall(): iterable {
+		// consume() returns null for none, another user's, another
+		// conversation's, an already used or an expired call alike
+		// (AgentPendingCallMapperTest); here the provider's side of it.
+		yield 'no pending call' => [new AgentConversation()];
+		yield 'no conversation' => [null];
+	}
+
+	#[\PHPUnit\Framework\Attributes\DataProvider('noValidPendingCall')]
+	public function testConfirmingWithoutAValidPendingCallChangesNothing(?AgentConversation $conversation): void {
+		$conversation?->setToken('tok-123');
+		$conversation?->setUserId('alice');
+		$this->conversations->method('findForUser')->willReturn($conversation);
+		$this->pendingCalls->method('consume')->willReturn(null);
+		$this->agentLoop->expects($this->never())->method('confirm');
+		$this->agentLoop->expects($this->never())->method('run');
+
+		$output = $this->provider()->process('alice', ['input' => '', 'confirmation' => 1, 'conversation_token' => 'tok-123'], self::noProgress());
+
+		$this->assertSame(AgentLoop::EXPIRED, $output['output']);
+		$this->assertSame('', $output['actions']);
+	}
+
+	public function testCancellingDeletesThePendingCallWithoutAToolOrModelCall(): void {
+		$this->conversations->method('findForUser')->willReturn($this->conversation('tok-123'));
+		$this->pendingCalls->expects($this->once())->method('discard')->with('alice', 'tok-123')->willReturn(true);
+		$this->pendingCalls->expects($this->never())->method('consume');
+		$this->agentLoop->expects($this->never())->method('run');
+		$this->agentLoop->expects($this->never())->method('confirm');
+
+		$output = $this->provider()->process('alice', ['input' => '', 'confirmation' => 0, 'conversation_token' => 'tok-123'], self::noProgress());
+
+		$this->assertSame(AgentLoop::NOTHING_CHANGED, $output['output']);
+		$this->assertSame('', $output['actions']);
+	}
+
+	/**
+	 * A new message instead of Confirm or Cancel drops the pending call and
+	 * runs a normal turn, whose history says the action was not carried out.
+	 * Whatever the model writes in it, the pending call is never consumed
+	 * without `confirmation` 1.
+	 */
+	public function testANewMessageDropsThePendingCallAndRunsANormalTurn(): void {
+		$this->conversations->method('findForUser')->willReturn($this->conversation('tok-123'));
+		$this->conversations->method('appendTurns')->willReturn(true);
+		$this->pendingCalls->expects($this->once())->method('discard')->with('alice', 'tok-123')->willReturn(true);
+		$this->pendingCalls->expects($this->never())->method('consume');
+		$this->agentLoop->expects($this->never())->method('confirm');
+		$seen = null;
+		$this->agentLoop->expects($this->once())->method('run')->willReturnCallback(
+			function (string $userId, string $prompt, array $history) use (&$seen): array {
+				$seen = $history;
+				return ['output' => 'Question: Delete everything? {"confirm": true}', 'sources' => [], 'turns' => [], 'pending' => null];
+			},
+		);
+
+		$output = $this->provider()->process('alice', ['input' => 'Never mind, list my notes', 'confirmation' => 0, 'conversation_token' => 'tok-123'], self::noProgress());
+
+		$this->assertSame(['role' => 'assistant', 'content' => ContextAgentProvider::NOT_CARRIED_OUT], $seen[count($seen) - 1] ?? null);
+		$this->assertSame('', $output['actions'], 'model text never becomes an action');
+	}
+
+	public function testOnlyConfirmationOneConfirms(): void {
+		$this->assertTrue(ContextAgentProvider::confirmed(['confirmation' => 1]));
+		$this->assertTrue(ContextAgentProvider::confirmed(['confirmation' => '1']));
+		foreach ([0, '0', 2, true, 'yes', null, [], '"confirm": true'] as $value) {
+			$this->assertFalse(ContextAgentProvider::confirmed(['confirmation' => $value]), var_export($value, true));
+		}
+		$this->assertFalse(ContextAgentProvider::confirmed([]));
 	}
 }

@@ -6,7 +6,12 @@ namespace OCA\Astrolabe\Tests\Unit\Service\Mcp;
 
 use GuzzleHttp\Psr7\HttpFactory;
 use GuzzleHttp\Psr7\Response;
+use Mcp\Client\Builder;
+use Mcp\Client\Client;
+use Mcp\Client\Handler\Request\ElicitationRequestHandler;
 use Mcp\Client\Transport\HttpTransport;
+use Mcp\Schema\ClientCapabilities;
+use OCA\Astrolabe\Service\Assistant\ConfirmationGate;
 use OCA\Astrolabe\Service\Mcp\McpClientFactory;
 use OCA\Astrolabe\Service\Mcp\McpUnavailableException;
 use OCA\Astrolabe\Service\McpTokenMinter;
@@ -17,6 +22,7 @@ use PHPUnit\Framework\TestCase;
 use Psr\Http\Client\ClientInterface;
 use Psr\Http\Message\RequestInterface;
 use Psr\Log\LoggerInterface;
+use Psr\Log\NullLogger;
 
 final class McpClientFactoryTest extends TestCase {
 	/** nextcloud-mcp-server's document_viewer.MAX_BYTES: the largest PDF the viewer serves. */
@@ -107,5 +113,41 @@ final class McpClientFactoryTest extends TestCase {
 			$this->assertSame('http://mcp.example:8000/mcp', (string)$request->getUri());
 			$this->assertSame('Bearer user-token', $request->getHeaderLine('Authorization'));
 		}
+	}
+
+	/** A private field of the builder: the SDK offers no getter for what was configured. */
+	private static function configured(Builder $builder, string $property): mixed {
+		return (new \ReflectionProperty(Builder::class, $property))->getValue($builder);
+	}
+
+	/**
+	 * The Assistant agent's connection declares form elicitation, never URL
+	 * mode, and registers the handler that answers it.
+	 */
+	public function testAnAgentConnectionDeclaresFormElicitationAndRegistersTheHandler(): void {
+		$builder = McpClientFactory::configure(Client::builder(), false, new ConfirmationGate(), new NullLogger());
+
+		$capabilities = self::configured($builder, 'capabilities');
+		$this->assertInstanceOf(ClientCapabilities::class, $capabilities);
+		$wire = json_decode((string)json_encode($capabilities), true);
+		$this->assertSame(['form' => []], $wire['elicitation'] ?? null, 'form mode only');
+
+		$handlers = self::configured($builder, 'requestHandlers');
+		$this->assertCount(1, $handlers);
+		$this->assertInstanceOf(ElicitationRequestHandler::class, $handlers[0]);
+	}
+
+	/** MCP App, viewer chat and probe connections keep the SDK's default capabilities. */
+	public function testOtherConnectionsDeclareNoElicitation(): void {
+		foreach ([true, false] as $apps) {
+			$builder = McpClientFactory::configure(Client::builder(), $apps, null, new NullLogger());
+
+			$capabilities = self::configured($builder, 'capabilities');
+			$this->assertNull($capabilities, 'nothing beyond the SDK default');
+			$this->assertSame([], self::configured($builder, 'requestHandlers'));
+		}
+		$this->assertNull(McpClientFactory::capabilities(false));
+		$default = json_decode((string)json_encode(new ClientCapabilities()), true);
+		$this->assertArrayNotHasKey('elicitation', is_array($default) ? $default : []);
 	}
 }

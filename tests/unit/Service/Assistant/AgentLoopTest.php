@@ -9,6 +9,7 @@ use Mcp\Schema\Content\TextContent;
 use Mcp\Schema\Result\CallToolResult;
 use Mcp\Schema\Result\ListToolsResult;
 use Mcp\Schema\Tool;
+use Mcp\Schema\ToolAnnotations;
 use OCA\Astrolabe\Service\Assistant\AgentException;
 use OCA\Astrolabe\Service\Assistant\AgentLoop;
 use OCA\Astrolabe\Service\Mcp\McpClientFactory;
@@ -146,7 +147,9 @@ final class AgentLoopTest extends TestCase {
 				null,
 				['type' => 'object', 'properties' => ['query' => ['type' => 'string']]],
 				$description,
-				null,
+				// Read-only, as the server's core read tools are: the loop offers a
+				// tool without annotations to nobody.
+				new ToolAnnotations(readOnlyHint: true),
 			),
 			$names,
 		);

@@ -556,7 +556,7 @@ class AgentLoop {
 	 */
 	private function repeat(Client $client, ?Client $testClient, ConfirmationGate $gate, CitationCollector $citations, string $userId, array $pending, array $history, string $memories): array {
 		$prompt = sprintf('(Confirmed: %s)', $pending['title']);
-		$this->toolCatalogue($client, $testClient, false);
+		$this->toolCatalogue($client, $testClient, true);
 		if (($this->offered[$pending['tool']]['kind'] ?? null) !== self::KIND_CONFIRMABLE) {
 			// No longer listed, or no longer guarded by the server: either way not
 			// something this confirmation covers.
