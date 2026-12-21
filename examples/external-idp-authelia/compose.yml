@@ -128,7 +128,7 @@ services:
 
   # ── The MCP server ───────────────────────────────────────────────────────
   mcp:
-    image: ghcr.io/cbcoutinho/nextcloud-mcp-server:0.271.0@sha256:5a37d1812d6c7d3fe65485fd25365de61978868d731585a35da1e2aa4cbe1350
+    image: ghcr.io/cbcoutinho/nextcloud-mcp-server:0.274.3@sha256:1242633b322c55cd4b74cf06f11744e79248049ab9203a61d5f0d23a49fee469
     restart: unless-stopped
     # The default entrypoint is wrapped so the example CA is APPENDED to the
     # system trust store rather than replacing it. Pointing SSL_CERT_FILE
