@@ -80,10 +80,10 @@ class Admin implements ISettings {
 	// server filters `tools/list` by these, so this is the real boundary on what
 	// the agent can do — not a UI preference.
 	//
-	// Read-only by default and deliberately so: every tool in this set carries
-	// `readOnlyHint`, which is what lets the loop execute tool calls immediately
-	// without a confirmation round-trip. Adding a write scope here without
-	// implementing that round-trip would let the model change user data unasked.
+	// Read-only by default and deliberately so. With write scopes added, the
+	// agent is still offered only tools the MCP server guards with a
+	// confirmation (asked on the Assistant's Confirm card) and tools that write
+	// only the server's own records; see AgentLoop::classify().
 	public const SETTING_AGENT_SCOPES = 'agent_scopes';
 	public const DEFAULT_AGENT_SCOPES = 'semantic.read files.read notes.read webdav.read calendar.read contacts.read deck.read';
 

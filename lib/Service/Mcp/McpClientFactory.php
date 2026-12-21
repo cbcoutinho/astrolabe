@@ -4,8 +4,12 @@ declare(strict_types=1);
 
 namespace OCA\Astrolabe\Service\Mcp;
 
+use Mcp\Client\Builder;
 use Mcp\Client\Client;
+use Mcp\Client\Handler\Request\ElicitationCallbackInterface;
+use Mcp\Client\Handler\Request\ElicitationRequestHandler;
 use Mcp\Client\Transport\HttpTransport;
+use Mcp\Schema\ClientCapabilities;
 use Mcp\Schema\Enum\ProtocolVersion;
 use OCA\Astrolabe\AppInfo\Application;
 use OCA\Astrolabe\Service\McpTokenMinter;
@@ -130,15 +134,52 @@ class McpClientFactory {
 	}
 
 	/**
+	 * The capabilities and handlers a connection declares.
+	 *
+	 * Public and static so the choice can be tested without a server.
+	 *
+	 * @param ElicitationCallbackInterface|null $elicitation see connect()
+	 */
+	public static function configure(Builder $builder, bool $apps, ?ElicitationCallbackInterface $elicitation, LoggerInterface $logger): Builder {
+		$capabilities = self::capabilities($elicitation !== null);
+		if ($capabilities !== null) {
+			$builder->setCapabilities($capabilities);
+		}
+		if ($elicitation !== null) {
+			$builder->addRequestHandler(new ElicitationRequestHandler($elicitation, $logger));
+		}
+		if ($apps) {
+			// MCP Apps host (POC): without it the server's client_supports_apps() is false.
+			// The builder folds it into the capabilities set above.
+			$builder->enableExtension(new \Mcp\Schema\Extension\Apps\McpApps());
+		}
+		return $builder;
+	}
+
+	/**
+	 * Form elicitation only, never URL mode: the agent answers yes/no questions
+	 * and nothing else. Null keeps the SDK's default capabilities.
+	 */
+	public static function capabilities(bool $elicitation): ?ClientCapabilities {
+		return $elicitation ? new ClientCapabilities(elicitationForm: true) : null;
+	}
+
+	/**
 	 * Connect as the given user. The caller owns the client and must disconnect.
 	 *
 	 * @param string $scopes Space-separated OAuth scopes beyond the defaults. The
 	 *                       server filters the tool catalogue by these, so asking for less genuinely
 	 *                       narrows what the model can do.
 	 *
+	 * @param ElicitationCallbackInterface|null $elicitation Answers the server's
+	 *                       confirmation questions. Only the Assistant agent passes one: the connection
+	 *                       then declares form elicitation, which is what lets the server run a tool it
+	 *                       guards with a confirmation. Every other connection (MCP App host, viewer
+	 *                       chat, `occ astrolabe:mcp-probe`) declares none.
+	 *
 	 * @throws McpUnavailableException
 	 */
-	public function connect(string $userId, string $scopes = '', bool $apps = false): Client {
+	public function connect(string $userId, string $scopes = '', bool $apps = false, ?ElicitationCallbackInterface $elicitation = null): Client {
 		self::bootstrapSdk();
 
 		try {
@@ -159,6 +200,7 @@ class McpClientFactory {
 			$this->endpoint(),
 			['Authorization' => 'Bearer ' . $token],
 			$apps,
+			$elicitation,
 			fn (\Throwable $e): string => 'Astrolabe could not connect to the MCP server. ' . $this->explainFailure($e),
 		);
 	}
@@ -173,10 +215,13 @@ class McpClientFactory {
 	 * server must never travel to it.
 	 *
 	 * @param string $baseUrl The server's base URL; `/mcp` is appended.
+	 * @param ElicitationCallbackInterface|null $elicitation as for connect(): the
+	 *                       agent passes its turn's confirmation gate, so a test server's confirmable
+	 *                       tools are asked and confirmed like the MCP server's.
 	 *
 	 * @throws McpUnavailableException
 	 */
-	public function connectUnauthenticated(string $baseUrl): Client {
+	public function connectUnauthenticated(string $baseUrl, ?ElicitationCallbackInterface $elicitation = null): Client {
 		self::bootstrapSdk();
 
 		$endpoint = rtrim($baseUrl, '/') . '/mcp';
@@ -184,6 +229,7 @@ class McpClientFactory {
 			$endpoint,
 			[],
 			false,
+			$elicitation,
 			static fn (\Throwable $e): string => 'Astrolabe could not connect to the test MCP server at '
 				. $endpoint . ': ' . $e->getMessage(),
 		);
@@ -193,12 +239,13 @@ class McpClientFactory {
 	 * Build the client and connect it over HTTP.
 	 *
 	 * @param array<string, string> $headers
+	 * @param ElicitationCallbackInterface|null $elicitation see connect()
 	 * @param \Closure(\Throwable): string $diagnosis the log line for a failed connect
 	 *
 	 * @throws McpUnavailableException
 	 */
-	private function open(string $endpoint, array $headers, bool $apps, \Closure $diagnosis): Client {
-		$client = Client::builder()
+	private function open(string $endpoint, array $headers, bool $apps, ?ElicitationCallbackInterface $elicitation, \Closure $diagnosis): Client {
+		$client = self::configure(Client::builder(), $apps, $elicitation, $this->logger)
 			->setClientInfo(
 				'Astrolabe',
 				$this->appManager->getAppVersion(Application::APP_ID),
@@ -210,12 +257,8 @@ class McpClientFactory {
 			// Pinned so that an SDK update cannot move the wire format unnoticed. A
 			// server that does not speak it is reached through the SDK's fallback,
 			// the 2025-11-25 `initialize` handshake, at the cost of one round trip.
-			->setProtocolVersion(ProtocolVersion::V2026_07_28);
-		if ($apps) {
-			// MCP Apps host (POC): without it the server's client_supports_apps() is false.
-			$client->enableExtension(new \Mcp\Schema\Extension\Apps\McpApps());
-		}
-		$client = $client->build();
+			->setProtocolVersion(ProtocolVersion::V2026_07_28)
+			->build();
 
 		// The PSR-18 client here is Nextcloud's own (see Application::register),
 		// so MCP traffic inherits its proxy, CA and SSRF handling rather than

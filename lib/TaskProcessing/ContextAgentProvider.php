@@ -5,7 +5,9 @@ declare(strict_types=1);
 namespace OCA\Astrolabe\TaskProcessing;
 
 use OCA\Astrolabe\AppInfo\Application;
+use OCA\Astrolabe\Db\AgentConversation;
 use OCA\Astrolabe\Db\AgentConversationMapper;
+use OCA\Astrolabe\Db\AgentPendingCallMapper;
 use OCA\Astrolabe\Service\Assistant\AgentException;
 use OCA\Astrolabe\Service\Assistant\AgentLoop;
 use OCP\TaskProcessing\EShapeType;
@@ -29,19 +31,31 @@ use Psr\Log\LoggerInterface;
  * `getPreferredProvider()`. Registration is gated on an admin opt-in for exactly
  * that reason: silently rewiring every chat on install would be rude.
  *
- * **Read-only.** The MCP token is minted with read scopes, so `tools/list`
- * offers nothing that writes. `actions` is therefore always empty and
- * `confirmation` is ignored — there is nothing to confirm. Granting write scopes
- * without building that round-trip would let the model change user data unasked.
+ * **Confirmations.** With the default read scopes nothing can change. When an
+ * admin adds write scopes, the agent is offered only tools that the MCP server
+ * guards with a confirmation (and tools that write only the server's own
+ * records); see {@see AgentLoop}. When such a tool asks its question, the turn
+ * ends with the question in `output` and as the one action in `actions`, and
+ * the call waits in {@see AgentPendingCallMapper}: valid once, for this user
+ * and conversation, for 10 minutes. The next turn decides it:
+ *
+ * - `confirmation` 1 consumes it and repeats the call with the stored
+ *   arguments; the model is not asked for them again;
+ * - `confirmation` 0 with an empty message cancels it, with no tool or model call;
+ * - a new message drops it and runs a normal turn.
  *
  * @psalm-suppress UnusedClass — registered as a TaskProcessing provider.
  */
 final class ContextAgentProvider implements ISynchronousProvider {
+	/** What the history says when a new message replaced a pending confirmation. */
+	public const NOT_CARRIED_OUT = '(The action that was waiting for confirmation was not carried out: the user sent a new message instead. Nothing was changed.)';
+
 	/** @psalm-suppress PossiblyUnusedMethod — constructed via DI. */
 	public function __construct(
 		private AgentLoop $agentLoop,
 		private AgentConversationMapper $conversations,
 		private LoggerInterface $logger,
+		private AgentPendingCallMapper $pendingCalls,
 	) {
 	}
 
@@ -197,16 +211,62 @@ final class ContextAgentProvider implements ISynchronousProvider {
 		/** @var mixed $rawPrompt */
 		$rawPrompt = $input['input'] ?? '';
 		$prompt = is_string($rawPrompt) ? trim($rawPrompt) : '';
-		if ($prompt === '') {
-			throw new ProcessingException('The message was empty');
-		}
+		$confirmed = self::confirmed($input);
 
 		/** @var mixed $rawToken */
 		$rawToken = $input['conversation_token'] ?? '';
 		$token = is_string($rawToken) ? $rawToken : '';
 
-		$conversation = $this->conversations->findForUser($token, $userId)
-			?? $this->conversations->start($userId);
+		$conversation = $this->conversations->findForUser($token, $userId);
+
+		// The Assistant's Confirm and Cancel buttons both send an empty message,
+		// with `confirmation` 1 or 0. Only that input consumes a pending call:
+		// nothing the model writes can.
+		if ($confirmed) {
+			$pending = $conversation === null
+				? null
+				: $this->pendingCalls->consume($userId, $conversation->getToken(), time());
+			if ($conversation === null || $pending === null) {
+				return self::reply(AgentLoop::EXPIRED, $conversation?->getToken() ?? $token);
+			}
+			$reportProgress(0.1);
+			try {
+				$result = $this->agentLoop->confirm(
+					$userId,
+					$pending->toCall(),
+					$conversation->getDecodedHistory(),
+					self::memories($input),
+				);
+			} catch (AgentException $e) {
+				throw $this->failed($e);
+			}
+			return $this->finish($userId, $conversation, $result, $reportProgress);
+		}
+
+		if ($prompt === '') {
+			if ($conversation !== null && $this->pendingCalls->discard($userId, $conversation->getToken())) {
+				// Cancel: no tool call, no model call.
+				$this->conversations->appendTurns($conversation, [
+					['role' => 'assistant', 'content' => '(The pending action was cancelled. ' . AgentLoop::NOTHING_CHANGED . ')'],
+				], AgentLoop::MAX_HISTORY_TURNS);
+				return self::reply(AgentLoop::NOTHING_CHANGED, $conversation->getToken());
+			}
+			throw new ProcessingException('The message was empty');
+		}
+
+		$history = [];
+		if ($conversation === null) {
+			$conversation = $this->conversations->start($userId);
+		} else {
+			$history = $conversation->getDecodedHistory();
+			if ($this->pendingCalls->discard($userId, $conversation->getToken())) {
+				// A new message instead of Confirm or Cancel: the earlier action
+				// is dropped, and the model is told so.
+				$note = ['role' => 'assistant', 'content' => self::NOT_CARRIED_OUT];
+				$history[] = $note;
+				$this->conversations->appendTurns($conversation, [$note], AgentLoop::MAX_HISTORY_TURNS);
+			}
+		}
 
 		$reportProgress(0.1);
 
@@ -214,18 +274,69 @@ final class ContextAgentProvider implements ISynchronousProvider {
 			$result = $this->agentLoop->run(
 				$userId,
 				$prompt,
-				$conversation->getDecodedHistory(),
+				$history,
 				self::memories($input),
 			);
 		} catch (AgentException $e) {
-			$this->logger->warning('Astrolabe agent turn failed', [
-				'exception' => $e,
-				'app' => Application::APP_ID,
-			]);
-			throw new ProcessingException($e->getMessage(), 0, $e);
+			throw $this->failed($e);
 		}
 
+		return $this->finish($userId, $conversation, $result, $reportProgress);
+	}
+
+	/**
+	 * Whether this turn is the Assistant's "Confirm those actions".
+	 *
+	 * @param array<string, mixed> $input
+	 */
+	public static function confirmed(array $input): bool {
+		/** @var mixed $raw */
+		$raw = $input['confirmation'] ?? 0;
+		return (is_int($raw) || is_float($raw) || (is_string($raw) && is_numeric($raw))) && (int)$raw === 1;
+	}
+
+	/**
+	 * The Assistant's `actions` for a pending call: one action, carrying only
+	 * the server's question. Older Assistant versions show `name` and `args`
+	 * only, which is enough, because the question is one of the `args`.
+	 *
+	 * @param array{tool: string, title: string, arguments: array<string, mixed>, message: string, digest: string, destructive: bool} $pending
+	 */
+	public static function actions(array $pending): string {
+		return json_encode([[
+			// Not the model's call id: nothing in the card comes from the model.
+			'id' => substr($pending['digest'], 0, 16),
+			'name' => $pending['title'],
+			'args' => ['question' => $pending['message']],
+			'highlighted' => ['question'],
+			'destructive' => $pending['destructive'],
+		]], JSON_THROW_ON_ERROR | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE);
+	}
+
+	/**
+	 * @param array{output: string, sources: list<string>, turns: list<array{role: string, content: string}>, pending?: array{tool: string, title: string, arguments: array<string, mixed>, message: string, digest: string, destructive: bool}|null} $result
+	 * @return array<string, list<string>|string>
+	 */
+	private function finish(string $userId, AgentConversation $conversation, array $result, callable $reportProgress): array {
 		$reportProgress(0.9);
+
+		$actions = '';
+		$pending = $result['pending'] ?? null;
+		if ($pending !== null) {
+			try {
+				$this->pendingCalls->replace($userId, $conversation->getToken(), $pending, time());
+				$actions = self::actions($pending);
+			} catch (\Throwable $e) {
+				// Without a stored call a Confirm could not run, so no card either:
+				// the user is told it can be retried instead.
+				$this->logger->warning('Could not store a pending agent call', [
+					'exception' => $e,
+					'app' => Application::APP_ID,
+				]);
+				$result['output'] = 'This action needs your confirmation, but it could not be prepared. '
+					. AgentLoop::NOTHING_CHANGED . ' Please try again.';
+			}
+		}
 
 		// Guarded against a turn that raced this one on the same token; if it
 		// still cannot be stored, the answer is returned anyway and the cost is
@@ -240,10 +351,31 @@ final class ContextAgentProvider implements ISynchronousProvider {
 			'output' => $result['output'],
 			// Handing the same token back keeps the next turn on this history.
 			'conversation_token' => $conversation->getToken(),
-			// Always empty while the agent is read-only: nothing it can do needs
-			// the user's confirmation.
-			'actions' => '',
+			// A pending confirmation, else empty.
+			'actions' => $actions,
 			'sources' => $result['sources'],
 		];
+	}
+
+	/**
+	 * A reply Astrolabe writes itself, with no tool or model call.
+	 *
+	 * @return array<string, list<string>|string>
+	 */
+	private static function reply(string $output, string $token): array {
+		return [
+			'output' => $output,
+			'conversation_token' => $token,
+			'actions' => '',
+			'sources' => [],
+		];
+	}
+
+	private function failed(AgentException $e): ProcessingException {
+		$this->logger->warning('Astrolabe agent turn failed', [
+			'exception' => $e,
+			'app' => Application::APP_ID,
+		]);
+		return new ProcessingException($e->getMessage(), 0, $e);
 	}
 }
