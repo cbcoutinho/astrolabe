@@ -223,35 +223,11 @@ final class ContextAgentProvider implements ISynchronousProvider {
 		// with `confirmation` 1 or 0. Only that input consumes a pending call:
 		// nothing the model writes can.
 		if ($confirmed) {
-			$pending = $conversation === null
-				? null
-				: $this->pendingCalls->consume($userId, $conversation->getToken(), time());
-			if ($conversation === null || $pending === null) {
-				return self::reply(AgentLoop::EXPIRED, $conversation?->getToken() ?? $token);
-			}
-			$reportProgress(0.1);
-			try {
-				$result = $this->agentLoop->confirm(
-					$userId,
-					$pending->toCall(),
-					$conversation->getDecodedHistory(),
-					self::memories($input),
-				);
-			} catch (AgentException $e) {
-				throw $this->failed($e);
-			}
-			return $this->finish($userId, $conversation, $result, $reportProgress);
+			return $this->confirmTurn($userId, $conversation, $token, $input, $reportProgress);
 		}
 
 		if ($prompt === '') {
-			if ($conversation !== null && $this->pendingCalls->discard($userId, $conversation->getToken())) {
-				// Cancel: no tool call, no model call.
-				$this->conversations->appendTurns($conversation, [
-					['role' => 'assistant', 'content' => '(The pending action was cancelled. ' . AgentLoop::NOTHING_CHANGED . ')'],
-				], AgentLoop::MAX_HISTORY_TURNS);
-				return self::reply(AgentLoop::NOTHING_CHANGED, $conversation->getToken());
-			}
-			throw new ProcessingException('The message was empty');
+			return $this->cancelTurn($userId, $conversation);
 		}
 
 		$history = [];
@@ -282,6 +258,51 @@ final class ContextAgentProvider implements ISynchronousProvider {
 		}
 
 		return $this->finish($userId, $conversation, $result, $reportProgress);
+	}
+
+	/**
+	 * "Confirm those actions": consume the pending call and repeat it.
+	 *
+	 * @param array<string, mixed> $input
+	 * @return array<string, list<string>|string>
+	 * @throws ProcessingException
+	 */
+	private function confirmTurn(string $userId, ?AgentConversation $conversation, string $token, array $input, callable $reportProgress): array {
+		$pending = $conversation === null
+			? null
+			: $this->pendingCalls->consume($userId, $conversation->getToken(), time());
+		if ($conversation === null || $pending === null) {
+			return self::reply(AgentLoop::EXPIRED, $conversation?->getToken() ?? $token);
+		}
+		$reportProgress(0.1);
+		try {
+			$result = $this->agentLoop->confirm(
+				$userId,
+				$pending->toCall(),
+				$conversation->getDecodedHistory(),
+				self::memories($input),
+			);
+		} catch (AgentException $e) {
+			throw $this->failed($e);
+		}
+		return $this->finish($userId, $conversation, $result, $reportProgress);
+	}
+
+	/**
+	 * An empty message without `confirmation` 1: Cancel when a call is
+	 * pending (no tool call, no model call), else refused.
+	 *
+	 * @return array<string, list<string>|string>
+	 * @throws ProcessingException
+	 */
+	private function cancelTurn(string $userId, ?AgentConversation $conversation): array {
+		if ($conversation === null || !$this->pendingCalls->discard($userId, $conversation->getToken())) {
+			throw new ProcessingException('The message was empty');
+		}
+		$this->conversations->appendTurns($conversation, [
+			['role' => 'assistant', 'content' => '(The pending action was cancelled. ' . AgentLoop::NOTHING_CHANGED . ')'],
+		], AgentLoop::MAX_HISTORY_TURNS);
+		return self::reply(AgentLoop::NOTHING_CHANGED, $conversation->getToken());
 	}
 
 	/**

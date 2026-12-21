@@ -36,9 +36,13 @@ final class AgentPendingCallMapperTest extends TestCase {
 	 */
 	private function mapper(array $rows): AgentPendingCallMapper {
 		return new class($this->createMock(IDBConnection::class), $rows) extends AgentPendingCallMapper {
+			/** @var list<AgentPendingCall> */
+			public array $rows = [];
+
 			/** @param list<AgentPendingCall> $rows */
-			public function __construct(IDBConnection $db, public array $rows) {
+			public function __construct(IDBConnection $db, array $rows) {
 				parent::__construct($db);
+				$this->rows = $rows;
 			}
 
 			#[\Override]
@@ -79,7 +83,10 @@ final class AgentPendingCallMapperTest extends TestCase {
 	public function testAConsumeThatLosesTheDeleteGetsNothing(): void {
 		$row = $this->pending(1, 'alice', 'tok-1', self::NOW + 60);
 		$racing = new class($this->createMock(IDBConnection::class), $row) extends AgentPendingCallMapper {
-			public function __construct(IDBConnection $db, private AgentPendingCall $row) {
+			public function __construct(
+				IDBConnection $db,
+				private AgentPendingCall $row,
+			) {
 				parent::__construct($db);
 			}
 

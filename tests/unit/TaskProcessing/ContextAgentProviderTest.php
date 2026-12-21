@@ -262,8 +262,7 @@ final class ContextAgentProviderTest extends TestCase {
 			'pending' => self::pendingCall(),
 		]);
 		$this->pendingCalls->expects($this->once())->method('replace')
-			->with('alice', 'tok-123', self::pendingCall(), $this->isType('int'))
-			->willReturn(self::storedCall());
+			->with('alice', 'tok-123', self::pendingCall(), $this->isType('int'));
 
 		$output = $this->provider()->process('alice', ['input' => 'Archive my packing list', 'conversation_token' => 'tok-123'], self::noProgress());
 

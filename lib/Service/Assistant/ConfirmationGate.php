@@ -42,6 +42,7 @@ final class ConfirmationGate implements ElicitationCallbackInterface {
 	/** @var array{message: string, schema: array<string, mixed>, digest: string}|null */
 	private ?array $question = null;
 	private bool $refused = false;
+	/** @psalm-suppress UnusedProperty — read through accepted(), which the unit tests call. */
 	private bool $accepted = false;
 
 	/**
@@ -75,7 +76,11 @@ final class ConfirmationGate implements ElicitationCallbackInterface {
 		return $this->refused;
 	}
 
-	/** Whether the last call's question was accepted. */
+	/**
+	 * Whether the last call's question was accepted.
+	 *
+	 * @psalm-suppress PossiblyUnusedMethod — called by the unit tests.
+	 */
 	public function accepted(): bool {
 		return $this->accepted;
 	}
@@ -177,7 +182,7 @@ final class ConfirmationGate implements ElicitationCallbackInterface {
 
 	private static function canonical(mixed $value): mixed {
 		if ($value instanceof \JsonSerializable) {
-			$value = $value->jsonSerialize();
+			return self::canonical($value->jsonSerialize());
 		}
 		if ($value instanceof \stdClass) {
 			$value = (array)$value;

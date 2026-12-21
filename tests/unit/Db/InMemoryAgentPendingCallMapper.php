@@ -34,10 +34,8 @@ final class InMemoryAgentPendingCallMapper extends AgentPendingCallMapper {
 	}
 
 	#[\Override]
-	public function deleteExpired(int $now): int {
-		$before = count($this->rows);
+	public function deleteExpired(int $now): void {
 		$this->rows = array_filter($this->rows, static fn (AgentPendingCall $row): bool => $row->getExpiresAt() > $now);
-		return $before - count($this->rows);
 	}
 
 	#[\Override]

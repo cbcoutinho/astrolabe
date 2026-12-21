@@ -73,8 +73,13 @@ final class ContextAgentConfirmationFlowTest extends TestCase {
 		});
 	}
 
-	/** @return array<string, list<string>|string> the first turn's output */
-	private function ask(ContextAgentProvider $provider): array {
+	/**
+	 * Not named `ask()`: that is the fake server's own method, and a method
+	 * here would override the trait's.
+	 *
+	 * @return array<string, list<string>|string> the first turn's output
+	 */
+	private function firstTurnAsks(ContextAgentProvider $provider): array {
 		$this->modelTurns = [$this->modelCalls([['name' => 'example_archive_note', 'args' => self::ARGS]])];
 		$first = $this->turn($provider, 'Archive my packing list');
 
@@ -87,7 +92,7 @@ final class ContextAgentConfirmationFlowTest extends TestCase {
 
 	public function testAskThenConfirmArchivesOnce(): void {
 		$provider = $this->provider();
-		$this->ask($provider);
+		$this->firstTurnAsks($provider);
 
 		$this->modelTurns = [['output' => 'The note is archived.', 'tool_calls' => '']];
 		$second = $this->turn($provider, '', 1);
@@ -106,7 +111,7 @@ final class ContextAgentConfirmationFlowTest extends TestCase {
 
 	public function testAskThenCancelChangesNothing(): void {
 		$provider = $this->provider();
-		$this->ask($provider);
+		$this->firstTurnAsks($provider);
 		$callsBefore = count($this->calls);
 		$tasksBefore = count($this->tasks);
 

@@ -35,6 +35,7 @@ use OCP\AppFramework\Db\Entity;
  * @method void setExpiresAt(int $expiresAt)
  *
  * @psalm-suppress PossiblyUnusedProperty — read and written by QBMapper via the magic accessors.
+ * @psalm-suppress PropertyNotSetInConstructor — Entity populates via setters.
  */
 final class AgentPendingCall extends Entity {
 	protected string $token = '';

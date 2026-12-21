@@ -146,6 +146,9 @@ class McpClientFactory {
 			$builder->setCapabilities($capabilities);
 		}
 		if ($elicitation !== null) {
+			// The handler is a RequestHandlerInterface<ElicitResult>; the builder's
+			// parameter is typed <mixed>, and Psalm's templates are invariant.
+			/** @psalm-suppress InvalidArgument */
 			$builder->addRequestHandler(new ElicitationRequestHandler($elicitation, $logger));
 		}
 		if ($apps) {
@@ -172,10 +175,10 @@ class McpClientFactory {
 	 *                       narrows what the model can do.
 	 *
 	 * @param ElicitationCallbackInterface|null $elicitation Answers the server's
-	 *                       confirmation questions. Only the Assistant agent passes one: the connection
-	 *                       then declares form elicitation, which is what lets the server run a tool it
-	 *                       guards with a confirmation. Every other connection (MCP App host, viewer
-	 *                       chat, `occ astrolabe:mcp-probe`) declares none.
+	 *                                                       confirmation questions. Only the Assistant agent passes one: the connection
+	 *                                                       then declares form elicitation, which is what lets the server run a tool it
+	 *                                                       guards with a confirmation. Every other connection (MCP App host, viewer
+	 *                                                       chat, `occ astrolabe:mcp-probe`) declares none.
 	 *
 	 * @throws McpUnavailableException
 	 */

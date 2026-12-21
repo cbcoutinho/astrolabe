@@ -37,7 +37,7 @@ class AgentPendingCallMapper extends QBMapper {
 	 *
 	 * @param array{tool: string, title: string, arguments: array<string, mixed>, message: string, digest: string, destructive: bool} $call
 	 */
-	public function replace(string $userId, string $token, array $call, int $now): AgentPendingCall {
+	public function replace(string $userId, string $token, array $call, int $now): void {
 		$this->deleteExpired($now);
 		$this->deleteFor($userId, $token);
 
@@ -57,7 +57,7 @@ class AgentPendingCallMapper extends QBMapper {
 		$pending->setCreatedAt($now);
 		$pending->setExpiresAt($now + self::TTL);
 
-		return $this->insert($pending);
+		$this->insert($pending);
 	}
 
 	/**
@@ -98,12 +98,11 @@ class AgentPendingCallMapper extends QBMapper {
 		return $this->deleteFor($userId, $token) > 0;
 	}
 
-	/** @return int rows removed */
-	public function deleteExpired(int $now): int {
+	public function deleteExpired(int $now): void {
 		$qb = $this->db->getQueryBuilder();
 		$qb->delete($this->getTableName())
 			->where($qb->expr()->lte('expires_at', $qb->createNamedParameter($now, IQueryBuilder::PARAM_INT)));
-		return $qb->executeStatement();
+		$qb->executeStatement();
 	}
 
 	/**
