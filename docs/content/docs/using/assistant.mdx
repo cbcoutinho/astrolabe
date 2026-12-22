@@ -218,13 +218,35 @@ Under **Administration → Astrolabe → Assistant agent**:
 | **Maximum tool rounds per message** | 8 | How many times the assistant may search before it must answer. Each round costs a model call. |
 | **Time limit per message (seconds)** | 120 | Answers with whatever it has once this elapses, and says that it stopped early. Raise it for slower models. |
 
-<Callout title="Read-only by design">
+<Callout title="Changes need your confirmation">
 
-The default scopes are all `*.read`, so the tool catalogue the model sees
-contains **nothing that writes** — the assistant cannot change your content, and
-the "actions" half of the agent contract stays empty. Adding a write scope would
-let it modify data without asking first. Don't, unless you have decided you want
-exactly that.
+The default scopes are all `*.read`, so by default the assistant can only read.
+Write tools are offered only when an administrator adds write scopes, and even
+then Astrolabe offers just two kinds:
+
+- tools the MCP server itself guards with a confirmation (tools that change
+  existing data). These are the **only** tools the assistant can use to change
+  your Nextcloud data;
+- tools that write only the MCP server's own records, never your Nextcloud
+  data. These run without a question.
+
+Every other write tool stays hidden from the assistant, whatever the scopes
+allow.
+
+When a guarded tool wants to make a change, nothing is changed yet. The chat
+shows the **server's own question** on the Assistant's Confirm card:
+
+- **Confirm** runs that exact call once. If the server's question has changed
+  in the meantime, nothing is changed and you are asked again.
+- **Cancel** changes nothing. Sending a new message instead also drops the
+  action.
+- A confirmation is valid **once**, only in the conversation that showed it,
+  and only for **10 minutes**. After that, Confirm says it has expired and
+  changes nothing.
+
+The assistant itself can never answer the question for you. Only your Confirm
+click does. The document viewer's chat has no Confirm card, so it is offered
+read tools only.
 
 </Callout>
 
