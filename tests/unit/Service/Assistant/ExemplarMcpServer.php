@@ -22,6 +22,7 @@ use OCA\Astrolabe\Service\McpApp\RedactionProposals;
 use OCA\Astrolabe\Settings\Admin as AdminSettings;
 use OCP\IAppConfig;
 use OCP\ICacheFactory;
+use OCP\IConfig;
 use OCP\IURLGenerator;
 use OCP\Security\ISecureRandom;
 use OCP\TaskProcessing\IManager;
@@ -89,6 +90,9 @@ trait ExemplarMcpServer {
 		$urlGenerator->method('linkToRoute')->willReturn('/apps/astrolabe/');
 		$urlGenerator->method('getAbsoluteURL')->willReturnCallback(static fn (string $path): string => 'https://cloud.example' . $path);
 
+		$config = $this->createMock(IConfig::class);
+		$config->method('getSystemValue')->willReturnCallback(static fn (string $key, mixed $default = ''): mixed => $default);
+
 		return new AgentLoop(
 			$taskProcessing,
 			$factory,
@@ -96,6 +100,7 @@ trait ExemplarMcpServer {
 			$urlGenerator,
 			$this->createMock(LoggerInterface::class),
 			new RedactionProposals($this->createMock(ICacheFactory::class), $this->createMock(ISecureRandom::class), $this->createMock(LoggerInterface::class)),
+			$config,
 		);
 	}
 

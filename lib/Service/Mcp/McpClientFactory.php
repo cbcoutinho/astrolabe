@@ -219,8 +219,8 @@ class McpClientFactory {
 	 *
 	 * @param string $baseUrl The server's base URL; `/mcp` is appended.
 	 * @param ElicitationCallbackInterface|null $elicitation as for connect(): the
-	 *                       agent passes its turn's confirmation gate, so a test server's confirmable
-	 *                       tools are asked and confirmed like the MCP server's.
+	 *                                                       agent passes its turn's confirmation gate, so a test server's confirmable
+	 *                                                       tools are asked and confirmed like the MCP server's.
 	 *
 	 * @throws McpUnavailableException
 	 */
