@@ -4,7 +4,6 @@ declare(strict_types=1);
 
 namespace OCA\Astrolabe\Service\Assistant;
 
-use Mcp\Client\Handler\Request\ElicitationCallbackInterface;
 use Mcp\Schema\Elicitation\BooleanSchemaDefinition;
 use Mcp\Schema\Elicitation\ElicitationSchema;
 use Mcp\Schema\Enum\ElicitAction;
@@ -32,8 +31,15 @@ use Mcp\Schema\Result\ElicitResult;
  * field, or no fields at all. Anything else (URL mode, other fields, a tool
  * that is not a confirmable write) is declined, and the turn tells the user
  * the assistant cannot collect that input.
+ *
+ * It is a plain invokable on purpose, not an implementation of the SDK's
+ * `ElicitationCallbackInterface`: Astrolabe maps the SDK's classes only when
+ * a connection opens ({@see \OCA\Astrolabe\Service\Mcp\McpClientFactory}),
+ * and the agent builds this gate before that. A class that implements an SDK
+ * interface could not even be declared then. The factory wraps the gate in
+ * the interface once the SDK is loadable.
  */
-final class ConfirmationGate implements ElicitationCallbackInterface {
+final class ConfirmationGate {
 	public const CANNOT_COLLECT = 'This tool asks for input the assistant cannot collect. Nothing was changed.';
 
 	private bool $confirmable = false;
@@ -73,7 +79,6 @@ final class ConfirmationGate implements ElicitationCallbackInterface {
 		return $this->refused;
 	}
 
-	#[\Override]
 	public function __invoke(ElicitRequest $request): ElicitResult {
 		$schema = $request->mode === ElicitationMode::Form && $request->requestedSchema instanceof ElicitationSchema
 			? $request->requestedSchema->jsonSerialize()

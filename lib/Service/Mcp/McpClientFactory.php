@@ -11,6 +11,8 @@ use Mcp\Client\Handler\Request\ElicitationRequestHandler;
 use Mcp\Client\Transport\HttpTransport;
 use Mcp\Schema\ClientCapabilities;
 use Mcp\Schema\Enum\ProtocolVersion;
+use Mcp\Schema\Request\ElicitRequest;
+use Mcp\Schema\Result\ElicitResult;
 use OCA\Astrolabe\AppInfo\Application;
 use OCA\Astrolabe\Service\McpTokenMinter;
 use OCA\Astrolabe\Service\McpTokenMintException;
@@ -138,9 +140,9 @@ class McpClientFactory {
 	 *
 	 * Public and static so the choice can be tested without a server.
 	 *
-	 * @param ElicitationCallbackInterface|null $elicitation see connect()
+	 * @param (callable(ElicitRequest): ElicitResult)|null $elicitation see connect()
 	 */
-	public static function configure(Builder $builder, bool $apps, ?ElicitationCallbackInterface $elicitation, LoggerInterface $logger): Builder {
+	public static function configure(Builder $builder, bool $apps, ?callable $elicitation, LoggerInterface $logger): Builder {
 		$capabilities = self::capabilities($elicitation !== null);
 		if ($capabilities !== null) {
 			$builder->setCapabilities($capabilities);
@@ -149,7 +151,7 @@ class McpClientFactory {
 			// The handler is a RequestHandlerInterface<ElicitResult>; the builder's
 			// parameter is typed <mixed>, and Psalm's templates are invariant.
 			/** @psalm-suppress InvalidArgument */
-			$builder->addRequestHandler(new ElicitationRequestHandler($elicitation, $logger));
+			$builder->addRequestHandler(new ElicitationRequestHandler(self::callback($elicitation), $logger));
 		}
 		if ($apps) {
 			// MCP Apps host (POC): without it the server's client_supports_apps() is false.
@@ -157,6 +159,33 @@ class McpClientFactory {
 			$builder->enableExtension(new \Mcp\Schema\Extension\Apps\McpApps());
 		}
 		return $builder;
+	}
+
+	/**
+	 * The SDK's callback interface around a plain callable.
+	 *
+	 * Callers pass a callable, not an `ElicitationCallbackInterface`, so that no
+	 * app class has to implement an SDK interface: such a class cannot be
+	 * declared before bootstrapSdk() runs, and the agent builds its gate before
+	 * it opens a connection. The anonymous class is declared only when this
+	 * runs, after the SDK is loadable.
+	 *
+	 * @param callable(ElicitRequest): ElicitResult $answer
+	 */
+	private static function callback(callable $answer): ElicitationCallbackInterface {
+		self::bootstrapSdk();
+		return new class(\Closure::fromCallable($answer)) implements ElicitationCallbackInterface {
+			/** @param \Closure(ElicitRequest): ElicitResult $answer */
+			public function __construct(
+				private \Closure $answer,
+			) {
+			}
+
+			#[\Override]
+			public function __invoke(ElicitRequest $request): ElicitResult {
+				return ($this->answer)($request);
+			}
+		};
 	}
 
 	/**
@@ -174,15 +203,15 @@ class McpClientFactory {
 	 *                       server filters the tool catalogue by these, so asking for less genuinely
 	 *                       narrows what the model can do.
 	 *
-	 * @param ElicitationCallbackInterface|null $elicitation Answers the server's
-	 *                                                       confirmation questions. Only the Assistant agent passes one: the connection
-	 *                                                       then declares form elicitation, which is what lets the server run a tool it
-	 *                                                       guards with a confirmation. Every other connection (MCP App host, viewer
-	 *                                                       chat, `occ astrolabe:mcp-probe`) declares none.
+	 * @param (callable(ElicitRequest): ElicitResult)|null $elicitation Answers the server's
+	 *                                                                  confirmation questions. Only the Assistant agent passes one: the connection
+	 *                                                                  then declares form elicitation, which is what lets the server run a tool it
+	 *                                                                  guards with a confirmation. Every other connection (MCP App host, viewer
+	 *                                                                  chat, `occ astrolabe:mcp-probe`) declares none.
 	 *
 	 * @throws McpUnavailableException
 	 */
-	public function connect(string $userId, string $scopes = '', bool $apps = false, ?ElicitationCallbackInterface $elicitation = null): Client {
+	public function connect(string $userId, string $scopes = '', bool $apps = false, ?callable $elicitation = null): Client {
 		self::bootstrapSdk();
 
 		try {
@@ -218,13 +247,13 @@ class McpClientFactory {
 	 * server must never travel to it.
 	 *
 	 * @param string $baseUrl The server's base URL; `/mcp` is appended.
-	 * @param ElicitationCallbackInterface|null $elicitation as for connect(): the
-	 *                                                       agent passes its turn's confirmation gate, so a test server's confirmable
-	 *                                                       tools are asked and confirmed like the MCP server's.
+	 * @param (callable(ElicitRequest): ElicitResult)|null $elicitation as for connect(): the
+	 *                                                                  agent passes its turn's confirmation gate, so a test server's confirmable
+	 *                                                                  tools are asked and confirmed like the MCP server's.
 	 *
 	 * @throws McpUnavailableException
 	 */
-	public function connectUnauthenticated(string $baseUrl, ?ElicitationCallbackInterface $elicitation = null): Client {
+	public function connectUnauthenticated(string $baseUrl, ?callable $elicitation = null): Client {
 		self::bootstrapSdk();
 
 		$endpoint = rtrim($baseUrl, '/') . '/mcp';
@@ -242,12 +271,12 @@ class McpClientFactory {
 	 * Build the client and connect it over HTTP.
 	 *
 	 * @param array<string, string> $headers
-	 * @param ElicitationCallbackInterface|null $elicitation see connect()
+	 * @param (callable(ElicitRequest): ElicitResult)|null $elicitation see connect()
 	 * @param \Closure(\Throwable): string $diagnosis the log line for a failed connect
 	 *
 	 * @throws McpUnavailableException
 	 */
-	private function open(string $endpoint, array $headers, bool $apps, ?ElicitationCallbackInterface $elicitation, \Closure $diagnosis): Client {
+	private function open(string $endpoint, array $headers, bool $apps, ?callable $elicitation, \Closure $diagnosis): Client {
 		$client = self::configure(Client::builder(), $apps, $elicitation, $this->logger)
 			->setClientInfo(
 				'Astrolabe',
