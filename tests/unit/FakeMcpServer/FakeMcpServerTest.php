@@ -254,7 +254,9 @@ final class FakeMcpServerTest extends TestCase {
 			return $this->answer;
 		}) implements ElicitationCallbackInterface {
 			/** @param \Closure(ElicitRequest): ElicitResult $answer */
-			public function __construct(private \Closure $answer) {
+			public function __construct(
+				private \Closure $answer,
+			) {
 			}
 
 			public function __invoke(ElicitRequest $request): ElicitResult {
