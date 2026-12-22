@@ -47,14 +47,15 @@ use Psr\Log\LoggerInterface;
  * invoke() refuses it if the model names it anyway. The viewer chat
  * (`fromViewer`) has no Confirm card, so it is offered read tools only.
  *
- * @psalm-type PendingCallShape = array{tool: string, title: string, arguments: array<string, mixed>, message: string, digest: string, destructive: bool}
- *
  * **A test server beside the real one.** When the system config key
  * `agent_test_mcp_server_url` is set (`config.php` only, for tests and
  * previews), the turn also connects to that server, with no credential, and
- * offers its tools next to the real server's. The real server wins a name
- * clash, each call goes to the server that listed the tool, and a test server
- * that cannot be reached costs a logged warning, never the turn.
+ * offers its tools next to the real server's, sorted the same way. The real
+ * server wins a name clash, each call (a confirmed one included) goes to the
+ * server that listed the tool, and a test server that cannot be reached costs
+ * a logged warning, never the turn.
+ *
+ * @psalm-type PendingCallShape = array{tool: string, title: string, arguments: array<string, mixed>, message: string, digest: string, destructive: bool}
  *
  * @psalm-suppress ClassMustBeFinal — kept non-final so it can be mocked in the
  *   unit tests, mirroring the other Service classes.
