@@ -25,6 +25,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Requires external MCP server deployment
 - See documentation for setup: https://github.com/cbcoutinho/nextcloud-mcp-server
 
+## v0.66.0 (2026-12-22)
+
+### Feat
+
+- **assistant**: optional test MCP server for the agent
+
 ## v0.65.3 (2026-12-21)
 
 ### Fix
