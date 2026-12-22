@@ -1,6 +1,6 @@
 [tool.commitizen]
 name = "cz_conventional_commits"
-version = "0.66.0"
+version = "0.67.0"
 tag_format = "v$version"
 version_scheme = "semver"
 update_changelog_on_bump = true

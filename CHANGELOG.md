@@ -25,6 +25,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Requires external MCP server deployment
 - See documentation for setup: https://github.com/cbcoutinho/nextcloud-mcp-server
 
+## v0.67.0 (2026-12-22)
+
+### Feat
+
+- **assistant**: confirm in-place tool calls through elicitation
+
+### Fix
+
+- **assistant**: build the confirmation gate without the MCP SDK loaded
+- **assistant**: pass the config to the exemplar server's AgentLoop and apply cs-fixer
+- **assistant**: repair the confirmation flow test and lint findings
+
+### Refactor
+
+- **assistant**: drop test-only gate state and the anonymous mapper fake
+
 ## v0.66.0 (2026-12-22)
 
 ### Feat
