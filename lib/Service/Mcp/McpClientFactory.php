@@ -155,6 +155,49 @@ class McpClientFactory {
 			);
 		}
 
+		return $this->open(
+			$this->endpoint(),
+			['Authorization' => 'Bearer ' . $token],
+			$apps,
+			fn (\Throwable $e): string => 'Astrolabe could not connect to the MCP server. ' . $this->explainFailure($e),
+		);
+	}
+
+	/**
+	 * Connect to an MCP server with no credential at all: a test or preview
+	 * server, never the real one ({@see \OCA\Astrolabe\Service\Assistant\AgentLoop}).
+	 * The caller owns the client and must disconnect.
+	 *
+	 * No user token is minted and no `Authorization` header is sent: the URL
+	 * comes from system config and may point anywhere, so a token for the real
+	 * server must never travel to it.
+	 *
+	 * @param string $baseUrl The server's base URL; `/mcp` is appended.
+	 *
+	 * @throws McpUnavailableException
+	 */
+	public function connectUnauthenticated(string $baseUrl): Client {
+		self::bootstrapSdk();
+
+		$endpoint = rtrim($baseUrl, '/') . '/mcp';
+		return $this->open(
+			$endpoint,
+			[],
+			false,
+			static fn (\Throwable $e): string => 'Astrolabe could not connect to the test MCP server at '
+				. $endpoint . ': ' . $e->getMessage(),
+		);
+	}
+
+	/**
+	 * Build the client and connect it over HTTP.
+	 *
+	 * @param array<string, string> $headers
+	 * @param \Closure(\Throwable): string $diagnosis the log line for a failed connect
+	 *
+	 * @throws McpUnavailableException
+	 */
+	private function open(string $endpoint, array $headers, bool $apps, \Closure $diagnosis): Client {
 		$client = Client::builder()
 			->setClientInfo(
 				'Astrolabe',
@@ -179,8 +222,8 @@ class McpClientFactory {
 		// opening sockets of its own.
 		$limits = self::messageLimits($apps);
 		$transport = new HttpTransport(
-			$this->endpoint(),
-			['Authorization' => 'Bearer ' . $token],
+			$endpoint,
+			$headers,
 			$this->httpClient,
 			$this->requestFactory,
 			$this->streamFactory,
@@ -196,7 +239,7 @@ class McpClientFactory {
 			// exactly what an ordinary user — who is the one actually sitting in
 			// the chat when this fires — can do nothing with. The detail goes to
 			// the log; the chat gets a sentence that says who can fix it.
-			$this->logger->warning('Astrolabe could not connect to the MCP server. ' . $this->explainFailure($e), [
+			$this->logger->warning($diagnosis($e), [
 				'exception' => $e,
 				'app' => Application::APP_ID,
 			]);

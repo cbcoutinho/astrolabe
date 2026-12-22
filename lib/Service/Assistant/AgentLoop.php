@@ -6,6 +6,7 @@ namespace OCA\Astrolabe\Service\Assistant;
 
 use Mcp\Client\Client;
 use Mcp\Schema\Content\TextContent;
+use Mcp\Schema\Tool;
 use OCA\Astrolabe\AppInfo\Application;
 use OCA\Astrolabe\Service\Mcp\McpClientFactory;
 use OCA\Astrolabe\Service\Mcp\McpUnavailableException;
@@ -13,6 +14,7 @@ use OCA\Astrolabe\Service\McpApp\RedactionProposals;
 use OCA\Astrolabe\Service\McpApp\ViewTools;
 use OCA\Astrolabe\Settings\Admin as AdminSettings;
 use OCP\IAppConfig;
+use OCP\IConfig;
 use OCP\IURLGenerator;
 use OCP\TaskProcessing\IManager;
 use OCP\TaskProcessing\Task;
@@ -33,6 +35,13 @@ use Psr\Log\LoggerInterface;
  * scope to the admin setting without building that round-trip would quietly turn
  * this into an agent that changes user data unasked.
  *
+ * **A test server beside the real one.** When the system config key
+ * `agent_test_mcp_server_url` is set (`config.php` only, for tests and
+ * previews), the turn also connects to that server, with no credential, and
+ * offers its tools next to the real server's. The real server wins a name
+ * clash, each call goes to the server that listed the tool, and a test server
+ * that cannot be reached costs a logged warning, never the turn.
+ *
  * @psalm-suppress ClassMustBeFinal — kept non-final so it can be mocked in the
  *   unit tests, mirroring the other Service classes.
  */
@@ -48,6 +57,11 @@ class AgentLoop {
 	private array $appOnlyTools = [];
 	/** @var array<string, string> launch tool name => its view, for the model-visible ones (ADR-044 §3) */
 	private array $launchViews = [];
+	/** @var array<string, true> tools this turn listed from the test server, and only from it */
+	private array $testTools = [];
+
+	/** System config key: a test MCP server's base URL, for the agent only. */
+	public const SYSTEM_TEST_MCP_SERVER_URL = 'agent_test_mcp_server_url';
 
 	/**
 	 * Cap on bytes of tool results carried across rounds. Every round's results
@@ -143,6 +157,7 @@ class AgentLoop {
 		private IURLGenerator $urlGenerator,
 		private LoggerInterface $logger,
 		private RedactionProposals $proposals,
+		private IConfig $config,
 	) {
 	}
 
@@ -210,23 +225,66 @@ class AgentLoop {
 		} catch (McpUnavailableException $e) {
 			throw new AgentException($e->getMessage(), $e);
 		}
+		$testClient = $this->connectTestServer();
 
 		try {
 			// Per turn, never shared: the collector is stateful and a worker
 			// process serves many tasks, so a reused instance would carry one
 			// user's citations into another user's answer.
-			return $this->drive($client, new CitationCollector($this->urlGenerator), $userId, $prompt, $history, $memories, $fromViewer);
+			return $this->drive($client, $testClient, new CitationCollector($this->urlGenerator), $userId, $prompt, $history, $memories, $fromViewer);
 		} finally {
 			// The server holds a session per connection; leaving it open leaks one
-			// per turn.
-			try {
-				$client->disconnect();
-			} catch (\Throwable $e) {
-				$this->logger->info('MCP disconnect failed after an agent turn', [
-					'exception' => $e,
-					'app' => Application::APP_ID,
-				]);
+			// per turn. Each disconnect is guarded on its own, so a failing one
+			// cannot skip the other.
+			$this->disconnect($client, 'MCP disconnect failed after an agent turn');
+			if ($testClient !== null) {
+				$this->disconnect($testClient, 'Test MCP server disconnect failed after an agent turn');
 			}
+		}
+	}
+
+	private function disconnect(Client $client, string $message): void {
+		try {
+			$client->disconnect();
+		} catch (\Throwable $e) {
+			$this->logger->info($message, [
+				'exception' => $e,
+				'app' => Application::APP_ID,
+			]);
+		}
+	}
+
+	/**
+	 * The test MCP server's base URL from `config.php`, or null when unset. A
+	 * value that is not a string, or is blank, counts as unset.
+	 */
+	private function testServerUrl(): ?string {
+		/** @var mixed $value */
+		$value = $this->config->getSystemValue(self::SYSTEM_TEST_MCP_SERVER_URL, '');
+		if (!is_string($value) || trim($value) === '') {
+			return null;
+		}
+		return trim($value);
+	}
+
+	/**
+	 * Connect to the test server, when one is configured. A failure is logged
+	 * and the turn goes on with the real server's tools only: the test server is
+	 * an aid, and must never break the assistant.
+	 */
+	private function connectTestServer(): ?Client {
+		$url = $this->testServerUrl();
+		if ($url === null) {
+			return null;
+		}
+		try {
+			return $this->clientFactory->connectUnauthenticated($url);
+		} catch (\Throwable $e) {
+			$this->logger->warning('Could not connect to the test MCP server; using the MCP server\'s tools only', [
+				'exception' => $e,
+				'app' => Application::APP_ID,
+			]);
+			return null;
 		}
 	}
 
@@ -254,9 +312,9 @@ class AgentLoop {
 	 * @return array{output: string, sources: list<string>, turns: list<array{role: string, content: string}>}
 	 * @throws AgentException
 	 */
-	private function drive(Client $client, CitationCollector $citations, string $userId, string $prompt, array $history, string $memories, bool $fromViewer): array {
+	private function drive(Client $client, ?Client $testClient, CitationCollector $citations, string $userId, string $prompt, array $history, string $memories, bool $fromViewer): array {
 		$prompt .= $this->viewerState($userId, $history, $fromViewer);
-		$tools = $this->toolCatalogue($client);
+		$tools = $this->toolCatalogue($client, $testClient);
 		if ($tools === '') {
 			throw new AgentException(
 				'No tools are available to the assistant. Check that this user is provisioned '
@@ -311,7 +369,7 @@ class AgentLoop {
 				$observations[] = [
 					'round' => $iteration,
 					'call' => $this->callLabel($call),
-					'result' => $this->invoke($client, $call, $citations, $userId),
+					'result' => $this->invoke($testClient !== null && isset($this->testTools[$call['name']]) ? $testClient : $client, $call, $citations, $userId),
 				];
 			}
 			$toolResults = $this->renderObservations($observations);
@@ -626,8 +684,12 @@ class AgentLoop {
 	 *
 	 * Whatever the server returns is already narrowed to this user's scopes, so
 	 * no filtering happens here — the boundary is the token, not this code.
+	 *
+	 * A test server's tools are added after the real server's, minus any name
+	 * the real server lists too: the real server wins a clash. Its listing
+	 * failing is logged and leaves the real server's tools only.
 	 */
-	private function toolCatalogue(Client $client): string {
+	private function toolCatalogue(Client $client, ?Client $testClient): string {
 		try {
 			$tools = $client->listTools()->tools;
 		} catch (\Throwable $e) {
@@ -642,6 +704,10 @@ class AgentLoop {
 		// Rebuilt from this listing, so a reused loop forgets tools no longer listed.
 		$this->appOnlyTools = [];
 		$this->launchViews = [];
+		$this->testTools = [];
+		if ($testClient !== null) {
+			$tools = [...$tools, ...$this->testServerTools($testClient, $tools)];
+		}
 		$described = [];
 		foreach ($tools as $tool) {
 			// MCP Apps: app-only tools (_meta.ui.visibility == ["app"]) are for the
@@ -669,6 +735,49 @@ class AgentLoop {
 		}
 
 		return $described === [] ? '' : json_encode($described, JSON_THROW_ON_ERROR);
+	}
+
+	/**
+	 * The test server's tools whose names the real server does not list, each
+	 * recorded in testTools so its calls go to the test server.
+	 *
+	 * @param array<array-key, Tool> $primary the real server's tools
+	 * @return list<Tool>
+	 */
+	private function testServerTools(Client $testClient, array $primary): array {
+		try {
+			$tools = $testClient->listTools()->tools;
+		} catch (\Throwable $e) {
+			$this->logger->warning('Could not list the test MCP server\'s tools; using the MCP server\'s tools only', [
+				'exception' => $e,
+				'app' => Application::APP_ID,
+			]);
+			return [];
+		}
+
+		$primaryNames = [];
+		foreach ($primary as $tool) {
+			$primaryNames[$tool->name] = true;
+		}
+		$added = [];
+		$clashes = [];
+		foreach ($tools as $tool) {
+			if (isset($primaryNames[$tool->name])) {
+				$clashes[$tool->name] = true;
+				continue;
+			}
+			if (!isset($this->testTools[$tool->name])) {
+				$this->testTools[$tool->name] = true;
+				$added[] = $tool;
+			}
+		}
+		foreach (array_keys($clashes) as $name) {
+			$this->logger->info('The MCP server and the test MCP server both list this tool; using the MCP server\'s', [
+				'tool' => $name,
+				'app' => Application::APP_ID,
+			]);
+		}
+		return $added;
 	}
 
 	private function scopes(): string {

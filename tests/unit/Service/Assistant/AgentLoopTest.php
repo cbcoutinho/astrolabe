@@ -18,6 +18,7 @@ use OCA\Astrolabe\Settings\Admin as AdminSettings;
 use OCP\IAppConfig;
 use OCP\ICache;
 use OCP\ICacheFactory;
+use OCP\IConfig;
 use OCP\IURLGenerator;
 use OCP\Security\ISecureRandom;
 use OCP\TaskProcessing\IManager;
@@ -41,6 +42,9 @@ final class AgentLoopTest extends TestCase {
 	private McpClientFactory&MockObject $clientFactory;
 	private Client&MockObject $client;
 	private IAppConfig&MockObject $appConfig;
+	private IConfig&MockObject $config;
+	/** What config.php holds for agent_test_mcp_server_url; null means unset. */
+	private mixed $testServerUrl = null;
 	private int $maxIterations = 8;
 	private int $timeout = 120;
 
@@ -50,6 +54,7 @@ final class AgentLoopTest extends TestCase {
 		$this->clientFactory = $this->createMock(McpClientFactory::class);
 		$this->client = $this->createMock(Client::class);
 		$this->appConfig = $this->createMock(IAppConfig::class);
+		$this->config = $this->createMock(IConfig::class);
 
 		$this->clientFactory->method('connect')->willReturn($this->client);
 		$this->withTools(['nc_semantic_search']);
@@ -71,6 +76,12 @@ final class AgentLoopTest extends TestCase {
 				default => $default,
 			},
 		);
+		$testServerUrl = $this->testServerUrl;
+		$this->config->method('getSystemValue')->willReturnCallback(
+			static fn (string $key, mixed $default = ''): mixed => $key === AgentLoop::SYSTEM_TEST_MCP_SERVER_URL && $testServerUrl !== null
+				? $testServerUrl
+				: $default,
+		);
 
 		return new AgentLoop(
 			$this->taskProcessing,
@@ -79,6 +90,7 @@ final class AgentLoopTest extends TestCase {
 			$this->urlGenerator(),
 			$logger ?? $this->createMock(LoggerInterface::class),
 			$proposals ?? $this->proposals(),
+			$this->config,
 		);
 	}
 
@@ -120,17 +132,24 @@ final class AgentLoopTest extends TestCase {
 	 * @param list<string> $names
 	 */
 	private function withTools(array $names): void {
-		$tools = array_map(
+		$this->client->method('listTools')->willReturn(new ListToolsResult(self::tools($names)));
+	}
+
+	/**
+	 * @param list<string> $names
+	 * @return list<Tool>
+	 */
+	private static function tools(array $names, string $description = 'Search things'): array {
+		return array_map(
 			static fn (string $name): Tool => new Tool(
 				$name,
 				null,
 				['type' => 'object', 'properties' => ['query' => ['type' => 'string']]],
-				'Search things',
+				$description,
 				null,
 			),
 			$names,
 		);
-		$this->client->method('listTools')->willReturn(new ListToolsResult($tools));
 	}
 
 	/**
@@ -629,6 +648,7 @@ final class AgentLoopTest extends TestCase {
 			$this->urlGenerator(),
 			$this->createMock(LoggerInterface::class),
 			$this->proposals(),
+			$this->createMock(IConfig::class),
 		);
 
 		$this->expectException(AgentException::class);
@@ -654,6 +674,7 @@ final class AgentLoopTest extends TestCase {
 			$this->urlGenerator(),
 			$this->createMock(LoggerInterface::class),
 			$this->proposals(),
+			$this->createMock(IConfig::class),
 		);
 
 		$this->expectException(AgentException::class);
@@ -717,5 +738,253 @@ final class AgentLoopTest extends TestCase {
 		$this->assertSame('alice', ($tasks())[0]->getUserId());
 		// The catalogue reaches the model as function definitions.
 		$this->assertStringContainsString('nc_semantic_search', (string)($tasks())[0]->getInput()['tools']);
+	}
+
+	/**
+	 * A fresh factory whose primary lists $primary and whose test server, at
+	 * agent_test_mcp_server_url, lists $test. Fresh because a stub keeps its
+	 * first configuration, and setUp already configured connect().
+	 *
+	 * @param list<string> $primary
+	 * @param list<string> $test
+	 */
+	private function withTestServer(array $primary, array $test): Client&MockObject {
+		$this->testServerUrl = 'http://localhost:8002';
+		$this->client = $this->createMock(Client::class);
+		$this->clientFactory = $this->createMock(McpClientFactory::class);
+		$this->clientFactory->method('connect')->willReturn($this->client);
+		$this->withTools($primary);
+
+		$testClient = $this->createMock(Client::class);
+		$testClient->method('listTools')->willReturn(new ListToolsResult(self::tools($test, 'From the test server')));
+		$this->clientFactory->method('connectUnauthenticated')->willReturn($testClient);
+		return $testClient;
+	}
+
+	/**
+	 * A logger that records every info and warning line with its context.
+	 *
+	 * @param list<array{level: string, message: string, context: array<array-key, mixed>}> $lines
+	 */
+	private function recordingLogger(array &$lines): LoggerInterface&MockObject {
+		$logger = $this->createMock(LoggerInterface::class);
+		foreach (['info', 'warning'] as $level) {
+			$logger->method($level)->willReturnCallback(
+				static function (string $message, array $context = []) use (&$lines, $level): void {
+					$lines[] = ['level' => $level, 'message' => $message, 'context' => $context];
+				},
+			);
+		}
+		return $logger;
+	}
+
+	/** The catalogue the model was offered on its first round, by tool name => description. */
+	private static function offeredTools(Task $task): array {
+		$offered = [];
+		foreach (json_decode((string)$task->getInput()['tools'], true, 512, JSON_THROW_ON_ERROR) as $tool) {
+			$offered[$tool['function']['name']] = $tool['function']['description'];
+		}
+		return $offered;
+	}
+
+	/**
+	 * Unset, blank or not a string: the agent behaves exactly as before, with one
+	 * connection and no tokenless one.
+	 *
+	 * @dataProvider unsetTestServerUrls
+	 */
+	public function testWithoutATestServerUrlOnlyTheMcpServerIsConnected(mixed $value): void {
+		$this->testServerUrl = $value;
+		$this->clientFactory = $this->createMock(McpClientFactory::class);
+		$this->clientFactory->expects($this->once())->method('connect')->willReturn($this->client);
+		$this->clientFactory->expects($this->never())->method('connectUnauthenticated');
+		$tasks = $this->withModelTurns([['output' => 'ok', 'tool_calls' => '']]);
+
+		$this->loop()->run('alice', 'q', []);
+
+		$this->assertSame(['nc_semantic_search'], array_keys(self::offeredTools(($tasks())[0])));
+	}
+
+	/**
+	 * @return array<string, array{mixed}>
+	 */
+	public static function unsetTestServerUrls(): array {
+		return [
+			'unset' => [null],
+			'empty' => [''],
+			'blank' => ["  \t"],
+			'not a string' => [8002],
+			'a list' => [['http://localhost:8002']],
+		];
+	}
+
+	/**
+	 * The test server is reached through the tokenless path, at the configured
+	 * URL; McpClientFactoryTest pins that this path sends no Authorization header.
+	 */
+	public function testTheTestServerIsReachedWithoutAToken(): void {
+		$this->testServerUrl = '  http://localhost:8002  ';
+		$this->clientFactory = $this->createMock(McpClientFactory::class);
+		$this->clientFactory->expects($this->once())->method('connect')->willReturn($this->client);
+		$testClient = $this->createMock(Client::class);
+		$testClient->method('listTools')->willReturn(new ListToolsResult(self::tools(['example_list_notes'])));
+		$this->clientFactory->expects($this->once())->method('connectUnauthenticated')
+			->with('http://localhost:8002')
+			->willReturn($testClient);
+		$this->withModelTurns([['output' => 'ok', 'tool_calls' => '']]);
+
+		$this->loop()->run('alice', 'q', []);
+	}
+
+	public function testTheCatalogueMergesBothServersAndTheMcpServerWinsAClash(): void {
+		$this->withTestServer(['nc_semantic_search', 'example_list_notes'], ['example_list_notes', 'example_archive_note']);
+		$tasks = $this->withModelTurns([['output' => 'ok', 'tool_calls' => '']]);
+		$lines = [];
+
+		$this->loop($this->recordingLogger($lines))->run('alice', 'q', []);
+
+		$this->assertSame([
+			'nc_semantic_search' => 'Search things',
+			'example_list_notes' => 'Search things',
+			'example_archive_note' => 'From the test server',
+		], self::offeredTools(($tasks())[0]));
+		$clashes = array_values(array_filter(
+			$lines,
+			static fn (array $line): bool => $line['level'] === 'info' && str_contains($line['message'], 'both list'),
+		));
+		$this->assertCount(1, $clashes, 'one line per clashing name and turn');
+		$this->assertSame('example_list_notes', $clashes[0]['context']['tool']);
+	}
+
+	public function testEachCallGoesToTheServerThatListedTheTool(): void {
+		$testClient = $this->withTestServer(['nc_semantic_search', 'example_list_notes'], ['example_list_notes', 'example_archive_note']);
+		$this->maxIterations = 3;
+		$this->withModelTurns([
+			['output' => '', 'tool_calls' => json_encode([['name' => 'example_archive_note', 'args' => ['note_id' => 42]]])],
+			['output' => '', 'tool_calls' => json_encode([['name' => 'example_list_notes', 'args' => ['query' => 'x']]])],
+			['output' => 'done', 'tool_calls' => ''],
+		]);
+		$testCalls = [];
+		$testClient->method('callTool')->willReturnCallback(
+			static function (string $name) use (&$testCalls): CallToolResult {
+				$testCalls[] = $name;
+				return new CallToolResult([new TextContent('from the test server')]);
+			},
+		);
+		$primaryCalls = [];
+		$this->client->method('callTool')->willReturnCallback(
+			static function (string $name) use (&$primaryCalls): CallToolResult {
+				$primaryCalls[] = $name;
+				return new CallToolResult([new TextContent('from the MCP server')]);
+			},
+		);
+
+		$this->loop()->run('alice', 'q', []);
+
+		$this->assertSame(['example_archive_note'], $testCalls);
+		$this->assertSame(['example_list_notes'], $primaryCalls, 'a clashing name is the MCP server\'s');
+	}
+
+	public function testBothConnectionsAreClosed(): void {
+		$testClient = $this->withTestServer(['nc_semantic_search'], ['example_list_notes']);
+		$this->client->expects($this->once())->method('disconnect');
+		$testClient->expects($this->once())->method('disconnect');
+		$this->withModelTurns([['output' => 'ok', 'tool_calls' => '']]);
+
+		$this->loop()->run('alice', 'q', []);
+	}
+
+	/**
+	 * @dataProvider failingDisconnects
+	 */
+	public function testAFailingDisconnectDoesNotSkipTheOther(bool $primaryFails): void {
+		$testClient = $this->withTestServer(['nc_semantic_search'], ['example_list_notes']);
+		$failing = $primaryFails ? $this->client : $testClient;
+		$other = $primaryFails ? $testClient : $this->client;
+		$failing->expects($this->once())->method('disconnect')->willThrowException(new \RuntimeException('gone'));
+		$other->expects($this->once())->method('disconnect');
+		$this->withModelTurns([['output' => 'ok', 'tool_calls' => '']]);
+		$lines = [];
+
+		$this->assertSame('ok', $this->loop($this->recordingLogger($lines))->run('alice', 'q', [])['output']);
+		$this->assertNotEmpty(array_filter(
+			$lines,
+			static fn (array $line): bool => str_contains($line['message'], 'disconnect failed'),
+		), 'the failed disconnect is logged');
+	}
+
+	/**
+	 * @return array<string, array{bool}>
+	 */
+	public static function failingDisconnects(): array {
+		return [
+			'the MCP server\'s' => [true],
+			'the test server\'s' => [false],
+		];
+	}
+
+	public function testAnUnreachableTestServerLeavesTheMcpServersToolsAndAWarning(): void {
+		$this->testServerUrl = 'http://localhost:8002';
+		$this->clientFactory = $this->createMock(McpClientFactory::class);
+		$this->clientFactory->method('connect')->willReturn($this->client);
+		$this->clientFactory->method('connectUnauthenticated')
+			->willThrowException(new McpUnavailableException('connection refused'));
+		$tasks = $this->withModelTurns([['output' => 'ok', 'tool_calls' => '']]);
+		$this->client->expects($this->once())->method('disconnect');
+		$lines = [];
+
+		$result = $this->loop($this->recordingLogger($lines))->run('alice', 'q', []);
+
+		$this->assertSame('ok', $result['output']);
+		$this->assertSame(['nc_semantic_search'], array_keys(self::offeredTools(($tasks())[0])));
+		$this->assertNotEmpty(array_filter(
+			$lines,
+			static fn (array $line): bool => $line['level'] === 'warning' && str_contains($line['message'], 'test MCP server'),
+		));
+	}
+
+	public function testATestServerWhoseListingFailsLeavesTheMcpServersToolsAndIsStillClosed(): void {
+		$this->testServerUrl = 'http://localhost:8002';
+		$this->clientFactory = $this->createMock(McpClientFactory::class);
+		$this->clientFactory->method('connect')->willReturn($this->client);
+		$testClient = $this->createMock(Client::class);
+		$testClient->method('listTools')->willThrowException(new \RuntimeException('500 from the test server'));
+		$testClient->expects($this->once())->method('disconnect');
+		$this->clientFactory->method('connectUnauthenticated')->willReturn($testClient);
+		$tasks = $this->withModelTurns([['output' => 'ok', 'tool_calls' => '']]);
+		$lines = [];
+
+		$result = $this->loop($this->recordingLogger($lines))->run('alice', 'q', []);
+
+		$this->assertSame('ok', $result['output']);
+		$this->assertSame(['nc_semantic_search'], array_keys(self::offeredTools(($tasks())[0])));
+		$this->assertNotEmpty(array_filter(
+			$lines,
+			static fn (array $line): bool => $line['level'] === 'warning' && str_contains($line['message'], 'test MCP server'),
+		));
+	}
+
+	/** The MCP server's own failures are unchanged by a configured test server. */
+	public function testAFailingMcpServerListingStillFailsTheTurnWithATestServer(): void {
+		$this->testServerUrl = 'http://localhost:8002';
+		$this->clientFactory = $this->createMock(McpClientFactory::class);
+		$this->clientFactory->method('connect')->willReturn($this->client);
+		$this->client->method('listTools')->willThrowException(new \RuntimeException('boom'));
+		$testClient = $this->createMock(Client::class);
+		$testClient->method('listTools')->willReturn(new ListToolsResult(self::tools(['example_list_notes'])));
+		$testClient->expects($this->once())->method('disconnect');
+		$this->clientFactory->method('connectUnauthenticated')->willReturn($testClient);
+
+		$this->expectException(AgentException::class);
+		$this->expectExceptionMessage('could not load the tools');
+		$this->loop()->run('alice', 'q', []);
+	}
+
+	public function testAnEmptyMcpServerCatalogueWithTestToolsIsNotAnError(): void {
+		$this->withTestServer([], ['example_list_notes']);
+		$tasks = $this->withModelTurns([['output' => 'ok', 'tool_calls' => '']]);
+
+		$this->assertSame('ok', $this->loop()->run('alice', 'q', [])['output']);
+		$this->assertSame(['example_list_notes'], array_keys(self::offeredTools(($tasks())[0])));
 	}
 }

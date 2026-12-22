@@ -228,6 +228,38 @@ exactly that.
 
 </Callout>
 
+## A test MCP server for previews
+
+`agent_test_mcp_server_url` is a test and preview aid, not a setting: it is
+read from `config.php` only, has no entry on the admin page, and is used by the
+Assistant agent only. The MCP App viewer, `occ astrolabe:mcp-probe` and the
+rest of Astrolabe ignore it.
+
+```php
+'agent_test_mcp_server_url' => 'http://localhost:8002',
+```
+
+When it is set, each agent turn also connects to that server:
+
+- Astrolabe appends `/mcp` to the URL and sends **no user token** to it: no
+  `Authorization` header at all.
+- Its tools are added to the real MCP server's. When both list a tool of the
+  same name, the real server's is used, and the clash is logged.
+- Each call goes to the server that listed the tool.
+- A test server that cannot be reached, or whose tool listing fails, only logs a
+  warning: the turn goes on with the real server's tools.
+
+The repository ships one such server for tests,
+`tests/fake-mcp-server/server.php`, with two invented tools over example notes.
+
+<Callout type="warn" title="Never set this in production">
+
+Whatever answers at that URL can offer the model any tool, and sees the
+arguments of every call the model makes to it. Leave the key out of production
+`config.php` files.
+
+</Callout>
+
 ## Nextcloud must know its own URL
 
 The agent is the one part of Astrolabe that runs **outside a web request**. Every
