@@ -178,7 +178,7 @@ services:
 
   # ── The MCP server ───────────────────────────────────────────────────────
   mcp:
-    image: ghcr.io/cbcoutinho/nextcloud-mcp-server:0.276.0@sha256:91c08167463a0a9eab93f09e04eb54e4b39a9c300431727e22b0c472770864bd
+    image: ghcr.io/cbcoutinho/nextcloud-mcp-server:0.278.1@sha256:3e59d73bbb80f126ed9dd5e5d89e70ec5fae7dc81bc99a1ecdfaca61e5efb454
     restart: unless-stopped
     command: ["--transport", "streamable-http", "--oauth"]
     depends_on:
