@@ -10,7 +10,7 @@
 
 import type { Page } from '@playwright/test'
 
-import { expect, test } from './fixtures.ts'
+import { expect, snap, test } from './fixtures.ts'
 
 const HEADING = 'Cannot connect to MCP server'
 const ADVICE = 'Ensure the MCP server is running and accessible'
@@ -22,7 +22,7 @@ async function stubStatus(page: Page, status: number, body: object) {
 }
 
 test.describe('Astrolabe admin server status errors', () => {
-	test('a suspension shows only the administrator message', async ({ authenticatedPage: page }) => {
+	test('a suspension shows only the administrator message', async ({ authenticatedPage: page }, testInfo) => {
 		const vectorStatusRequests: string[] = []
 		page.on('request', (request) => {
 			if (request.url().includes('/apps/astrolabe/api/admin/vector-status')) {
@@ -43,6 +43,10 @@ test.describe('Astrolabe admin server status errors', () => {
 		await expect(page.getByText(HEADING)).toHaveCount(0)
 		await expect(page.getByText(ADVICE)).toHaveCount(0)
 		await expect(page.getByText('This service is suspended.', { exact: true })).toHaveCount(0)
+		// snap captures only the viewport, and the message sits below the fold.
+		await page.getByText('This service is suspended because a payment is overdue. Contact whoever manages the subscription.')
+			.scrollIntoViewIfNeeded()
+		await snap(page, testInfo, 'admin status - suspended')
 		expect(vectorStatusRequests).toEqual([])
 	})
 

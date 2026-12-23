@@ -13,7 +13,7 @@
     "watch:settings": "vite --mode development build --watch -c vite.settings.config.js",
     "lint": "eslint src",
     "stylelint": "stylelint 'src/**/*.vue' 'src/**/*.scss' 'src/**/*.css'",
-    "test:unit": "node --test 'src/**/*.test.mjs'",
+    "test:unit": "node --test 'src/**/*.test.mjs' 'tests/e2e-reporter/**/*.test.mjs'",
     "test:e2e": "playwright test",
     "test:e2e:ui": "playwright test --ui",
     "test:e2e:external-idp": "playwright test --config playwright.external-idp.config.ts"

@@ -76,6 +76,17 @@ Nextcloud is the contract.
   is a flake. Fix it; don't rely on the retry.
 - Locally, `reuseExistingServer` keeps the stack up between runs. Start it once
   and iterate with `npx playwright test <spec>`.
+- **Show UI changes with a named screenshot.** A UI change adds or extends an
+  e2e spec that calls `snap(page, testInfo, '<view> - <state>')` (exported
+  from `fixtures.ts`, defined in `helpers/screenshot.ts`) at the step that shows
+  the changed view. Take one or two per spec, not one per step, and never add a
+  test just for a screenshot. `snap` captures only the viewport, so first
+  scroll the element the spec is about into view
+  (`locator.scrollIntoViewIfNeeded()`). The reporter in `tests/e2e-reporter/` writes every
+  image attachment, including the automatic on-failure screenshots, to
+  `e2e-evidence/e2e-screenshots.html`. CI publishes that file per lane and links
+  it in a PR comment. Screenshots are public: show only the e2e stack's own test
+  data.
 
 ## Keeping the unit tier fast
 

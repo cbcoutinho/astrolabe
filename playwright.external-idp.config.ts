@@ -24,8 +24,8 @@ export default defineConfig({
 	workers: 1,
 
 	reporter: process.env.CI
-		? [['blob'], ['dot'], ['github']]
-		: 'html',
+		? [['blob'], ['dot'], ['github'], ['html', { outputFolder: 'playwright-report', open: 'never' }], ['./tests/e2e-reporter/screenshot-reporter.mjs']]
+		: [['html'], ['./tests/e2e-reporter/screenshot-reporter.mjs']],
 
 	use: {
 		baseURL: process.env.BASE_URL ?? 'http://localhost:8080/index.php/',

@@ -20,3 +20,4 @@ export const test = base.extend<{
 })
 
 export { expect }
+export { snap } from './helpers/screenshot.ts'

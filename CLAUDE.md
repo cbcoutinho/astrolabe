@@ -49,7 +49,7 @@ composer run openapi            # regenerate openapi.json
 npm ci
 npm run build                   # vite build (dev: npm run dev / npm run watch)
 npm run lint                    # eslint src
-npm run test:unit               # node --test over src/**/*.test.mjs (pure JS utils)
+npm run test:unit               # node --test over src/**/*.test.mjs + tests/e2e-reporter/**/*.test.mjs
 npm run stylelint
 npm run test:e2e                # Playwright e2e (playwright.config.ts); test:e2e:ui for the UI
 ```
@@ -88,6 +88,13 @@ Three suites, all under `tests/`:
   tests skip when `PACT_BROKER`/creds are unset. See `tests/contract/README.md`.
 - **E2E** — Playwright, `tests/e2e/` (`playwright.config.ts`), `npm run test:e2e`,
   runs against a real Nextcloud + MCP server via `tests/e2e/docker-compose.yml`.
+  A UI change adds or extends an e2e spec that attaches a named screenshot of
+  the changed view with `snap(page, testInfo, name)` (from `tests/e2e/fixtures.ts`
+  or `tests/e2e/helpers/screenshot.ts`), one or two per spec, not one per step.
+  `snap` captures only the viewport, so the spec first scrolls the element it
+  is about into view (`locator.scrollIntoViewIfNeeded()`). The reporter in `tests/e2e-reporter/` collects them into
+  `e2e-evidence/e2e-screenshots.html`, and CI publishes that file per lane and
+  links it on the PR.
 
 ### Property-based tests (Eris)
 
