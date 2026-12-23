@@ -12,6 +12,10 @@ import type { Page, TestInfo } from '@playwright/test'
  * e2e-evidence/e2e-screenshots.html, which CI links on the PR. Take one or
  * two per spec, at the step that shows the UI the spec is about.
  *
+ * It captures only the viewport, not the full page: first scroll the element
+ * the spec is about into view (for example `locator.scrollIntoViewIfNeeded()`),
+ * or the picture may show only the top of the page.
+ *
  * @param page the page to capture (viewport only, never fullPage)
  * @param testInfo the running test's info
  * @param name a descriptive name, shown as the caption

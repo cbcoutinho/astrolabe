@@ -91,7 +91,8 @@ Three suites, all under `tests/`:
   A UI change adds or extends an e2e spec that attaches a named screenshot of
   the changed view with `snap(page, testInfo, name)` (from `tests/e2e/fixtures.ts`
   or `tests/e2e/helpers/screenshot.ts`), one or two per spec, not one per step.
-  The reporter in `tests/e2e-reporter/` collects them into
+  `snap` captures only the viewport, so the spec first scrolls the element it
+  is about into view (`locator.scrollIntoViewIfNeeded()`). The reporter in `tests/e2e-reporter/` collects them into
   `e2e-evidence/e2e-screenshots.html`, and CI publishes that file per lane and
   links it on the PR.
 

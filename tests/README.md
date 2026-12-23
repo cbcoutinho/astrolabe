@@ -80,7 +80,9 @@ Nextcloud is the contract.
   e2e spec that calls `snap(page, testInfo, '<view> - <state>')` (exported
   from `fixtures.ts`, defined in `helpers/screenshot.ts`) at the step that shows
   the changed view. Take one or two per spec, not one per step, and never add a
-  test just for a screenshot. The reporter in `tests/e2e-reporter/` writes every
+  test just for a screenshot. `snap` captures only the viewport, so first
+  scroll the element the spec is about into view
+  (`locator.scrollIntoViewIfNeeded()`). The reporter in `tests/e2e-reporter/` writes every
   image attachment, including the automatic on-failure screenshots, to
   `e2e-evidence/e2e-screenshots.html`. CI publishes that file per lane and links
   it in a PR comment. Screenshots are public: show only the e2e stack's own test

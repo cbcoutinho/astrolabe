@@ -43,6 +43,9 @@ test.describe('Astrolabe admin server status errors', () => {
 		await expect(page.getByText(HEADING)).toHaveCount(0)
 		await expect(page.getByText(ADVICE)).toHaveCount(0)
 		await expect(page.getByText('This service is suspended.', { exact: true })).toHaveCount(0)
+		// snap captures only the viewport, and the message sits below the fold.
+		await page.getByText('This service is suspended because a payment is overdue. Contact whoever manages the subscription.')
+			.scrollIntoViewIfNeeded()
 		await snap(page, testInfo, 'admin status - suspended')
 		expect(vectorStatusRequests).toEqual([])
 	})
