@@ -203,6 +203,68 @@ jobs:
           retention-days: 7
           if-no-files-found: ignore
 
+      # One self-contained file per lane, uploaded unzipped so GitHub opens it in
+      # the browser. Such an artifact is named after its file, so the name must be
+      # unique per lane. No screenshots, no file, no upload.
+      - name: Name the screenshots file after the lane
+        if: always()
+        run: |
+          if [ -f e2e-evidence/e2e-screenshots.html ]; then
+            mv e2e-evidence/e2e-screenshots.html "e2e-evidence/e2e-screenshots-${{ matrix.lane }}-nc${{ matrix.nextcloud }}.html"
+          fi
+
+      - name: Upload screenshots
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          path: e2e-evidence/e2e-screenshots-${{ matrix.lane }}-nc${{ matrix.nextcloud }}.html
+          archive: false
+          retention-days: 30
+          if-no-files-found: ignore
+
+  screenshots-link:
+    name: Link e2e screenshots on the PR
+    needs: [e2e]
+    # Also after failed tests. Fork PRs only get a read-only token, so they get no comment.
+    if: >-
+      ${{ !cancelled() && github.event_name == 'pull_request'
+      && github.event.pull_request.head.repo.full_name == github.repository }}
+    runs-on: ubuntu-latest
+    # A job of its own: the write token never reaches the job that runs the PR's code.
+    permissions:
+      actions: read
+      pull-requests: write
+    steps:
+      - name: Create or update the comment
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          RUN_ID: ${{ github.run_id }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          PR: ${{ github.event.pull_request.number }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          RESULT: ${{ needs.e2e.result }}
+        run: |
+          # A re-run adds a second artifact of the same name: link the newest.
+          links=$(gh api "repos/${GH_REPO}/actions/runs/${RUN_ID}/artifacts?per_page=100" --jq '
+            [.artifacts[] | select(.name | test("^e2e-screenshots-[a-z0-9-]+\\.html$"))]
+            | group_by(.name) | map(max_by(.id)) | .[]
+            | "- [\(.name | ltrimstr("e2e-screenshots-") | rtrimstr(".html"))](\(env.RUN_URL)/artifacts/\(.id))"')
+          if [ -z "$links" ]; then
+            echo "No screenshots in this run."
+            exit 0
+          fi
+          # Found by marker and author, so no other comment is ever edited.
+          marker="<!-- e2e-screenshots -->"
+          body="${marker}"$'\n'"📸 e2e screenshots for ${HEAD_SHA} (tests: ${RESULT}), full reports on the [run page](${RUN_URL}):"$'\n\n'"${links}"
+          id=$(gh api --paginate "repos/${GH_REPO}/issues/${PR}/comments" --jq ".[] | select(.user.login == \"github-actions[bot]\" and (.body | startswith(\"${marker}\"))) | .id")
+          id=${id%%$'\n'*}
+          if [ -n "$id" ]; then
+            gh api --method PATCH "repos/${GH_REPO}/issues/comments/${id}" -f body="$body" --silent
+          else
+            gh api "repos/${GH_REPO}/issues/${PR}/comments" -f body="$body" --silent
+          fi
+
   summary:
     runs-on: ubuntu-latest
     permissions:
