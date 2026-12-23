@@ -20,6 +20,7 @@ css/
 test-results/
 playwright-report/
 .playwright-mcp/
+/e2e-evidence/
 
 # Pact (ADR-029) — generated consumer pacts are published to the broker, not committed
 tests/contract/pacts/

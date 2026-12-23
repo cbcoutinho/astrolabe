@@ -29,8 +29,8 @@ export default defineConfig({
 	workers: 1,
 
 	reporter: process.env.CI
-		? [['blob'], ['dot'], ['github']]
-		: 'list',
+		? [['blob'], ['dot'], ['github'], ['html', { outputFolder: 'playwright-report', open: 'never' }], ['./tests/e2e-reporter/screenshot-reporter.mjs']]
+		: [['list'], ['./tests/e2e-reporter/screenshot-reporter.mjs']],
 
 	use: {
 		baseURL: 'http://nc.astrolabe.test:8080/index.php/',

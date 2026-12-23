@@ -24,11 +24,13 @@ export default defineConfig({
 	// Serial on CI (single docker-compose stack), parallel locally
 	workers: process.env.CI ? 1 : undefined,
 
-	// CI: blob (mergeable), dot (quick logs), github (PR annotations)
+	// CI: blob (mergeable), dot (quick logs), github (PR annotations), html
+	// (playwright-report/, uploaded with the e2e report artifact)
 	// Local: html report with traces
+	// Both: screenshot evidence page, e2e-evidence/e2e-screenshots.html
 	reporter: process.env.CI
-		? [['blob'], ['dot'], ['github']]
-		: 'html',
+		? [['blob'], ['dot'], ['github'], ['html', { outputFolder: 'playwright-report', open: 'never' }], ['./tests/e2e-reporter/screenshot-reporter.mjs']]
+		: [['html'], ['./tests/e2e-reporter/screenshot-reporter.mjs']],
 
 	use: {
 		baseURL: process.env.BASE_URL ?? 'http://localhost:8080/index.php/',

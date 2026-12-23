@@ -15,13 +15,13 @@
 
 import type { Page } from '@playwright/test'
 
-import { test, expect } from './fixtures.ts'
+import { test, expect, snap } from './fixtures.ts'
 import { withAppConfig } from './helpers/appConfig.ts'
 import { completeAuthorization } from './helpers/authorize.ts'
 import { waitForIndexing } from './helpers/indexing.ts'
 
 test.describe('Astrolabe search', () => {
-	test('search UI elements are visible', async ({ authenticatedPage: page }) => {
+	test('search UI elements are visible', async ({ authenticatedPage: page }, testInfo) => {
 		await page.goto('/apps/astrolabe')
 
 		// Search input
@@ -36,6 +36,8 @@ test.describe('Astrolabe search', () => {
 
 		// Advanced options toggle
 		await expect(page.getByRole('button', { name: 'Advanced options' })).toBeVisible()
+
+		await snap(page, testInfo, 'search page - empty form')
 	})
 
 	test('advanced options expand and show controls', async ({ authenticatedPage: page }) => {
