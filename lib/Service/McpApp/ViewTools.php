@@ -45,6 +45,12 @@ class ViewTools {
 	 * `_meta.ui.resourceUri`, so a model call of it opens no view.
 	 */
 	public const VIEWS_META_KEY = 'nextcloud-mcp/views';
+	/**
+	 * C7: a person-confirmed tool (nextcloud-mcp-server ADR-047). Only the
+	 * literal `true` counts; the host then records the person's confirmation
+	 * for the MCP server to consume ({@see PersonConfirmation}).
+	 */
+	public const PERSON_META_KEY = 'nextcloud-mcp/person';
 	/** The document viewer McpAppHost.vue embeds. */
 	public const DOCUMENT_VIEWER_URI = 'ui://nextcloud-mcp/document-viewer.html';
 	/**
@@ -107,13 +113,13 @@ class ViewTools {
 		private LoggerInterface $logger,
 	) {
 		// Bump the version when the entry shape changes; isEntries() drops a stale one anyway.
-		$this->cache = $cacheFactory->createDistributed('astrolabe-mcp-app-tools-v7');
+		$this->cache = $cacheFactory->createDistributed('astrolabe-mcp-app-tools-v8');
 	}
 
 	/**
 	 * Name => what calling it needs, for the tools `$uri` may call as `$userId`.
 	 *
-	 * @return array<string, array{scopes: string, write: bool, title: string, params: list<string>, enums?: array<string, list<string>>, launch?: array{placement: string, label: string, icon: string, mime_types: list<string>}}>
+	 * @return array<string, array{scopes: string, write: bool, title: string, params: list<string>, person?: bool, enums?: array<string, list<string>>, launch?: array{placement: string, label: string, icon: string, mime_types: list<string>}}>
 	 * @throws \Throwable when the MCP server cannot be reached; nothing is cached then
 	 */
 	public function forView(string $userId, string $uri): array {
@@ -156,7 +162,7 @@ class ViewTools {
 	 * ignored, and a built-in view's launch tool must be bound to it.
 	 *
 	 * @param array<array-key, Tool> $listed
-	 * @return array<string, array{scopes: string, write: bool, title: string, params: list<string>, enums?: array<string, list<string>>, launch?: array{placement: string, label: string, icon: string, mime_types: list<string>}}>
+	 * @return array<string, array{scopes: string, write: bool, title: string, params: list<string>, person?: bool, enums?: array<string, list<string>>, launch?: array{placement: string, label: string, icon: string, mime_types: list<string>}}>
 	 */
 	public static function fromListing(array $listed, string $uri): array {
 		$tools = [];
@@ -178,6 +184,10 @@ class ViewTools {
 				// `offset` on a paged read_document_bytes.
 				'params' => self::params($tool),
 			];
+			// Person-confirmed (C7): only a write can be, and only the literal true.
+			if ($entry['write'] && ($tool->meta[self::PERSON_META_KEY] ?? null) === true) {
+				$entry['person'] = true;
+			}
 			// What the page reads server support from (ADR-0001 §2), such as
 			// the doc types open_record's `doc_type` takes. Only present when
 			// the tool has an enum argument.
@@ -427,7 +437,7 @@ class ViewTools {
 	 * an older shape (or anything else in the cache) is looked up again
 	 * instead of failing later.
 	 *
-	 * @psalm-assert-if-true array<string, array{scopes: string, write: bool, title: string, params: list<string>, enums?: array<string, list<string>>, launch?: array{placement: string, label: string, icon: string, mime_types: list<string>}}> $value
+	 * @psalm-assert-if-true array<string, array{scopes: string, write: bool, title: string, params: list<string>, person?: bool, enums?: array<string, list<string>>, launch?: array{placement: string, label: string, icon: string, mime_types: list<string>}}> $value
 	 */
 	public static function isEntries(mixed $value): bool {
 		if (!is_array($value)) {
@@ -437,6 +447,7 @@ class ViewTools {
 			if (!is_string($name) || !is_array($tool)
 				|| !is_string($tool['scopes'] ?? null) || !is_bool($tool['write'] ?? null) || !is_string($tool['title'] ?? null)
 				|| !self::isNameList($tool['params'] ?? null)
+				|| (array_key_exists('person', $tool) && !is_bool($tool['person']))
 				|| (array_key_exists('enums', $tool) && !self::isEnumMap($tool['enums']))
 				|| (array_key_exists('launch', $tool) && !self::isLaunch($tool['launch']))) {
 				return false;
@@ -490,7 +501,7 @@ class ViewTools {
 	 * token lacks, so the union never names a scope the user lacks: a user
 	 * without files.write has no apply_changes, and opens read-only.
 	 *
-	 * @param array<string, array{scopes: string, write: bool, title: string, params: list<string>, enums?: array<string, list<string>>, launch?: array{placement: string, label: string, icon: string, mime_types: list<string>}}> $tools
+	 * @param array<string, array{scopes: string, write: bool, title: string, params: list<string>, person?: bool, enums?: array<string, list<string>>, launch?: array{placement: string, label: string, icon: string, mime_types: list<string>}}> $tools
 	 */
 	public static function scopesFor(array $tools, string $uri, string $name): string {
 		$own = $tools[$name]['scopes'] ?? '';

@@ -12,6 +12,8 @@ use OCA\Astrolabe\Service\Assistant\AgentLoop;
 use OCA\Astrolabe\Service\Assistant\AssistantCapabilities;
 use OCA\Astrolabe\Service\Mcp\McpClientFactory;
 use OCA\Astrolabe\Service\Mcp\McpUnavailableException;
+use OCA\Astrolabe\Service\McpApp\InteractiveSession;
+use OCA\Astrolabe\Service\McpApp\PersonConfirmation;
 use OCA\Astrolabe\Service\McpApp\RedactionProposals;
 use OCA\Astrolabe\Service\McpApp\ViewTools;
 use OCP\AppFramework\Controller;
@@ -52,6 +54,8 @@ final class McpAppController extends Controller {
 		private ViewTools $viewTools,
 		private LoggerInterface $logger,
 		private AssistantCapabilities $assistantCapabilities,
+		private PersonConfirmation $personConfirmation,
+		private InteractiveSession $interactiveSession,
 	) {
 		parent::__construct($appName, $request);
 	}
@@ -59,9 +63,14 @@ final class McpAppController extends Controller {
 	/**
 	 * Relay a view's tools/call. Which tools `$uri` may call, and the scopes to
 	 * mint for each, come from the MCP server ({@see ViewTools}). A write needs
-	 * `$confirmed`, which the host sets after asking the user. That is a UX
-	 * step against the sandboxed view, which cannot reach this API, not an
-	 * authorization boundary: the user's own session could send it.
+	 * `$confirmed`, which the host sets after asking the user. For an ordinary
+	 * write that is a UX step against the sandboxed view, which cannot reach
+	 * this API: the user's own session could send it.
+	 *
+	 * For a person-confirmed tool (C7, nextcloud-mcp-server ADR-047) the dialog
+	 * is an authorization step: the dialog shows the MCP server's summary of the
+	 * change, and a confirmed call is recorded for the MCP server to consume
+	 * only from a person's browser session ({@see self::callPersonTool()}).
 	 *
 	 * `$launch` calls the view's launch tool, whatever `$name` says: a chat
 	 * link names only the view, and which tool opens it comes from this
@@ -108,6 +117,14 @@ final class McpAppController extends Controller {
 			}
 			$arguments[$idArg] = $id;
 		}
+		// A person-confirmed tool (C7, nextcloud-mcp-server ADR-047): the MCP
+		// server runs it only after consuming a confirmation recorded here, so
+		// the host dialog is an authorization step for it, not only UX. What
+		// the listing does not mark is relayed as before (below): an old or
+		// cached listing then gets the MCP server's refusal, the safe result.
+		if ($tool['write'] && ($tool['person'] ?? false) === true) {
+			return $this->callPersonTool($name, $tool, $arguments, $confirmed);
+		}
 		if ($tool['write'] && !$confirmed) {
 			return new JSONResponse(['error' => 'This change needs your confirmation', 'confirm' => true, 'title' => $tool['title']], Http::STATUS_CONFLICT);
 		}
@@ -126,6 +143,52 @@ final class McpAppController extends Controller {
 			fn ($c) => $c->callTool($name, $arguments)->jsonSerialize(),
 			$tool['scopes'],
 		);
+	}
+
+	/**
+	 * Relay a call to a person-confirmed tool. Unconfirmed: answer the host
+	 * with the MCP server's summary of the change (C0.1), or refuse when it
+	 * has none. Confirmed: only from a person's browser session
+	 * ({@see InteractiveSession}, C0.3), and only after the confirmation for
+	 * the token's hash is recorded (C2); a failed write is not forwarded.
+	 *
+	 * @param array{scopes: string, write: bool, title: string, params: list<string>, person?: bool, ...} $tool
+	 * @param array<string, mixed> $arguments
+	 */
+	private function callPersonTool(string $name, array $tool, array $arguments, bool $confirmed): JSONResponse {
+		/** @var mixed $approval */
+		$approval = $arguments['approval'] ?? null;
+		if (!is_string($approval) || $approval === '') {
+			return new JSONResponse(['error' => 'This change needs an approval from its page. Reload the page and try again.'], Http::STATUS_BAD_REQUEST);
+		}
+		$uid = $this->uid();
+		if (!$confirmed) {
+			$summary = $this->personConfirmation->summary($uid, $name, $approval);
+			if ($summary === null) {
+				return new JSONResponse([
+					'error' => 'The MCP server did not describe this change, so it cannot be confirmed. Reload the page and try again, or ask an administrator to update the MCP server.',
+					'confirm' => false,
+					'code' => 'summary_unavailable',
+				], Http::STATUS_CONFLICT);
+			}
+			return new JSONResponse([
+				'error' => 'This change needs your confirmation',
+				'confirm' => true,
+				'title' => $tool['title'],
+				'summary' => $summary,
+			], Http::STATUS_CONFLICT);
+		}
+		if (!$this->interactiveSession->allowsConfirmation()) {
+			$this->logger->info('MCP App host: refused a person confirmation for {tool} outside an interactive browser session', ['tool' => $name, 'app' => Application::APP_ID]);
+			return new JSONResponse(['error' => InteractiveSession::REFUSAL_MESSAGE, 'code' => InteractiveSession::REFUSAL_CODE], Http::STATUS_FORBIDDEN);
+		}
+		try {
+			$this->personConfirmation->record($uid, $name, $approval);
+		} catch (\Throwable $e) {
+			$this->logger->error('MCP App host: could not record a person confirmation', ['exception' => $e, 'app' => Application::APP_ID]);
+			return new JSONResponse(['error' => 'Your confirmation could not be saved. Nothing was changed; try again later.'], Http::STATUS_SERVICE_UNAVAILABLE);
+		}
+		return $this->withClient($tool['scopes'], fn ($c) => $c->callTool($name, $arguments)->jsonSerialize());
 	}
 
 	/**

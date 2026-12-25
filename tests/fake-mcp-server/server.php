@@ -3,7 +3,7 @@
 declare(strict_types=1);
 
 /**
- * A standalone MCP server for tests and previews: two invented tools over notes.
+ * A standalone MCP server for tests and previews: three invented tools over notes.
  *
  * Run it from the repository root with PHP's built-in server:
  *
@@ -29,6 +29,11 @@ declare(strict_types=1);
  * - `example_archive_note` asks one form question with a single boolean field
  *   and archives the note only on an accepted answer whose field is true. Each
  *   change writes one line to stderr naming the note id.
+ * - `example_archive_note_confirmed` is a person-confirmed write
+ *   (`_meta` `nextcloud-mcp/effect: in_place`, `nextcloud-mcp/person: true`,
+ *   nextcloud-mcp-server ADR-047): it takes `note_id` and a non-empty
+ *   `approval` and archives the note without a question, since the person
+ *   confirms in the host dialog. It does not check the approval.
  *
  * It accepts any `Authorization` header, or none, and checks no scope. It is a
  * test fixture: nothing under `tests/` is packaged with the app.
@@ -198,6 +203,31 @@ $archiveNote = static function (RequestContext $context, int $note_id) use ($loa
 	});
 };
 
+/**
+ * The person-confirmed tool (nextcloud-mcp-server ADR-047): archives a note
+ * with no question asked, because the person confirmed in the host dialog.
+ * It checks only that an `approval` was sent; this fixture does not verify
+ * it or consume a confirmation, as the real MCP server does.
+ */
+$archiveNoteConfirmed = static function (int $note_id, string $approval) use ($load, $save, $locked): string {
+	if ($approval === '') {
+		return 'An approval is required. Nothing was changed.';
+	}
+	return $locked(static function () use ($note_id, $load, $save): string {
+		$notes = $load();
+		if (!isset($notes[$note_id])) {
+			return sprintf('There is no note %d. Nothing was changed.', $note_id);
+		}
+		if ($notes[$note_id]['archived']) {
+			return sprintf('Note %d is already archived. Nothing was changed.', $note_id);
+		}
+		$notes[$note_id]['archived'] = true;
+		$save($notes);
+		file_put_contents('php://stderr', sprintf("fake-mcp: archived note %d after a person's confirmation\n", $note_id));
+		return sprintf('Note %d was archived.', $note_id);
+	});
+};
+
 $server = Server::builder()
 	->setServerInfo('Astrolabe fake MCP server', '1.0.0')
 	->setCapabilities(new ServerCapabilities(tools: true))
@@ -224,6 +254,22 @@ $server = Server::builder()
 			'required' => ['note_id'],
 		],
 		meta: ['nextcloud-mcp/effect' => 'in_place'],
+	)
+	->addTool(
+		$archiveNoteConfirmed,
+		name: 'example_archive_note_confirmed',
+		title: 'Archive note (person-confirmed)',
+		description: 'Archives one example note by id once a person confirmed it in the host page.',
+		annotations: new ToolAnnotations(readOnlyHint: false, destructiveHint: true),
+		inputSchema: [
+			'type' => 'object',
+			'properties' => [
+				'note_id' => ['type' => 'integer', 'description' => 'The id of the note to archive'],
+				'approval' => ['type' => 'string', 'description' => 'The approval token its prepare step minted'],
+			],
+			'required' => ['note_id', 'approval'],
+		],
+		meta: ['nextcloud-mcp/effect' => 'in_place', 'nextcloud-mcp/person' => true],
 	)
 	->build();
 

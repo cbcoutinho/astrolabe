@@ -94,6 +94,38 @@ final class FakeMcpServerTest extends TestCase {
 		$this->assertSame(['note_id'], $archive->inputSchema['required'] ?? null);
 	}
 
+	/** C7: the person-confirmed tool carries the flag, the other tools do not. */
+	public function testListsAPersonConfirmedWriteWithThePersonFlag(): void {
+		$this->startServer($this->stateDir);
+		$client = $this->client();
+
+		$tools = [];
+		foreach ($client->listTools()->tools as $tool) {
+			$tools[$tool->name] = $tool;
+		}
+		$client->disconnect();
+
+		$this->assertArrayHasKey('example_archive_note_confirmed', $tools);
+		$person = $tools['example_archive_note_confirmed'];
+		$this->assertTrue($person->meta['nextcloud-mcp/person'] ?? null);
+		$this->assertSame('in_place', $person->meta['nextcloud-mcp/effect'] ?? null);
+		$this->assertFalse($person->annotations?->readOnlyHint);
+		$this->assertSame('string', $person->inputSchema['properties']['approval']['type'] ?? null);
+		$this->assertArrayNotHasKey('nextcloud-mcp/person', $tools['example_archive_note']->meta ?? []);
+		$this->assertArrayNotHasKey('nextcloud-mcp/person', $tools['example_list_notes']->meta ?? []);
+	}
+
+	public function testThePersonConfirmedToolArchivesWithoutAQuestion(): void {
+		$this->startServer($this->stateDir);
+		$client = $this->client();
+
+		$client->callTool('example_archive_note_confirmed', ['note_id' => 42, 'approval' => 'invented-approval']);
+		$client->disconnect();
+
+		$this->assertSame([], $this->asked);
+		$this->assertStringContainsString('archived note 42', (string)file_get_contents($this->stderrFile));
+	}
+
 	public function testAnAcceptedAnswerArchivesNote42Once(): void {
 		$this->startServer($this->stateDir);
 		$client = $this->client();

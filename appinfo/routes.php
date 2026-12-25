@@ -45,6 +45,14 @@ return [
 			'verb' => 'POST',
 		],
 
+		// TEST-ONLY session check for the e2e login-type tests (ADR-0002 §7): 404
+		// unless the system config flag astrolabe.person_session_check_endpoint_enabled is set.
+		[
+			'name' => 'person_session_check#check',
+			'url' => '/api/v1/test/person-session-check',
+			'verb' => 'POST',
+		],
+
 		// Admin provisioning (admin-only via SecurityMiddleware — these methods
 		// carry no #[NoAdminRequired] attribute)
 		[

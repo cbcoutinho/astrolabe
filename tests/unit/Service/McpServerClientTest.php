@@ -10,6 +10,7 @@ use OCA\Astrolabe\Service\McpServerClient;
 use OCP\App\IAppManager;
 use OCP\IConfig;
 use OCP\IRequest;
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\MockObject\MockObject;
 use PHPUnit\Framework\TestCase;
 use Psr\Http\Client\ClientInterface;
@@ -698,5 +699,57 @@ final class McpServerClientTest extends TestCase {
 		$this->assertArrayNotHasKey('tenant_suspended', $status);
 
 		$this->assertSame(['error' => 'Unexpected HTTP 402 from MCP server'], $this->client->listWebhooks('tok'));
+	}
+
+	// C6: the approval summary for a person-confirmed tool's host dialog.
+
+	public function testApprovalSummaryPostsTheHashAndToolWithTheUsersToken(): void {
+		$sent = null;
+		$this->httpClient->method('sendRequest')->willReturnCallback(function (RequestInterface $request) use (&$sent): ResponseInterface {
+			$sent = $request;
+			return $this->makeResponse(200, '{"summary":"  Rename 2 files "}');
+		});
+
+		$summary = $this->client->getApprovalSummary('user-token', hash('sha256', 'tok'), 'example_submit');
+
+		$this->assertSame('Rename 2 files', $summary);
+		$this->assertInstanceOf(RequestInterface::class, $sent);
+		$this->assertSame('POST', $sent->getMethod());
+		$this->assertStringEndsWith('/api/v1/approvals/summary', (string)$sent->getUri());
+		$this->assertSame('Bearer user-token', $sent->getHeaderLine('Authorization'));
+		$this->assertSame(['token_hash' => hash('sha256', 'tok'), 'tool' => 'example_submit'], json_decode((string)$sent->getBody(), true));
+	}
+
+	/** @return iterable<string, array{int, string}> */
+	public static function noSummary(): iterable {
+		yield 'not found' => [404, '{"error":"no such token"}'];
+		yield 'no route on an older server' => [404, '{"detail":"Not Found"}'];
+		yield 'server error' => [500, 'oops'];
+		yield 'unauthorized' => [401, '{"error":"bad token"}'];
+		yield 'not json' => [200, 'Rename 2 files'];
+		yield 'no summary key' => [200, '{"text":"Rename 2 files"}'];
+		yield 'empty summary' => [200, '{"summary":"   "}'];
+		yield 'summary not a string' => [200, '{"summary":["Rename"]}'];
+		yield 'two lines' => [200, '{"summary":"Rename 2 files\nand delete all"}'];
+		yield 'too long' => [200, json_encode(['summary' => str_repeat('a', 201)], JSON_THROW_ON_ERROR)];
+	}
+
+	#[DataProvider('noSummary')]
+	public function testApprovalSummaryIsNullForAnythingButAOneLineSummary(int $status, string $body): void {
+		$this->httpClient->method('sendRequest')->willReturn($this->makeResponse($status, $body));
+
+		$this->assertNull($this->client->getApprovalSummary('user-token', hash('sha256', 'tok'), 'example_submit'));
+	}
+
+	public function testApprovalSummaryIsNullWhenTheServerIsUnreachable(): void {
+		$this->httpClient->method('sendRequest')->willThrowException(new \RuntimeException('connection refused'));
+
+		$this->assertNull($this->client->getApprovalSummary('user-token', hash('sha256', 'tok'), 'example_submit'));
+	}
+
+	public function testASummaryOfExactlyTwoHundredCharactersIsKept(): void {
+		$this->assertSame(str_repeat('é', 200), McpServerClient::approvalSummary(str_repeat('é', 200)));
+		$this->assertSame('<b>x</b>', McpServerClient::approvalSummary('<b>x</b>'), 'markup is text; the host escapes it');
+		$this->assertNull(McpServerClient::approvalSummary("tab\there"));
 	}
 }
