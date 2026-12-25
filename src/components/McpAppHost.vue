@@ -298,18 +298,22 @@ export default {
 				const title = prompt.title
 				const summary = prompt.summary
 				// shortcut: the document viewer still asks with native confirm(); pages use Nextcloud's dialog, move the viewer over too if it jars.
-				const ok = this.page
-					? await showConfirmation({
-							name: title,
-							text: summary
-								? t('astrolabe', '“{page}” wants to make this change: {summary}', { page: this.title, summary }, undefined, plain)
-								: t('astrolabe', '“{page}” wants to do this. It can change your files.', { page: this.title }),
-							labelConfirm: t('astrolabe', 'Continue'),
-							labelReject: t('astrolabe', 'Cancel'),
-						})
-					: window.confirm(summary
-							? t('astrolabe', 'The document viewer wants to: {title}. {summary} Continue?', { title, summary }, undefined, plain)
-							: t('astrolabe', 'The document viewer wants to: {title}. This changes your files. Continue?', { title }))
+				let ok
+				if (this.page) {
+					const text = summary
+						? t('astrolabe', '“{page}” wants to make this change: {summary}', { page: this.title, summary }, undefined, plain)
+						: t('astrolabe', '“{page}” wants to do this. It can change your files.', { page: this.title })
+					ok = await showConfirmation({
+						name: title,
+						text,
+						labelConfirm: t('astrolabe', 'Continue'),
+						labelReject: t('astrolabe', 'Cancel'),
+					})
+				} else {
+					ok = window.confirm(summary
+						? t('astrolabe', 'The document viewer wants to: {title}. {summary} Continue?', { title, summary }, undefined, plain)
+						: t('astrolabe', 'The document viewer wants to: {title}. This changes your files. Continue?', { title }))
+				}
 				if (!ok) {
 					return { content: [{ type: 'text', text: 'The user cancelled the change.' }], isError: true }
 				}

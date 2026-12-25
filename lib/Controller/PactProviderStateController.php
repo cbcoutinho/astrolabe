@@ -148,17 +148,11 @@ final class PactProviderStateController extends Controller {
 				break;
 			case 'a confirmation exists for user, tool and hash':
 				// C3: the MCP server consumes it. Teardown removes what is left.
-				[$userId, $tool, $hash] = self::confirmationParams($params);
-				if ($setup) {
-					$this->confirmations->record($userId, $tool, $hash, $this->time->getTime());
-				} else {
-					$this->confirmations->consume($userId, $tool, $hash, $this->time->getTime());
-				}
+				$this->confirmationState($setup, $params);
 				break;
 			case 'no confirmation':
 				// Nothing recorded: remove one a previous state may have left.
-				[$userId, $tool, $hash] = self::confirmationParams($params);
-				$this->confirmations->consume($userId, $tool, $hash, $this->time->getTime());
+				$this->confirmationState(false, $params);
 				break;
 			default:
 				// A state the consumer added without a handler here: fail loudly
@@ -167,6 +161,20 @@ final class PactProviderStateController extends Controller {
 		}
 
 		return new JSONResponse(['state' => $state, 'action' => $action]);
+	}
+
+	/**
+	 * Seed (`$record`) or remove the C3 confirmation a state names.
+	 *
+	 * @param array<array-key, mixed> $params
+	 */
+	private function confirmationState(bool $record, array $params): void {
+		[$userId, $tool, $hash] = self::confirmationParams($params);
+		if ($record) {
+			$this->confirmations->record($userId, $tool, $hash, $this->time->getTime());
+		} else {
+			$this->confirmations->consume($userId, $tool, $hash, $this->time->getTime());
+		}
 	}
 
 	/**
