@@ -59,6 +59,8 @@ final class ApprovalConfirmationController extends Controller {
 		}
 		$row = $this->confirmations->consume($userId, $tool, $tokenHash, $this->time->getTime());
 		if ($row === null) {
+			// Low level, but there: a refused tool run shows up next to it.
+			$this->logger->debug('No person confirmation to consume for tool {tool} of user {uid}', ['tool' => $tool, 'uid' => $userId]);
 			return new JSONResponse(['confirmed' => false], Http::STATUS_NOT_FOUND);
 		}
 		$this->logger->info('Person confirmation consumed for tool {tool} of user {uid}', ['tool' => $tool, 'uid' => $userId]);

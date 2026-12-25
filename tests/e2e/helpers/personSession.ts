@@ -22,7 +22,7 @@ export const SESSION_CHECK = '/apps/astrolabe/api/v1/test/person-session-check'
 export const REFUSAL_CODE = 'interactive_session_required'
 
 /** Asks the session check, with the given headers. */
-export async function checkSession(request: APIRequestContext, headers: Record<string, string> = {}): Promise<APIResponse> {
+export function checkSession(request: APIRequestContext, headers: Record<string, string> = {}): Promise<APIResponse> {
 	return request.post(SESSION_CHECK, { headers, failOnStatusCode: false })
 }
 
@@ -50,18 +50,17 @@ export async function pageRequestToken(page: Page): Promise<string> {
 
 /**
  * A request that sends only the cookies an earlier header login returned,
- * with a CSRF token fetched with those cookies. When that login returned no
- * session cookie there is no session to reuse: the request is then not
- * authenticated at all, which refuses it too, and is reported as such.
+ * with a CSRF token fetched with those cookies. Either the cookie names a
+ * logged-in session, which must get the C0.3 refusal, or it names none: a
+ * stateless header login (user_oidc bearer, for one) leaves an anonymous
+ * session cookie behind, so the follow-up is not authenticated at all (401),
+ * which refuses it too. It must never pass the check.
  */
 export async function expectCookieOnlyFollowUpRefused(request: APIRequestContext, what: string): Promise<void> {
-	const state = await request.storageState()
-	const hasSession = state.cookies.some((c) => /^(oc[a-z0-9]+|nc_session_id|nc_token)$/.test(c.name))
 	const csrf = await request.get('/csrftoken', { failOnStatusCode: false })
 	const token = csrf.ok() ? String((await csrf.json()).token ?? '') : ''
 	const response = await checkSession(request, token ? { requesttoken: token } : {})
-	if (!hasSession) {
-		expect([401, 403], `${what}: no session cookie came back, so the follow-up must not be authenticated`).toContain(response.status())
+	if (response.status() === 401) {
 		return
 	}
 	await expectRefused(response, `${what}, cookie-only follow-up`)
