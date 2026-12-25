@@ -14,3 +14,7 @@ php /var/www/html/occ config:system:set allow_local_remote_servers --value=true 
 
 # Disable first-run wizard
 php /var/www/html/occ config:app:set --value false firstrunwizard wizard_enabled
+
+# TEST-ONLY: the session-check endpoint behind person-confirmation-session.spec.ts
+# (PersonSessionCheckController). Never set this outside a throwaway test stack.
+php /var/www/html/occ config:system:set astrolabe.person_session_check_endpoint_enabled --value=true --type=boolean
