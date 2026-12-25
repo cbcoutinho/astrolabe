@@ -218,9 +218,14 @@ test('plainLine keeps one line of at most 200 characters', () => {
 			s += pick(r, parts)
 		}
 		const line = plainLine(s)
-		// eslint-disable-next-line no-control-regex
-		assert.ok(!/[\u0000-\u001f\u2028\u2029]/.test(line), JSON.stringify(s))
+		const codes = Array.from(line, (c) => c.codePointAt(0))
+		assert.ok(!codes.some((code) => code <= 0x1f || code === 0x2028 || code === 0x2029), JSON.stringify(s))
 		assert.ok(Array.from(line).length <= 200)
 	}
 	assert.equal(plainLine(42), '')
+})
+
+test('plainLine turns each run of control characters into one space and keeps other spaces', () => {
+	assert.equal(plainLine('Rename\r\n\u00852  files\n'), 'Rename 2  files')
+	assert.equal(plainLine('\u2028\tA\u0000B'), 'A B')
 })

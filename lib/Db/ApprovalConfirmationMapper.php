@@ -102,11 +102,8 @@ class ApprovalConfirmationMapper extends QBMapper {
 	/** Protected as a seam: the single-use policy above is what the unit tests pin, without a database. */
 	protected function findFor(string $userId, string $tool, string $tokenHash): ?ApprovalConfirmation {
 		$qb = $this->db->getQueryBuilder();
-		$qb->select('*')
-			->from($this->getTableName())
-			->where($qb->expr()->eq('token_hash', $qb->createNamedParameter($tokenHash, IQueryBuilder::PARAM_STR)))
-			->andWhere($qb->expr()->eq('user_id', $qb->createNamedParameter($userId, IQueryBuilder::PARAM_STR)))
-			->andWhere($qb->expr()->eq('tool', $qb->createNamedParameter($tool, IQueryBuilder::PARAM_STR)));
+		$qb->select('*')->from($this->getTableName());
+		self::matching($qb, ['token_hash' => $tokenHash, 'user_id' => $userId, 'tool' => $tool]);
 
 		try {
 			return $this->findEntity($qb);
@@ -117,20 +114,37 @@ class ApprovalConfirmationMapper extends QBMapper {
 
 	/** @return int rows removed: 1 when this caller won the row, 0 when another did */
 	protected function deleteRow(ApprovalConfirmation $row): int {
-		$qb = $this->db->getQueryBuilder();
-		$qb->delete($this->getTableName())
-			->where($qb->expr()->eq('id', $qb->createNamedParameter($row->getId(), IQueryBuilder::PARAM_INT)))
-			->andWhere($qb->expr()->eq('user_id', $qb->createNamedParameter($row->getUserId(), IQueryBuilder::PARAM_STR)))
-			->andWhere($qb->expr()->eq('tool', $qb->createNamedParameter($row->getTool(), IQueryBuilder::PARAM_STR)))
-			->andWhere($qb->expr()->eq('token_hash', $qb->createNamedParameter($row->getTokenHash(), IQueryBuilder::PARAM_STR)));
-		return $qb->executeStatement();
+		return $this->deleteMatching([
+			'id' => $row->getId(),
+			'user_id' => $row->getUserId(),
+			'tool' => $row->getTool(),
+			'token_hash' => $row->getTokenHash(),
+		]);
 	}
 
 	protected function deleteFor(string $userId, string $tokenHash): void {
+		$this->deleteMatching(['token_hash' => $tokenHash, 'user_id' => $userId]);
+	}
+
+	/** @param array<string, int|string> $columns */
+	private function deleteMatching(array $columns): int {
 		$qb = $this->db->getQueryBuilder();
-		$qb->delete($this->getTableName())
-			->where($qb->expr()->eq('token_hash', $qb->createNamedParameter($tokenHash, IQueryBuilder::PARAM_STR)))
-			->andWhere($qb->expr()->eq('user_id', $qb->createNamedParameter($userId, IQueryBuilder::PARAM_STR)));
-		$qb->executeStatement();
+		$qb->delete($this->getTableName());
+		self::matching($qb, $columns);
+		return $qb->executeStatement();
+	}
+
+	/**
+	 * Filter on every column given, each by equality.
+	 *
+	 * @param array<string, int|string> $columns
+	 */
+	private static function matching(IQueryBuilder $qb, array $columns): void {
+		$conditions = [];
+		foreach ($columns as $column => $value) {
+			$type = is_int($value) ? IQueryBuilder::PARAM_INT : IQueryBuilder::PARAM_STR;
+			$conditions[] = $qb->expr()->eq($column, $qb->createNamedParameter($value, $type));
+		}
+		$qb->where(...$conditions);
 	}
 }
