@@ -220,6 +220,7 @@ import Clipboard from 'vue-material-design-icons/ClipboardTextOutline.vue'
 import Cog from 'vue-material-design-icons/Cog.vue'
 import FileDocument from 'vue-material-design-icons/FileDocumentOutline.vue'
 import Folder from 'vue-material-design-icons/FolderOutline.vue'
+import Inbox from 'vue-material-design-icons/InboxOutline.vue'
 import Magnify from 'vue-material-design-icons/Magnify.vue'
 import Puzzle from 'vue-material-design-icons/PuzzleOutline.vue'
 import ShieldAccount from 'vue-material-design-icons/ShieldAccount.vue'
@@ -244,6 +245,7 @@ const NAV_ICONS = {
 	'clipboard-text-outline': Clipboard,
 	'file-document-outline': FileDocument,
 	'folder-outline': Folder,
+	'inbox-outline': Inbox,
 	'puzzle-outline': Puzzle,
 	'shield-account': ShieldAccount,
 	'shield-lock-outline': ShieldLock,
