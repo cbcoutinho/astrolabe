@@ -5,12 +5,16 @@ declare(strict_types=1);
 namespace OCA\Astrolabe\Tests\Unit\Controller;
 
 use OCA\Astrolabe\Controller\PactProviderStateController;
+use OCA\Astrolabe\Db\ApprovalConfirmationMapper;
 use OCA\Astrolabe\Service\BackgroundSyncCredentialStorage;
 use OCA\Astrolabe\Service\SearchSources;
+use OCA\Astrolabe\Tests\Unit\Db\InMemoryApprovalConfirmationMapper;
 use OCP\App\IAppManager;
 use OCP\AppFramework\Http;
+use OCP\AppFramework\Utility\ITimeFactory;
 use OCP\IAppConfig;
 use OCP\IConfig;
+use OCP\IDBConnection;
 use OCP\IRequest;
 use OCP\IUser;
 use OCP\IUserSession;
@@ -22,6 +26,7 @@ class PactProviderStateControllerTest extends TestCase {
 	private IConfig&MockObject $config;
 	private IAppConfig&MockObject $appConfig;
 	private BackgroundSyncCredentialStorage&MockObject $credentialStorage;
+	private InMemoryApprovalConfirmationMapper $confirmations;
 	private PactProviderStateController $controller;
 
 	protected function setUp(): void {
@@ -29,12 +34,17 @@ class PactProviderStateControllerTest extends TestCase {
 		$this->config = $this->createMock(IConfig::class);
 		$this->appConfig = $this->createMock(IAppConfig::class);
 		$this->credentialStorage = $this->createMock(BackgroundSyncCredentialStorage::class);
+		$this->confirmations = new InMemoryApprovalConfirmationMapper($this->createMock(IDBConnection::class));
+		$time = $this->createMock(ITimeFactory::class);
+		$time->method('getTime')->willReturn(1_800_000_000);
 		$this->controller = new PactProviderStateController(
 			'astrolabe',
 			$this->createMock(IRequest::class),
 			$this->config,
 			$this->appConfig,
 			$this->credentialStorage,
+			$this->confirmations,
+			$time,
 		);
 	}
 
@@ -151,5 +161,36 @@ class PactProviderStateControllerTest extends TestCase {
 		$sources = new SearchSources($appManager, $appConfig, $config, $session);
 
 		$this->assertSame(['file'], $sources->effectiveEnabledDocTypes());
+	}
+
+	public function testTheConfirmationStateSeedsWhatThePactNamesAndTeardownRemovesIt(): void {
+		$this->enable();
+		$params = ['user_id' => 'carol', 'tool' => 'example_tool', 'token_hash' => hash('sha256', 'invented')];
+
+		$this->controller->handle('a confirmation exists for user, tool and hash', 'setup', $params);
+		$this->assertCount(1, $this->confirmations->rows);
+		$row = array_values($this->confirmations->rows)[0];
+		$this->assertSame(['carol', 'example_tool', hash('sha256', 'invented')], [$row->getUserId(), $row->getTool(), $row->getTokenHash()]);
+
+		$this->controller->handle('a confirmation exists for user, tool and hash', 'teardown', $params);
+		$this->assertSame([], $this->confirmations->rows);
+	}
+
+	public function testTheConfirmationStateHasDefaultsAndANoConfirmationStateClearsThem(): void {
+		$this->enable();
+
+		$this->controller->handle('a confirmation exists for user, tool and hash');
+		$row = array_values($this->confirmations->rows)[0];
+		$this->assertSame(PactProviderStateController::CONFIRMATION_USER, $row->getUserId());
+		$this->assertSame(hash('sha256', PactProviderStateController::CONFIRMATION_TOKEN), $row->getTokenHash());
+
+		$this->assertSame(Http::STATUS_OK, $this->controller->handle('no confirmation')->getStatus());
+		$this->assertSame([], $this->confirmations->rows);
+	}
+
+	public function testTheConfirmationParamsHashAPlainToken(): void {
+		[, , $hash] = PactProviderStateController::confirmationParams(['token' => 'abc']);
+		$this->assertSame(hash('sha256', 'abc'), $hash);
+		$this->assertTrue(ApprovalConfirmationMapper::isTokenHash($hash));
 	}
 }

@@ -52,6 +52,14 @@ return [
 			'url' => '/api/v1/background-sync/credentials/{userId}',
 			'verb' => 'GET',
 		],
+		// Person-confirmed approvals (C3, nextcloud-mcp-server ADR-047): the MCP
+		// server consumes a confirmation the MCP App host recorded. Admin-only via
+		// SecurityMiddleware, like credentials#getCredentials.
+		[
+			'name' => 'approval_confirmation#consume',
+			'url' => '/api/v1/approvals/confirmations/consume',
+			'verb' => 'POST',
+		],
 		[
 			'name' => 'credentials#adminListProvisioning',
 			'url' => '/api/v1/background-sync/admin/users',
