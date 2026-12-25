@@ -45,7 +45,7 @@
     "@playwright/test": "1.66.1",
     "@vitejs/plugin-vue": "6.1.2",
     "eslint": "10.17.0",
-    "sass-embedded": "1.109.0",
+    "sass-embedded": "2.3.0",
     "stylelint": "17.16.0",
     "terser": "5.51.4",
     "vite": "8.4.4"
