@@ -14,7 +14,8 @@ use PhpPact\Standalone\ProviderVerifier\Verifier;
 use PHPUnit\Framework\TestCase;
 
 /**
- * Provider verification: nextcloud-mcp-server -> astrolabe credentials API.
+ * Provider verification: nextcloud-mcp-server -> astrolabe credentials API,
+ * OCS capabilities and person-confirmation consumption (C3, ADR-047).
  *
  * Replays the pacts the MCP server publishes for astrolabe (consumer
  * ``nextcloud-mcp-server``, provider ``astrolabe``) against a RUNNING Nextcloud

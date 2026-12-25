@@ -810,4 +810,82 @@ final class McpServerClientPactTest extends TestCase {
 		$this->assertSame('collective_page', $result['doc_type'] ?? null);
 		$this->assertSame($pageId, $result['doc_id'] ?? null);
 	}
+
+	/**
+	 * C6 (nextcloud-mcp-server ADR-047): the host dialog of a person-confirmed
+	 * tool shows the summary the server bound to the approval token at mint.
+	 * The state's params name the token's hash, tool and summary, so the
+	 * provider can seed exactly that token.
+	 */
+	public function testApprovalSummaryHonoursTheContract(): void {
+		$matcher = new Matcher();
+		$config = $this->mockServerConfig();
+		$hash = hash('sha256', 'pact-approval-token');
+
+		$request = (new ConsumerRequest())
+			->setMethod('POST')
+			->setPath('/api/v1/approvals/summary')
+			->addHeader('Authorization', $matcher->regex('Bearer mint-token', 'Bearer .+'))
+			->addHeader('Content-Type', 'application/json')
+			->setBody([
+				'token_hash' => $matcher->regex($hash, '^[0-9a-f]{64}$'),
+				'tool' => $matcher->like('example_apply_person'),
+			]);
+
+		$response = (new ProviderResponse())
+			->setStatus(200)
+			->addHeader('Content-Type', 'application/json')
+			->setBody(['summary' => $matcher->like('Rename 2 files')]);
+
+		$builder = new InteractionBuilder($config);
+		$builder
+			->given('a token with a summary exists for user and tool', [
+				'token' => 'pact-approval-token',
+				'token_hash' => $hash,
+				'tool' => 'example_apply_person',
+				'summary' => 'Rename 2 files',
+			])
+			->uponReceiving('a request for the summary of an approval token')
+			->with($request)
+			->willRespondWith($response);
+
+		$summary = $this->clientFor($config)->getApprovalSummary('mint-token', $hash, 'example_apply_person');
+
+		$this->assertTrue($builder->verify(), 'Pact consumer verification failed');
+		$this->assertSame('Rename 2 files', $summary);
+	}
+
+	/** C6: unknown, spent, expired, another user or tool, or no summary: 404, and the host refuses. */
+	public function testApprovalSummaryOfAnUnknownTokenIsA404(): void {
+		$matcher = new Matcher();
+		$config = $this->mockServerConfig();
+		$hash = hash('sha256', 'pact-unknown-approval-token');
+
+		$request = (new ConsumerRequest())
+			->setMethod('POST')
+			->setPath('/api/v1/approvals/summary')
+			->addHeader('Authorization', $matcher->regex('Bearer mint-token', 'Bearer .+'))
+			->addHeader('Content-Type', 'application/json')
+			->setBody([
+				'token_hash' => $matcher->regex($hash, '^[0-9a-f]{64}$'),
+				'tool' => $matcher->like('example_apply_person'),
+			]);
+
+		$response = (new ProviderResponse())
+			->setStatus(404)
+			->addHeader('Content-Type', 'application/json')
+			->setBody(['error' => $matcher->like('No summary for this approval')]);
+
+		$builder = new InteractionBuilder($config);
+		$builder
+			->given('no such token')
+			->uponReceiving('a request for the summary of an unknown approval token')
+			->with($request)
+			->willRespondWith($response);
+
+		$summary = $this->clientFor($config)->getApprovalSummary('mint-token', $hash, 'example_apply_person');
+
+		$this->assertTrue($builder->verify(), 'Pact consumer verification failed');
+		$this->assertNull($summary);
+	}
 }
