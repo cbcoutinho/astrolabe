@@ -118,7 +118,8 @@ final class ApprovalConfirmationControllerTest extends TestCase {
 
 	public function testTheRouteIsRegistered(): void {
 		/** @var array{routes: list<array{name: string, url: string, verb: string}>} $routes */
-		$routes = require dirname(__DIR__, 3) . '/appinfo/routes.php';
+		// Not require_once: it returns true, not the routes, once another test loaded the file.
+		$routes = require dirname(__DIR__, 3) . '/appinfo/routes.php'; // NOSONAR
 		$this->assertContains(
 			['name' => 'approval_confirmation#consume', 'url' => '/api/v1/approvals/confirmations/consume', 'verb' => 'POST'],
 			$routes['routes'],

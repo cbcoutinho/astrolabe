@@ -42,32 +42,15 @@ final class Version0680Date20261225000000CreateApprovalConfirmations extends Sim
 		}
 
 		$table = $schema->createTable('astrolabe_approval_conf');
-		$table->addColumn('id', Types::BIGINT, [
-			'autoincrement' => true,
-			'notnull' => true,
-			'length' => 20,
-		]);
-		$table->addColumn('user_id', Types::STRING, [
-			'notnull' => true,
-			'length' => 64,
-		]);
-		$table->addColumn('tool', Types::STRING, [
-			'notnull' => true,
-			'length' => 255,
-		]);
-		// Lowercase hex SHA-256 of the approval token; the token itself is never stored.
-		$table->addColumn('token_hash', Types::STRING, [
-			'notnull' => true,
-			'length' => 64,
-		]);
-		$table->addColumn('created_at', Types::INTEGER, [
-			'notnull' => true,
-			'default' => 0,
-		]);
-		$table->addColumn('expires_at', Types::INTEGER, [
-			'notnull' => true,
-			'default' => 0,
-		]);
+		$table->addColumn('id', Types::BIGINT, ['autoincrement' => true, 'notnull' => true, 'length' => 20]);
+		// token_hash is the lowercase hex SHA-256 of the approval token; the
+		// token itself is never stored.
+		foreach (['user_id' => 64, 'tool' => 255, 'token_hash' => 64] as $column => $length) {
+			$table->addColumn($column, Types::STRING, ['notnull' => true, 'length' => $length]);
+		}
+		foreach (['created_at', 'expires_at'] as $column) {
+			$table->addColumn($column, Types::INTEGER, ['notnull' => true, 'default' => 0]);
+		}
 
 		/** @psalm-suppress DeprecatedMethod — the replacement is not in the OCP surface. */
 		$table->setPrimaryKey(['id']);

@@ -155,6 +155,18 @@ class McpServerClient {
 	}
 
 	/**
+	 * POST a JSON body to the MCP server with a bearer token.
+	 *
+	 * @param array<array-key, mixed> $body
+	 */
+	private function postJson(string $path, string $bearer, array $body): ResponseInterface {
+		return $this->send('POST', $this->baseUrl . $path, $this->withUserAgent([
+			'headers' => ['Authorization' => 'Bearer ' . $bearer, 'Content-Type' => 'application/json'],
+			'json' => $body,
+		]));
+	}
+
+	/**
 	 * Run an HTTP request closure, optionally route non-2xx responses through
 	 * detectErrorResponse(), JSON-decode the body, and turn any failure
 	 * (transport, non-2xx, malformed JSON) into a structured ['error' => …]
@@ -706,16 +718,7 @@ class McpServerClient {
 		}
 
 		return $this->sendAndDecode(
-			fn (): ResponseInterface => $this->send('POST',
-				$this->baseUrl . '/api/v1/search',
-				$this->withUserAgent([
-					'headers' => [
-						'Authorization' => 'Bearer ' . $token,
-						'Content-Type' => 'application/json',
-					],
-					'json' => $body,
-				]),
-			),
+			fn (): ResponseInterface => $this->postJson('/api/v1/search', $token, $body),
 			'Unified search failed',
 			['query' => $query],
 		);
@@ -829,16 +832,7 @@ class McpServerClient {
 		}
 
 		return $this->sendAndDecode(
-			fn (): ResponseInterface => $this->send('POST',
-				$this->baseUrl . '/api/v1/webhooks',
-				$this->withUserAgent([
-					'headers' => [
-						'Authorization' => 'Bearer ' . $token,
-						'Content-Type' => 'application/json',
-					],
-					'json' => $requestBody,
-				]),
-			),
+			fn (): ResponseInterface => $this->postJson('/api/v1/webhooks', $token, $requestBody),
 			'Failed to create webhook',
 			['event' => $event],
 			usesErrorDetection: true,
@@ -863,16 +857,7 @@ class McpServerClient {
 	 */
 	public function purgeDocTypes(array $docTypes, string $token): array {
 		return $this->sendAndDecode(
-			fn (): ResponseInterface => $this->send('POST',
-				$this->baseUrl . '/api/v1/vector-sync/purge',
-				$this->withUserAgent([
-					'headers' => [
-						'Authorization' => 'Bearer ' . $token,
-						'Content-Type' => 'application/json',
-					],
-					'json' => ['doc_types' => $docTypes],
-				]),
-			),
+			fn (): ResponseInterface => $this->postJson('/api/v1/vector-sync/purge', $token, ['doc_types' => $docTypes]),
 			'Failed to purge indexed documents',
 			usesErrorDetection: true,
 		);
@@ -990,16 +975,7 @@ class McpServerClient {
 		}
 
 		return $this->sendAndDecode(
-			fn (): ResponseInterface => $this->send('POST',
-				$this->baseUrl . '/webhooks/nextcloud',
-				$this->withUserAgent([
-					'headers' => [
-						'Authorization' => 'Bearer ' . $this->webhookSecret,
-						'Content-Type' => 'application/json',
-					],
-					'json' => $envelope,
-				]),
-			),
+			fn (): ResponseInterface => $this->postJson('/webhooks/nextcloud', $this->webhookSecret, $envelope),
 			'Failed to deliver sync event',
 			['event_class' => $eventClass],
 			usesErrorDetection: true,
@@ -1020,16 +996,7 @@ class McpServerClient {
 	 */
 	public function getApprovalSummary(string $token, string $tokenHash, string $tool): ?string {
 		try {
-			$response = $this->send('POST',
-				$this->baseUrl . '/api/v1/approvals/summary',
-				$this->withUserAgent([
-					'headers' => [
-						'Authorization' => 'Bearer ' . $token,
-						'Content-Type' => 'application/json',
-					],
-					'json' => ['token_hash' => $tokenHash, 'tool' => $tool],
-				]),
-			);
+			$response = $this->postJson('/api/v1/approvals/summary', $token, ['token_hash' => $tokenHash, 'tool' => $tool]);
 		} catch (\Exception $e) {
 			$this->logger->warning('Could not fetch the approval summary', ['error' => $e->getMessage(), 'tool' => $tool]);
 			return null;

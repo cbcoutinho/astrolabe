@@ -157,6 +157,28 @@ export function plainLine(value) {
 	if (typeof value !== 'string') {
 		return ''
 	}
-	// eslint-disable-next-line no-control-regex
-	return Array.from(value.replace(/[\u0000-\u001f\u007f-\u009f\u2028\u2029]+/g, ' ').trim()).slice(0, MAX_SUMMARY).join('')
+	let spaced = ''
+	let inControlRun = false
+	for (const c of value) {
+		const control = isControl(c)
+		if (!control) {
+			spaced += c
+		} else if (!inControlRun) {
+			spaced += ' '
+		}
+		inControlRun = control
+	}
+	return Array.from(spaced.trim()).slice(0, MAX_SUMMARY).join('')
+}
+
+/**
+ * Whether a character is a C0 or C1 control character or a line or paragraph
+ * separator: the characters a one-line summary must not contain.
+ *
+ * @param {string} c one character
+ * @return {boolean}
+ */
+function isControl(c) {
+	const code = c.codePointAt(0) ?? 0
+	return code <= 0x1f || (code >= 0x7f && code <= 0x9f) || code === 0x2028 || code === 0x2029
 }
