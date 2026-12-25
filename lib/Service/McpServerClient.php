@@ -1007,6 +1007,57 @@ class McpServerClient {
 	}
 
 	/**
+	 * The summary the MCP server bound to an approval token at mint (C6,
+	 * nextcloud-mcp-server ADR-047), for the host dialog of a person-confirmed
+	 * tool. Read-only on the server: the token is not spent.
+	 *
+	 * Returns null for anything but a 200 with a summary that is one line of
+	 * plain text, 1 to 200 characters (C5): a 404, an error, a server without
+	 * the route, or a malformed answer. The caller then refuses the call.
+	 *
+	 * @param string $token the user's OAuth bearer token
+	 * @param string $tokenHash lowercase hex SHA-256 of the approval token (C1)
+	 */
+	public function getApprovalSummary(string $token, string $tokenHash, string $tool): ?string {
+		try {
+			$response = $this->send('POST',
+				$this->baseUrl . '/api/v1/approvals/summary',
+				$this->withUserAgent([
+					'headers' => [
+						'Authorization' => 'Bearer ' . $token,
+						'Content-Type' => 'application/json',
+					],
+					'json' => ['token_hash' => $tokenHash, 'tool' => $tool],
+				]),
+			);
+		} catch (\Exception $e) {
+			$this->logger->warning('Could not fetch the approval summary', ['error' => $e->getMessage(), 'tool' => $tool]);
+			return null;
+		}
+		if ($response->getStatusCode() !== 200) {
+			$this->logger->info('No approval summary for tool {tool}: HTTP {status}', ['tool' => $tool, 'status' => $response->getStatusCode()]);
+			return null;
+		}
+		/** @var mixed $data */
+		$data = json_decode((string)$response->getBody(), true);
+		/** @var mixed $summary */
+		$summary = is_array($data) ? ($data['summary'] ?? null) : null;
+		return is_string($summary) ? self::approvalSummary($summary) : null;
+	}
+
+	/**
+	 * A summary as C5 allows it, trimmed: one line with no control characters,
+	 * 1 to 200 characters; null otherwise.
+	 */
+	public static function approvalSummary(string $summary): ?string {
+		$summary = trim($summary);
+		if (preg_match('/^[^\p{Cc}\x{2028}\x{2029}]{1,200}\z/u', $summary) !== 1) {
+			return null;
+		}
+		return $summary;
+	}
+
+	/**
 	 * Whether a request failed because the MCP server did not answer in time
 	 * (Nextcloud's HTTP client gives up after 30 s). A search usually waits
 	 * that long on the embedding service, e.g. a GPU backend starting up.

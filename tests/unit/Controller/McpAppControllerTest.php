@@ -19,16 +19,25 @@ use OCA\Astrolabe\Service\Assistant\AgentLoop;
 use OCA\Astrolabe\Service\Assistant\AssistantCapabilities;
 use OCA\Astrolabe\Service\Mcp\McpClientFactory;
 use OCA\Astrolabe\Service\Mcp\McpUnavailableException;
+use OCA\Astrolabe\Service\McpApp\InteractiveSession;
+use OCA\Astrolabe\Service\McpApp\PersonConfirmation;
 use OCA\Astrolabe\Service\McpApp\RedactionProposals;
 use OCA\Astrolabe\Service\McpApp\ViewTools;
+use OCA\Astrolabe\Service\McpServerClient;
+use OCA\Astrolabe\Service\McpTokenMinter;
+use OCA\Astrolabe\Tests\Unit\Db\InMemoryApprovalConfirmationMapper;
 use OCA\Astrolabe\Tests\Unit\PropertyGenerators;
+use OCA\Astrolabe\Tests\Unit\Service\McpApp\InteractiveSessionFixture;
 use OCP\AppFramework\Http;
+use OCP\AppFramework\Utility\ITimeFactory;
 use OCP\ICache;
 use OCP\ICacheFactory;
+use OCP\IDBConnection;
 use OCP\IRequest;
 use OCP\IUser;
 use OCP\IUserSession;
 use OCP\Security\ISecureRandom;
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\MockObject\MockObject;
 use PHPUnit\Framework\TestCase;
 use Psr\Log\LoggerInterface;
@@ -90,9 +99,44 @@ final class McpAppControllerTest extends TestCase {
 		], self::MARKED_URI);
 	}
 
+	/** A plugin view with a person-confirmed tool (C7) beside an ordinary approval. */
+	private const PERSON_URI = 'ui://example/inbox.html';
+	private const APPROVAL = 'invented-approval-token';
+
+	/**
+	 * What forView() makes of a listing with a person-confirmed tool, an
+	 * ordinary in-place approval, and a tool whose person flag is not `true`.
+	 *
+	 * @return array<string, array{scopes: string, write: bool, title: string, params: list<string>, person?: bool, enums?: array<string, list<string>>, launch?: array{placement: string, label: string, icon: string, mime_types: list<string>}}>
+	 */
+	private static function personViewTools(): array {
+		$meta = static fn (array $extra): array => [
+			'ui' => ['resourceUri' => self::PERSON_URI, 'visibility' => ['app']],
+			ViewTools::SCOPES_META_KEY => ['example.write'], ViewTools::EFFECT_META_KEY => 'in_place', ...$extra,
+		];
+		$schema = ['type' => 'object', 'properties' => ['approval' => ['type' => 'string']]];
+		$tool = static fn (string $name, array $extra): Tool => new Tool(
+			$name, 'Example: ' . $name, $schema, null, new ToolAnnotations(readOnlyHint: false), null, $meta($extra),
+		);
+		return ViewTools::fromListing([
+			$tool('example_submit', [ViewTools::PERSON_META_KEY => true]),
+			$tool('example_apply', []),
+			$tool('example_stringly', [ViewTools::PERSON_META_KEY => 'true']),
+		], self::PERSON_URI);
+	}
+
 	private Client&MockObject $client;
 	private RedactionProposals $proposals;
 	private McpAppController $controller;
+	/** @var \Closure(InteractiveSession): McpAppController */
+	private \Closure $build;
+	private InMemoryApprovalConfirmationMapper $confirmations;
+	private McpServerClient&MockObject $mcpServer;
+	private InteractiveSessionFixture $session;
+	/** What the MCP server answers for C6. */
+	private ?string $summary = 'Rename 2 files';
+	/** @var list<array{string, string}> C6 lookups made: [token hash, tool] */
+	private array $summaryLookups = [];
 	private AgentLoop&MockObject $agentLoop;
 	private LoggerInterface&MockObject $logger;
 	private AssistantCapabilities&MockObject $assistant;
@@ -143,6 +187,7 @@ final class McpAppControllerTest extends TestCase {
 				ViewTools::RECORD_VIEWER_URI => self::RECORD_TOOLS,
 				self::NAV_URI => self::NAV_TOOLS,
 				self::MARKED_URI => self::markedViewTools(),
+				self::PERSON_URI => self::personViewTools(),
 				default => [],
 			},
 		);
@@ -156,7 +201,19 @@ final class McpAppControllerTest extends TestCase {
 		$this->logger = $this->createMock(LoggerInterface::class);
 		$this->assistant = $this->createMock(AssistantCapabilities::class);
 		$this->assistant->method('isAgentAvailable')->willReturnCallback(fn (): bool => $this->agentAvailable);
-		$this->controller = new McpAppController(
+		$this->confirmations = new InMemoryApprovalConfirmationMapper($this->createMock(IDBConnection::class));
+		$this->mcpServer = $this->createMock(McpServerClient::class);
+		$this->mcpServer->method('getApprovalSummary')->willReturnCallback(function (string $token, string $hash, string $tool): ?string {
+			$this->summaryLookups[] = [$hash, $tool];
+			return $this->summary;
+		});
+		$minter = $this->createMock(McpTokenMinter::class);
+		$minter->method('mintForUser')->willReturn('invented-user-token');
+		$time = $this->createMock(ITimeFactory::class);
+		$time->method('getTime')->willReturn(1_800_000_000);
+		$personConfirmation = new PersonConfirmation($this->mcpServer, $minter, $this->confirmations, $time, $this->createMock(LoggerInterface::class));
+		$this->session = new InteractiveSessionFixture($this);
+		$this->build = fn (InteractiveSession $session): McpAppController => new McpAppController(
 			'astrolabe',
 			$this->createMock(IRequest::class),
 			$clientFactory,
@@ -166,7 +223,10 @@ final class McpAppControllerTest extends TestCase {
 			$viewTools,
 			$this->logger,
 			$this->assistant,
+			$personConfirmation,
+			$session,
 		);
+		$this->controller = ($this->build)($this->session->browser());
 	}
 
 	public function testRefusesToolsTheViewMayNotCall(): void {
@@ -303,6 +363,8 @@ final class McpAppControllerTest extends TestCase {
 			$viewTools,
 			$this->logger,
 			$this->assistant,
+			$this->createMock(PersonConfirmation::class),
+			$this->createMock(InteractiveSession::class),
 		);
 
 		$response = $controller->callTool('open_document', ['file_id' => 7], self::URI);
@@ -655,6 +717,163 @@ final class McpAppControllerTest extends TestCase {
 			$viewTools,
 			$this->logger,
 			$this->assistant,
+			$this->createMock(PersonConfirmation::class),
+			$this->createMock(InteractiveSession::class),
 		);
+	}
+
+	// Person-confirmed tools (C7, nextcloud-mcp-server ADR-047).
+
+	public function testTheListingMarksOnlyALiteralTruePersonFlag(): void {
+		$tools = self::personViewTools();
+
+		$this->assertTrue($tools['example_submit']['person'] ?? false);
+		$this->assertArrayNotHasKey('person', $tools['example_apply']);
+		$this->assertArrayNotHasKey('person', $tools['example_stringly']);
+	}
+
+	public function testAnUnconfirmedPersonCallAsksWithTheServersSummary(): void {
+		$response = $this->controller->callTool('example_submit', ['approval' => self::APPROVAL], self::PERSON_URI);
+
+		$this->assertSame(Http::STATUS_CONFLICT, $response->getStatus());
+		$data = $response->getData();
+		$this->assertTrue($data['confirm']);
+		$this->assertSame('Example: example_submit', $data['title']);
+		$this->assertSame('Rename 2 files', $data['summary']);
+		$this->assertSame([[hash('sha256', self::APPROVAL), 'example_submit']], $this->summaryLookups, 'looked up by the C1 hash');
+		$this->assertSame([], $this->calls);
+		$this->assertSame([], $this->confirmations->rows, 'nothing is recorded before the person confirms');
+	}
+
+	/** A 404, an error or a server without C6 all reach the host as no summary. */
+	public function testWithoutASummaryThePersonCallCannotBeConfirmed(): void {
+		$this->summary = null;
+
+		$response = $this->controller->callTool('example_submit', ['approval' => self::APPROVAL], self::PERSON_URI);
+
+		$this->assertSame(Http::STATUS_CONFLICT, $response->getStatus());
+		$data = $response->getData();
+		$this->assertFalse($data['confirm']);
+		$this->assertSame('summary_unavailable', $data['code']);
+		$this->assertIsString($data['error']);
+		$this->assertArrayNotHasKey('summary', $data);
+		$this->assertSame([], $this->calls);
+		$this->assertSame([], $this->confirmations->rows);
+	}
+
+	public function testAConfirmedPersonCallIsRecordedBeforeItIsForwarded(): void {
+		$recordedFirst = null;
+		$this->client = $this->createMock(Client::class);
+		$this->client->method('callTool')->willReturnCallback(function (string $name, array $args) use (&$recordedFirst): CallToolResult {
+			$recordedFirst = count($this->confirmations->rows) === 1;
+			$this->calls[] = [$name, $args];
+			return new CallToolResult([new TextContent('ok')]);
+		});
+		$this->session->values[InteractiveSession::MARKER] = '1';
+		$controller = ($this->build)($this->session->browser());
+
+		$response = $controller->callTool('example_submit', ['approval' => self::APPROVAL], self::PERSON_URI, true);
+
+		$this->assertSame(Http::STATUS_OK, $response->getStatus());
+		$this->assertTrue($recordedFirst, 'recorded before the call went out');
+		$this->assertSame([['example_submit', ['approval' => self::APPROVAL]]], $this->calls);
+		$row = array_values($this->confirmations->rows)[0];
+		$this->assertSame(['alice', 'example_submit', hash('sha256', self::APPROVAL)], [$row->getUserId(), $row->getTool(), $row->getTokenHash()]);
+		$this->assertStringNotContainsString(self::APPROVAL, serialize($this->confirmations->rows), 'the plaintext token is not stored');
+	}
+
+	public function testAPersonToolWithoutAnApprovalIsABadRequest(): void {
+		$this->session->values[InteractiveSession::MARKER] = '1';
+		$controller = ($this->build)($this->session->browser());
+		foreach ([[], ['approval' => ''], ['approval' => 7], ['approval' => ['x']]] as $arguments) {
+			foreach ([false, true] as $confirmed) {
+				$response = $controller->callTool('example_submit', $arguments, self::PERSON_URI, $confirmed);
+				$this->assertSame(Http::STATUS_BAD_REQUEST, $response->getStatus());
+			}
+		}
+		$this->assertSame([], $this->calls);
+		$this->assertSame([], $this->confirmations->rows);
+		$this->assertSame([], $this->summaryLookups);
+	}
+
+	public function testAFailedRecordIsUnavailableAndNotForwarded(): void {
+		$this->session->values[InteractiveSession::MARKER] = '1';
+		$this->confirmations->failInsert = new \RuntimeException('database is gone');
+		$controller = ($this->build)($this->session->browser());
+
+		$response = $controller->callTool('example_submit', ['approval' => self::APPROVAL], self::PERSON_URI, true);
+
+		$this->assertSame(Http::STATUS_SERVICE_UNAVAILABLE, $response->getStatus());
+		$this->assertIsString($response->getData()['error']);
+		$this->assertSame([], $this->calls);
+	}
+
+	/** @return iterable<string, array{array<string, string>, bool}> */
+	public static function notAPersonsSession(): iterable {
+		yield 'no marker' => [[], false];
+		yield 'Authorization header' => [['Authorization' => 'Bearer invented'], true];
+		yield 'app API header' => [['AUTHORIZATION-APP-API' => 'invented'], true];
+		yield 'OCS header without a CSRF token' => [['OCS-APIRequest' => 'true'], true];
+	}
+
+	/** @param array<string, string> $headers */
+	#[DataProvider('notAPersonsSession')]
+	public function testAConfirmedPersonCallOutsideAPersonsSessionIsRefused(array $headers, bool $marked): void {
+		if ($marked) {
+			$this->session->values[InteractiveSession::MARKER] = '1';
+		}
+		$token = isset($headers['OCS-APIRequest']) ? [] : ['requesttoken' => InteractiveSessionFixture::sentToken()];
+		$controller = ($this->build)($this->session->request($headers + $token));
+
+		$response = $controller->callTool('example_submit', ['approval' => self::APPROVAL], self::PERSON_URI, true);
+
+		$this->assertSame(Http::STATUS_FORBIDDEN, $response->getStatus());
+		$this->assertSame(InteractiveSession::REFUSAL_CODE, $response->getData()['code']);
+		$this->assertSame([], $this->calls);
+		$this->assertSame([], $this->confirmations->rows);
+	}
+
+	public function testASessionWithAnAppPasswordCannotConfirm(): void {
+		$this->session->values[InteractiveSession::MARKER] = '1';
+		$this->session->values['app_password'] = 'invented-app-password';
+		$controller = ($this->build)($this->session->browser());
+
+		$response = $controller->callTool('example_submit', ['approval' => self::APPROVAL], self::PERSON_URI, true);
+
+		$this->assertSame(Http::STATUS_FORBIDDEN, $response->getStatus());
+		$this->assertSame([], $this->calls);
+	}
+
+	/**
+	 * The session checks are for person-confirmed tools only: an ordinary
+	 * approval from a session without the marker, or with an Authorization
+	 * header, is forwarded as before, with no record and no 403.
+	 */
+	public function testAnOrdinaryApprovalIsRelayedAsBeforeFromAnySession(): void {
+		foreach ([[], ['Authorization' => 'Bearer invented']] as $headers) {
+			$controller = ($this->build)($this->session->request($headers));
+
+			$asked = $controller->callTool('example_apply', ['approval' => self::APPROVAL], self::PERSON_URI);
+			$this->assertSame(Http::STATUS_CONFLICT, $asked->getStatus());
+			$this->assertTrue($asked->getData()['confirm']);
+			$this->assertArrayNotHasKey('summary', $asked->getData());
+
+			$response = $controller->callTool('example_apply', ['approval' => self::APPROVAL], self::PERSON_URI, true);
+			$this->assertSame(Http::STATUS_OK, $response->getStatus());
+		}
+		$this->assertCount(2, $this->calls);
+		$this->assertSame([], $this->confirmations->rows);
+		$this->assertSame([], $this->summaryLookups);
+	}
+
+	/** A listing without the flag (an old or cached one) is forwarded without a record; the MCP server then refuses. */
+	public function testAToolTheListingDoesNotMarkIsForwardedWithoutARecord(): void {
+		$controller = ($this->build)($this->session->request(['Authorization' => 'Bearer invented']));
+
+		$response = $controller->callTool('example_stringly', ['approval' => self::APPROVAL], self::PERSON_URI, true);
+
+		$this->assertSame(Http::STATUS_OK, $response->getStatus());
+		$this->assertSame([['example_stringly', ['approval' => self::APPROVAL]]], $this->calls);
+		$this->assertSame([], $this->confirmations->rows);
 	}
 }

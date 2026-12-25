@@ -57,6 +57,11 @@ class Application extends App implements IBootstrap {
 			\OCA\Astrolabe\Listener\McpAppReferenceListener::class,
 		);
 
+		// Marks sessions that began as a browser login, so only they may confirm a
+		// person-confirmed tool (nextcloud-mcp-server ADR-047, ADR-0002 §7).
+		$context->registerEventListener(\OCP\User\Events\PostLoginEvent::class, \OCA\Astrolabe\Listener\InteractiveLoginListener::class);
+		$context->registerEventListener(\OCP\User\Events\UserLoggedInWithCookieEvent::class, \OCA\Astrolabe\Listener\InteractiveLoginListener::class);
+
 		// Register unified search provider for semantic search
 		$context->registerSearchProvider(SemanticSearchProvider::class);
 

@@ -573,10 +573,13 @@ final class ViewToolsTest extends TestCase {
 		], $tools);
 	}
 
-	/** A listing cached before the marker was read would hide marked tools until it expired. */
+	/**
+	 * A listing cached before the marker (v7) or the person flag (v8) was read
+	 * would hide them until it expired.
+	 */
 	public function testTheCacheNamespaceMovedWithTheMarker(): void {
 		$factory = $this->createMock(ICacheFactory::class);
-		$factory->expects($this->once())->method('createDistributed')->with('astrolabe-mcp-app-tools-v7')->willReturn($this->createMock(ICache::class));
+		$factory->expects($this->once())->method('createDistributed')->with('astrolabe-mcp-app-tools-v8')->willReturn($this->createMock(ICache::class));
 
 		$this->assertInstanceOf(ViewTools::class, new ViewTools($this->createMock(McpClientFactory::class), $factory, $this->createMock(LoggerInterface::class)));
 	}
@@ -598,5 +601,12 @@ final class ViewToolsTest extends TestCase {
 		$factory = $this->createMock(ICacheFactory::class);
 		$factory->method('createDistributed')->willReturn($cache);
 		return $factory;
+	}
+
+	/** A cached entry whose person flag is not a bool is looked up again. */
+	public function testACachedEntryWithAMalformedPersonFlagIsStale(): void {
+		$entry = ['scopes' => 'example.write', 'write' => true, 'title' => 'x', 'params' => []];
+		$this->assertTrue(ViewTools::isEntries(['t' => $entry + ['person' => true]]));
+		$this->assertFalse(ViewTools::isEntries(['t' => $entry + ['person' => 'true']]));
 	}
 }
