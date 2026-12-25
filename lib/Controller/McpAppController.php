@@ -104,18 +104,9 @@ final class McpAppController extends Controller {
 		if ($tool === null) {
 			return new JSONResponse(['error' => "Tool '$name' is not available to this app"], Http::STATUS_FORBIDDEN);
 		}
-		// The record viewer's tools take a doc_id, and every other view's tools a
-		// file_id, except a view opened from the navigation, whose tools may take
-		// neither (a case id, or nothing). A tool that takes the id, or a call
-		// that sends one, must have a valid one. Checked before confirming, so a
-		// bad call never asks the user.
-		$idArg = $uri === ViewTools::RECORD_VIEWER_URI ? 'doc_id' : 'file_id';
-		if (in_array($idArg, $tool['params'], true) || array_key_exists($idArg, $arguments)) {
-			$id = self::fileId($arguments[$idArg] ?? null);
-			if ($id === null) {
-				return new JSONResponse(['error' => "$idArg must be an integer"], Http::STATUS_BAD_REQUEST);
-			}
-			$arguments[$idArg] = $id;
+		$invalidId = self::normalizeIdArgument($uri, $tool['params'], $arguments);
+		if ($invalidId !== null) {
+			return $invalidId;
 		}
 		// A person-confirmed tool (C7, nextcloud-mcp-server ADR-047): the MCP
 		// server runs it only after consuming a confirmation recorded here, so
@@ -143,6 +134,30 @@ final class McpAppController extends Controller {
 			fn ($c) => $c->callTool($name, $arguments)->jsonSerialize(),
 			$tool['scopes'],
 		);
+	}
+
+	/**
+	 * The record viewer's tools take a doc_id, and every other view's tools a
+	 * file_id, except a view opened from the navigation, whose tools may take
+	 * neither (a case id, or nothing). A tool that takes the id, or a call
+	 * that sends one, must have a valid one, normalized to an int in
+	 * `$arguments`. Checked before confirming, so a bad call never asks the
+	 * user. Returns the 400 answer for an invalid id, else null.
+	 *
+	 * @param list<string> $params
+	 * @param array<string, mixed> $arguments
+	 */
+	private static function normalizeIdArgument(string $uri, array $params, array &$arguments): ?JSONResponse {
+		$idArg = $uri === ViewTools::RECORD_VIEWER_URI ? 'doc_id' : 'file_id';
+		if (!in_array($idArg, $params, true) && !array_key_exists($idArg, $arguments)) {
+			return null;
+		}
+		$id = self::fileId($arguments[$idArg] ?? null);
+		if ($id === null) {
+			return new JSONResponse(['error' => "$idArg must be an integer"], Http::STATUS_BAD_REQUEST);
+		}
+		$arguments[$idArg] = $id;
+		return null;
 	}
 
 	/**

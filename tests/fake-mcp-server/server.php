@@ -167,12 +167,33 @@ $listNotes = static fn (): string => json_encode(
 	JSON_THROW_ON_ERROR,
 );
 
-$archiveNote = static function (RequestContext $context, int $note_id) use ($load, $save, $locked): string {
+const NO_SUCH_NOTE = 'There is no note %d. Nothing was changed.';
+
+/**
+ * Archives a note under the state lock; `$how` is appended to the log line.
+ * Shared by the elicitation tool and the person-confirmed tool.
+ */
+$archive = static fn (int $note_id, string $how): string => $locked(static function () use ($note_id, $how, $load, $save): string {
+	$notes = $load();
+	if (!isset($notes[$note_id])) {
+		return sprintf(NO_SUCH_NOTE, $note_id);
+	}
+	if ($notes[$note_id]['archived']) {
+		return sprintf('Note %d is already archived. Nothing was changed.', $note_id);
+	}
+	$notes[$note_id]['archived'] = true;
+	$save($notes);
+	// STDERR is defined only in the CLI SAPI, not under `php -S`.
+	file_put_contents('php://stderr', sprintf("fake-mcp: archived note %d%s\n", $note_id, $how));
+	return sprintf('Note %d was archived.', $note_id);
+});
+
+$archiveNote = static function (RequestContext $context, int $note_id) use ($load, $archive): string {
 	// Checked before asking: there is nothing to confirm for a note that does
 	// not exist. Everything above the question may run more than once, since
 	// the 2026-07-28 era re-sends the whole call with the answer.
 	if (!isset($load()[$note_id])) {
-		return sprintf('There is no note %d. Nothing was changed.', $note_id);
+		return sprintf(NO_SUCH_NOTE, $note_id);
 	}
 
 	$answer = $context->getClientGateway()->elicit(
@@ -187,20 +208,7 @@ $archiveNote = static function (RequestContext $context, int $note_id) use ($loa
 		return sprintf('Note %d was not archived. Nothing was changed.', $note_id);
 	}
 
-	return $locked(static function () use ($note_id, $load, $save): string {
-		$notes = $load();
-		if (!isset($notes[$note_id])) {
-			return sprintf('There is no note %d. Nothing was changed.', $note_id);
-		}
-		if ($notes[$note_id]['archived']) {
-			return sprintf('Note %d is already archived. Nothing was changed.', $note_id);
-		}
-		$notes[$note_id]['archived'] = true;
-		$save($notes);
-		// STDERR is defined only in the CLI SAPI, not under `php -S`.
-		file_put_contents('php://stderr', sprintf("fake-mcp: archived note %d\n", $note_id));
-		return sprintf('Note %d was archived.', $note_id);
-	});
+	return $archive($note_id, '');
 };
 
 /**
@@ -209,23 +217,11 @@ $archiveNote = static function (RequestContext $context, int $note_id) use ($loa
  * It checks only that an `approval` was sent; this fixture does not verify
  * it or consume a confirmation, as the real MCP server does.
  */
-$archiveNoteConfirmed = static function (int $note_id, string $approval) use ($load, $save, $locked): string {
+$archiveNoteConfirmed = static function (int $note_id, string $approval) use ($archive): string {
 	if ($approval === '') {
 		return 'An approval is required. Nothing was changed.';
 	}
-	return $locked(static function () use ($note_id, $load, $save): string {
-		$notes = $load();
-		if (!isset($notes[$note_id])) {
-			return sprintf('There is no note %d. Nothing was changed.', $note_id);
-		}
-		if ($notes[$note_id]['archived']) {
-			return sprintf('Note %d is already archived. Nothing was changed.', $note_id);
-		}
-		$notes[$note_id]['archived'] = true;
-		$save($notes);
-		file_put_contents('php://stderr', sprintf("fake-mcp: archived note %d after a person's confirmation\n", $note_id));
-		return sprintf('Note %d was archived.', $note_id);
-	});
+	return $archive($note_id, " after a person's confirmation");
 };
 
 $server = Server::builder()

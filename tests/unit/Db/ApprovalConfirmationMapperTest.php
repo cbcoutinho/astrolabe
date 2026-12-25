@@ -99,6 +99,7 @@ final class ApprovalConfirmationMapperTest extends TestCase {
 
 			#[\Override]
 			public function deleteExpired(int $now): void {
+				// Nothing expired in this race: no purge query on the mock connection.
 			}
 
 			#[\Override]
