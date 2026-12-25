@@ -25,6 +25,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Requires external MCP server deployment
 - See documentation for setup: https://github.com/cbcoutinho/nextcloud-mcp-server
 
+## Unreleased
+
+### Notes
+
+- **mcp-app**: person-confirmed tools (nextcloud-mcp-server ADR-047) can be
+  confirmed only from a session that began as a browser login after this
+  release. People who were logged in before the release may need to log out
+  and log in once more before they can confirm a person-confirmed change.
+
 ## v0.68.0 (2026-12-25)
 
 ### Feat
