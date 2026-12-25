@@ -220,6 +220,78 @@ app`; the view's bound tools and launch keep working. Astrolabe does not
 advertise the rule in `hostCapabilities`: other MCP Apps hosts allow such calls
 without advertising them, so a view reacts to a refused call instead.
 
+### 7. Person-confirmed tools: the host records the person's confirmation (amendment, 2026-12-25)
+
+Deck card #2611, companion to nextcloud-mcp-server ADR-047
+(`docs/ADR-047-person-confirmed-approvals.md` in that repo). For an ordinary
+write the host dialog is a UX step against the sandboxed view: the person's own
+session could send `confirmed=true` itself. For a tool the server publishes as
+person-confirmed it becomes an authorization step, because the MCP server runs
+such a tool only after consuming a confirmation that only this host writes.
+
+**Which tools.** A tool whose `tools/list` entry carries
+`_meta["nextcloud-mcp/person"]: true` (C7) and that the listing makes a write.
+Any other value, or no key, is an ordinary tool. The flag is read into the
+view's listing (`ViewTools`, cache `astrolabe-mcp-app-tools-v8`). Everything
+below applies to such tools only; every other relayed call is unchanged,
+including an ordinary approval (a write carrying `arguments.approval` without
+the flag) from any session.
+
+**The summary in the dialog.** An unconfirmed call fetches, with the user's
+token, the summary the MCP server bound to the approval token at mint
+(`POST /api/v1/approvals/summary`, C6, keyed by the SHA-256 of
+`arguments.approval`) and answers `409 {confirm: true, title, summary}` (C0.1).
+`McpAppHost.vue` shows the summary as plain text beside the tool title. It
+never comes from the view's message. Without one (`404`, an error, an older
+server) the answer is `409 {confirm: false, code: "summary_unavailable"}` and
+the host shows the error with no Continue button. A call without a non-empty
+`arguments.approval` gets `400`.
+
+**The recording duty.** A confirmed call is checked, then recorded, then
+forwarded, in that order (`McpAppController::callPersonTool()`):
+
+1. the session checks below, else `403 {code: "interactive_session_required"}`
+   (C0.3);
+2. one row `{user_id, tool, token_hash, created_at, expires_at}` in
+   `astrolabe_approval_conf` (C2): only the lowercase hex SHA-256 of the token
+   (C1), never the token, 600 s lifetime (C4), a later record for the same user
+   and hash replacing the earlier one. A failed write answers `503` and nothing
+   is forwarded;
+3. the call itself.
+
+**The session marker.** A listener on `PostLoginEvent` and
+`UserLoggedInWithCookieEvent` (`InteractiveLoginListener`) sets the session key
+`astrolabe_interactive_login` to `1` (C0.2) for a login whose request has no
+`Authorization` or `AUTHORIZATION-APP-API` header, whose session has no
+`app_password`, and that is not a token login. It removes the key for any
+other login, so a header login into an existing session does not keep it. The
+listener's docblock lists which event each login type fires. A confirmed call
+then needs, besides the marker, no such header on the request, no
+`app_password` in the session, and a CSRF token checked by
+`InteractiveSession` itself, since `IRequest::passesCSRFCheck()` accepts an
+`OCS-APIRequest` header in place of one. Accepted exception: a `user_oidc`
+bearer token of the user already signed in to that session runs no login, so
+the marker stays; that request is still refused by the header check. People
+signed in before the release have no marker and must log in once more.
+
+**The consumption endpoint (C3).** `POST /apps/astrolabe/api/v1/approvals/confirmations/consume`,
+admin-only like `credentials#getCredentials` (no `#[NoAdminRequired]`), called
+by the MCP server with its client-credentials token and the body
+`{user_id, tool, token_hash}`. It deletes at most one unexpired matching row
+and answers `200 {confirmed: true, confirmed_at}` only when that delete removed
+exactly one row; otherwise `404 {confirmed: false}`, and `400` for a malformed
+body. It purges expired rows and never lists any.
+
+**Test-only endpoint.** The e2e lanes run against the pinned MCP server image,
+which has no person-confirmed tool yet, and Astrolabe has one MCP server URL
+per instance, so the fake MCP server's person-confirmed tool
+(`tests/fake-mcp-server/server.php`) cannot be listed there. The lanes'
+login-type tests therefore call `POST /apps/astrolabe/api/v1/test/person-session-check`,
+which runs the same `InteractiveSession::allowsConfirmation()` as `callTool`.
+Like the pact provider-state endpoint it answers `404` unless the system
+config flag `astrolabe.person_session_check_endpoint_enabled` is true, which
+only the lanes' setup hook sets. **It must never be enabled in production.**
+
 ## Testing
 
 Per `tests/README.md`, each check in the cheapest tier:
