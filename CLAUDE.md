@@ -94,7 +94,8 @@ Three suites, all under `tests/`:
   `snap` captures only the viewport, so the spec first scrolls the element it
   is about into view (`locator.scrollIntoViewIfNeeded()`). The reporter in `tests/e2e-reporter/` collects them into
   `e2e-evidence/e2e-screenshots.html`, and CI publishes that file per lane and
-  links it on the PR.
+  links it on the PR. To sign in to this stack by hand, see
+  [Signing in locally](#signing-in-locally).
 
 ### Property-based tests (Eris)
 
@@ -178,6 +179,33 @@ Known gaps (tracked on board 11):
 - `can-i-deploy` runs in non-blocking **shadow mode** (`pact.yml`).
 - `ci.yml`'s summary gate does **not** include the e2e or pact jobs — they run as
   separate workflows (`e2e.yml`, `pact.yml`) with their own gates.
+
+## Signing in locally
+
+For the e2e stack in `tests/e2e/docker-compose.yml`:
+
+- **Start it:** `npm run build`, then
+  `docker compose -f tests/e2e/docker-compose.yml up -d` (`npm run test:e2e`
+  starts the same stack itself through `tests/e2e/start-server.js`).
+- **Address:** Nextcloud is on `http://localhost:8080`. Sign in at
+  `http://localhost:8080/index.php/login`. The Astrolabe UI is
+  `http://localhost:8080/index.php/apps/astrolabe/` (the `baseURL` in
+  `playwright.config.ts` plus `/apps/astrolabe`).
+- **Users:**
+  - `admin` / `admin`: the admin, from `NEXTCLOUD_ADMIN_USER` /
+    `NEXTCLOUD_ADMIN_PASSWORD` in `tests/e2e/docker-compose.yml`.
+  - `bob` / `bobpassword123`: a non-admin user (display name "Bob"). Its
+    password comes from
+    `tests/e2e/app-hooks/post-installation/31-create-second-user.sh`.
+- **What to type:** the user name in "Account name or email", the password in
+  "Password", then click "Log in" (as `tests/e2e/helpers/login.ts` does).
+- **Wrong sign-in:** the browser stays on the login page and Nextcloud shows
+  its wrong-login message. Brute-force protection is off in this stack
+  (`tests/e2e/app-hooks/post-installation/00-configure-nextcloud.sh`), so you
+  can try again right away.
+- **Keycloak as the identity provider:** see the overlay
+  `tests/e2e/docker-compose.external-idp.yml` (its header says how to start it)
+  and `tests/README.md` for its `npm run test:e2e:external-idp` lane.
 
 ## CI / workflows
 
