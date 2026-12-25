@@ -7,7 +7,8 @@ integration is **bidirectional**, so astrolabe plays both Pact roles:
 |----------|----------|----------|------------------|
 | credentials status API (`GET /apps/astrolabe/api/v1/background-sync/credentials/{userId}`) | nextcloud-mcp-server | **astrolabe** | **provider verification** (`Provider/CredentialsPactVerifyTest.php`) |
 | OCS capabilities (`GET /ocs/v2.php/cloud/capabilities` → `astrolabe.semantic_search.enabled_doc_types`, from `OCA\Astrolabe\Capabilities`) | nextcloud-mcp-server | **astrolabe** | **provider verification** (states below; verifier wiring is the phase-4 follow-up) |
-| MCP `/api/v1/*` (search, webhooks, apps, status, `vector-sync/purge`, …) consumed by `McpServerClient` | **astrolabe** | nextcloud-mcp-server | **consumer pacts** (`Consumer/McpServerClientPactTest.php`) |
+| person confirmations (`POST /apps/astrolabe/api/v1/approvals/confirmations/consume`, C3 of nextcloud-mcp-server ADR-047) | nextcloud-mcp-server | **astrolabe** | **provider verification** (`Provider/CredentialsPactVerifyTest.php` replays it; states below) |
+| MCP `/api/v1/*` (search, webhooks, apps, status, `vector-sync/purge`, `approvals/summary`, …) consumed by `McpServerClient` | **astrolabe** | nextcloud-mcp-server | **consumer pacts** (`Consumer/McpServerClientPactTest.php`) |
 | MCP JSON-RPC `POST /mcp` (handshake, `tools/list` for the document and record viewers, `tools/call open_document` and `open_record`) used by the MCP App host (`McpClientFactory`, `ViewTools`) | **astrolabe** | nextcloud-mcp-server-mcp | **consumer pacts** (`Consumer/McpJsonRpcPactTest.php`). A separate provider pacticipant: the MCP server verifies it against an in-process app with faked states, not the live stack (board 11 card #1769) |
 
 The shared broker is homelab-hosted and reachable over Tailscale (board card
@@ -63,7 +64,7 @@ it POSTs to before and after each interaction. It is implemented in
 
 States, verbatim from the consumer tests in nextcloud-mcp-server
 (`tests/contract/test_astrolabe_credentials_consumer.py` and
-`test_astrolabe_capabilities_consumer.py`):
+`test_astrolabe_capabilities_consumer.py`, and `test_astrolabe_approval_confirmations_consumer.py`):
 
 | `state` string | `setup` | `teardown` |
 |----------------|---------|------------|
@@ -72,6 +73,8 @@ States, verbatim from the consumer tests in nextcloud-mcp-server
 | `astrolabe has approved file and note for semantic search` | delete the `disabled_search_sources` app-config key, so nothing is disabled (the stack installs notes) | same |
 | `astrolabe has disabled all sources for semantic search` | disable every catalog source | delete the key |
 | `astrolabe reports effective sources for a user who disabled notes` | narrow the **verifying user** (`admin`) to `files` only. The pact expects exactly `["file"]` and does not pin who is asking | delete that user's preference |
+| `a confirmation exists for user, tool and hash` | record a person confirmation for the `user_id`, `tool` and `token_hash` (or the SHA-256 of `token`) in the state's `params`; without params an invented user, tool and token (`PactProviderStateController::CONFIRMATION_*`) | consume it, if the interaction did not |
+| `no confirmation` | remove any confirmation for those params | same |
 
 ### Authentication
 
