@@ -82,13 +82,13 @@
 // so the bridge gets no MCP client of its own.
 import { AppBridge, PostMessageTransport } from '@modelcontextprotocol/ext-apps/app-bridge'
 import axios from '@nextcloud/axios'
-import { showConfirmation } from '@nextcloud/dialogs'
+import { showConfirmation, showError } from '@nextcloud/dialogs'
 import { generateUrl } from '@nextcloud/router'
 import NcButton from '@nextcloud/vue/components/NcButton'
 import NcLoadingIcon from '@nextcloud/vue/components/NcLoadingIcon'
 import NcNoteCard from '@nextcloud/vue/components/NcNoteCard'
 import NcRichText from '@nextcloud/vue/components/NcRichText'
-import { failureKind, hostCapabilities, resultText } from '../utils/mcpAppHost.js'
+import { confirmationPrompt, failureKind, hostCapabilities, resultText } from '../utils/mcpAppHost.js'
 import { notify, pickFiles } from '../utils/nextcloudUi.js'
 import { answerUiRequest, hostStyles, UI_CAPABILITY, UI_KEY } from '../utils/pluginPages.js'
 import { effectiveTheme, PREFERS_DARK, watchColorScheme } from '../utils/theme.js'
@@ -271,24 +271,45 @@ export default {
 				this.pushResult()
 			}
 			bridge.oncalltool = async ({ name, arguments: args }) => {
-				let title
+				let prompt
 				try {
 					return await this.callTool(name, args || {})
 				} catch (err) {
 					// The server says which calls write (409 + confirm). The view is
 					// third-party HTML, so the user's say-so is asked here, in the host,
-					// where the view cannot click for them. (A session could POST
-					// confirmed itself; the guard is against the view, which has no
-					// access to this API.)
-					if (err.response?.status !== 409 || !err.response.data?.confirm) {
+					// where the view cannot click for them. For an ordinary write a
+					// session could POST confirmed itself (the guard is against the
+					// view); for a person-confirmed tool (nextcloud-mcp-server ADR-047)
+					// the dialog shows the server's summary of the change, and only a
+					// browser login's confirmation is recorded for the server.
+					if (err.response?.status !== 409) {
 						throw new Error(err.response?.data?.error || err.message, { cause: err })
 					}
-					title = err.response.data.title || name
+					prompt = confirmationPrompt(err.response.data, name)
 				}
+				if (!prompt.ask) {
+					// summary_unavailable: nothing to confirm, so no Continue button.
+					showError(prompt.error)
+					return { content: [{ type: 'text', text: prompt.error }], isError: true }
+				}
+				// The summary is plain text from this host's API, never from the view:
+				// substituted unescaped, and the dialogs render it as text, not HTML.
+				const plain = { escape: false }
+				const title = prompt.title
+				const summary = prompt.summary
 				// shortcut: the document viewer still asks with native confirm(); pages use Nextcloud's dialog, move the viewer over too if it jars.
 				const ok = this.page
-					? await showConfirmation({ name: title, text: t('astrolabe', '“{page}” wants to do this. It can change your files.', { page: this.title }), labelConfirm: t('astrolabe', 'Continue'), labelReject: t('astrolabe', 'Cancel') })
-					: window.confirm(t('astrolabe', 'The document viewer wants to: {title}. This changes your files. Continue?', { title }))
+					? await showConfirmation({
+							name: title,
+							text: summary
+								? t('astrolabe', '“{page}” wants to make this change: {summary}', { page: this.title, summary }, undefined, plain)
+								: t('astrolabe', '“{page}” wants to do this. It can change your files.', { page: this.title }),
+							labelConfirm: t('astrolabe', 'Continue'),
+							labelReject: t('astrolabe', 'Cancel'),
+						})
+					: window.confirm(summary
+							? t('astrolabe', 'The document viewer wants to: {title}. {summary} Continue?', { title, summary }, undefined, plain)
+							: t('astrolabe', 'The document viewer wants to: {title}. This changes your files. Continue?', { title }))
 				if (!ok) {
 					return { content: [{ type: 'text', text: 'The user cancelled the change.' }], isError: true }
 				}

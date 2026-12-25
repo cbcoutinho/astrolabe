@@ -115,3 +115,48 @@ export function resultText(result) {
 	}
 	return content.filter((c) => c && typeof c.text === 'string').map((c) => c.text).join('\n')
 }
+
+/** Longest summary the host shows (C5); the server never sends a longer one. */
+const MAX_SUMMARY = 200
+
+/**
+ * What the host asks the person when a call answers 409 (C0.1).
+ *
+ * - `{ ask: true, title, summary }`: show the dialog. `summary` is the MCP
+ *   server's one-line description of a person-confirmed change ('' for an
+ *   ordinary write), taken only from the host's own API answer, never from
+ *   the view. It is plain text: the caller must render it as text (the
+ *   Nextcloud dialog's `text`, `window.confirm`), never as HTML, and must not
+ *   HTML-escape it first (`t(…, { escape: false })`), or markup would show as
+ *   entities.
+ * - `{ ask: false, error }`: refuse without a Continue button, as for
+ *   `summary_unavailable`, or for a 409 that asks nothing.
+ *
+ * @param {unknown} data the 409 response body
+ * @param {string} name the tool name, when the answer has no title
+ * @return {{ ask: true, title: string, summary: string } | { ask: false, error: string }}
+ */
+export function confirmationPrompt(data, name) {
+	const body = data && typeof data === 'object' ? data : {}
+	const error = typeof body.error === 'string' && body.error !== '' ? body.error : 'This change cannot be confirmed.'
+	if (body.confirm !== true) {
+		return { ask: false, error }
+	}
+	const title = typeof body.title === 'string' && body.title !== '' ? body.title : name
+	return { ask: true, title, summary: plainLine(body.summary) }
+}
+
+/**
+ * One line of text: control characters (line breaks included) become spaces,
+ * and it is cut to the summary's maximum. Markup is left as it is: it is text.
+ *
+ * @param {unknown} value the text to clean
+ * @return {string}
+ */
+export function plainLine(value) {
+	if (typeof value !== 'string') {
+		return ''
+	}
+	// eslint-disable-next-line no-control-regex
+	return Array.from(value.replace(/[\u0000-\u001f\u007f-\u009f\u2028\u2029]+/g, ' ').trim()).slice(0, MAX_SUMMARY).join('')
+}

@@ -1,7 +1,7 @@
 // Run: node --test src/utils/mcpAppHost.test.mjs
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { agentAvailableFrom, failureKind, hostCapabilities, isViewerListed, resultText, VIEWER_LAUNCH_TOOL } from './mcpAppHost.js'
+import { agentAvailableFrom, confirmationPrompt, failureKind, hostCapabilities, isViewerListed, plainLine, resultText, VIEWER_LAUNCH_TOOL } from './mcpAppHost.js'
 
 // A small seeded generator: no property library on the JS side, and a fixed
 // seed keeps a failure reproducible.
@@ -168,4 +168,59 @@ test('resultText joins text blocks and ignores the rest', () => {
 		assert.equal(resultText(v), '')
 		assert.equal(resultText({ content: v }), '')
 	}
+})
+
+test('a person-confirmed 409 asks with the server summary, as text', () => {
+	const prompt = confirmationPrompt({ error: 'x', confirm: true, title: 'Submit answers', summary: 'Rename 2 files' }, 'example_submit')
+	assert.deepEqual(prompt, { ask: true, title: 'Submit answers', summary: 'Rename 2 files' })
+})
+
+test('a summary containing HTML markup is kept verbatim, to be shown as text', () => {
+	const markup = '<img src=x onerror="alert(1)"> & <b>bold</b>'
+	const prompt = confirmationPrompt({ confirm: true, title: 'T', summary: markup }, 'n')
+	// Neither stripped nor entity-escaped: the dialog renders it with textContent.
+	assert.equal(prompt.summary, markup)
+	assert.ok(!prompt.summary.includes('&lt;'))
+})
+
+test('summary_unavailable refuses without asking', () => {
+	const prompt = confirmationPrompt({ error: 'No summary', confirm: false, code: 'summary_unavailable' }, 'n')
+	assert.deepEqual(prompt, { ask: false, error: 'No summary' })
+})
+
+test('a 409 that does not say confirm: true never asks', () => {
+	const r = rng(7)
+	for (let i = 0; i < RUNS; i++) {
+		const confirm = pick(r, ANY)
+		const prompt = confirmationPrompt({ confirm, title: 't', summary: 's' }, 'n')
+		assert.equal(prompt.ask, confirm === true, `confirm=${String(confirm)}`)
+		if (!prompt.ask) {
+			assert.equal(typeof prompt.error, 'string')
+			assert.ok(prompt.error.length > 0)
+		}
+	}
+	assert.equal(confirmationPrompt(null, 'n').ask, false)
+	assert.equal(confirmationPrompt('confirm', 'n').ask, false)
+})
+
+test('an ordinary write asks with its title and no summary', () => {
+	assert.deepEqual(confirmationPrompt({ confirm: true, title: 'Save a Changed Copy' }, 'apply_changes'), { ask: true, title: 'Save a Changed Copy', summary: '' })
+	assert.deepEqual(confirmationPrompt({ confirm: true }, 'apply_changes'), { ask: true, title: 'apply_changes', summary: '' })
+})
+
+test('plainLine keeps one line of at most 200 characters', () => {
+	const r = rng(11)
+	const parts = ['a', 'é', '<', '>', '\n', '\r', '\t', '\u2028', ' ', '😀', '\u0000']
+	for (let i = 0; i < RUNS; i++) {
+		const n = Math.floor(r() * 260)
+		let s = ''
+		for (let j = 0; j < n; j++) {
+			s += pick(r, parts)
+		}
+		const line = plainLine(s)
+		// eslint-disable-next-line no-control-regex
+		assert.ok(!/[\u0000-\u001f\u2028\u2029]/.test(line), JSON.stringify(s))
+		assert.ok(Array.from(line).length <= 200)
+	}
+	assert.equal(plainLine(42), '')
 })
