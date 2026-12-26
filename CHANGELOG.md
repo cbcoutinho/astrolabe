@@ -25,6 +25,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Requires external MCP server deployment
 - See documentation for setup: https://github.com/cbcoutinho/nextcloud-mcp-server
 
+## v0.68.1 (2026-12-26)
+
+### Fix
+
+- **deps**: update dependency @nextcloud/l10n to v4
+
 ## v0.68.0 (2026-12-25)
 
 ### Feat
