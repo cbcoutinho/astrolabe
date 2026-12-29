@@ -109,6 +109,38 @@ class AgentConversationMapper extends QBMapper {
 	 * it can only be exercised without a database if the two statements it drives
 	 * can be substituted. There is no DB-backed test tier in this repo.
 	 */
+	/**
+	 * Store the conversation's remembered files, on the same guarded write as
+	 * {@see appendTurns()}.
+	 *
+	 * On a lost race the fresh row's files are merged with these, so a file
+	 * the other turn added is kept; files this turn dropped as unreadable are
+	 * dropped from the merge too, since the next turn checks them again anyway.
+	 *
+	 * @param list<int> $fileIds
+	 * @param list<int> $dropped
+	 */
+	public function rememberFiles(AgentConversation $conversation, array $fileIds, array $dropped = []): bool {
+		$wanted = $fileIds;
+		for ($attempt = 0; $attempt < 3; $attempt++) {
+			$conversation->setDecodedFileIds($wanted);
+			$conversation->setUpdatedAt(time());
+			if ($this->writeIfUnchanged($conversation)) {
+				return true;
+			}
+			$fresh = $this->findById($conversation->getId());
+			if ($fresh === null) {
+				return false;
+			}
+			$conversation = $fresh;
+			$wanted = array_values(array_diff(
+				AgentConversation::normaliseFileIds([...$fresh->getDecodedFileIds(), ...$fileIds]),
+				$dropped,
+			));
+		}
+		return false;
+	}
+
 	protected function findById(?int $id): ?AgentConversation {
 		if ($id === null) {
 			return null;
@@ -138,6 +170,7 @@ class AgentConversationMapper extends QBMapper {
 		$qb->update($this->getTableName())
 			->set('history', $qb->createNamedParameter($conversation->getHistory(), IQueryBuilder::PARAM_STR))
 			->set('updated_at', $qb->createNamedParameter($conversation->getUpdatedAt(), IQueryBuilder::PARAM_INT))
+			->set('file_ids', $qb->createNamedParameter($conversation->getFileIds(), IQueryBuilder::PARAM_STR))
 			->set('revision', $qb->createNamedParameter($revision + 1, IQueryBuilder::PARAM_INT))
 			->where($qb->expr()->eq('id', $qb->createNamedParameter($conversation->getId(), IQueryBuilder::PARAM_INT)))
 			->andWhere($qb->expr()->eq('revision', $qb->createNamedParameter($revision, IQueryBuilder::PARAM_INT)));

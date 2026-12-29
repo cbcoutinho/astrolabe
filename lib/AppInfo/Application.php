@@ -14,6 +14,8 @@ use OCA\Astrolabe\Service\WebhookPresets;
 use OCA\Astrolabe\Settings\Admin;
 use OCA\Astrolabe\Settings\AstrolabeAgentSettings;
 use OCA\Astrolabe\TaskProcessing\ContextAgentProvider;
+use OCA\Astrolabe\TaskProcessing\MultimodalContextAgentProvider;
+use OCA\Astrolabe\Service\Assistant\AssistantCapabilities;
 use OCP\AppFramework\App;
 use OCP\AppFramework\Bootstrap\IBootContext;
 use OCP\AppFramework\Bootstrap\IBootstrap;
@@ -83,8 +85,44 @@ class Application extends App implements IBootstrap {
 		// rewire every chat on the instance. Read directly from app config rather
 		// than via AssistantCapabilities: asking IManager which task types exist
 		// while it is still collecting providers would recurse.
-		if ($this->agentEnabled()) {
-			$context->registerTaskProcessingProvider(ContextAgentProvider::class);
+		$enabled = $this->agentEnabled();
+		// Attachments: only on Nextcloud 35 (the task type class exists) and
+		// only when a multimodal chat provider was seen, else the Assistant
+		// shows an attach button that could only fail. The flag comes from
+		// AssistantCapabilities, for the same recursion reason as above.
+		$providers = self::agentProviders(
+			$enabled,
+			class_exists(MultimodalContextAgentProvider::TASK_TYPE_CLASS),
+			$enabled && $this->appConfigBool(AssistantCapabilities::MULTIMODAL_CHAT_KNOWN),
+		);
+		foreach ($providers as $provider) {
+			$context->registerTaskProcessingProvider($provider);
+		}
+	}
+
+	/**
+	 * The agent providers to register. The text provider whenever the admin
+	 * toggle is on (the Assistant offers agent mode only with it), the
+	 * multimodal one only when all three conditions hold.
+	 *
+	 * @return list<class-string<\OCP\TaskProcessing\IProvider>>
+	 */
+	public static function agentProviders(bool $agentEnabled, bool $taskTypeExists, bool $multimodalChatKnown): array {
+		if (!$agentEnabled) {
+			return [];
+		}
+		$providers = [ContextAgentProvider::class];
+		if ($taskTypeExists && $multimodalChatKnown) {
+			$providers[] = MultimodalContextAgentProvider::class;
+		}
+		return $providers;
+	}
+
+	private function appConfigBool(string $key): bool {
+		try {
+			return \OCP\Server::get(IAppConfig::class)->getValueBool(self::APP_ID, $key, false);
+		} catch (\Throwable) {
+			return false;
 		}
 	}
 

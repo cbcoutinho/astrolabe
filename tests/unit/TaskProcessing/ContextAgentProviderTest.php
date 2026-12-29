@@ -12,6 +12,8 @@ use OCA\Astrolabe\Db\AgentPendingCall;
 use OCA\Astrolabe\Db\AgentPendingCallMapper;
 use OCA\Astrolabe\Service\Assistant\AgentException;
 use OCA\Astrolabe\Service\Assistant\AgentLoop;
+use OCA\Astrolabe\Service\Assistant\AssistantCapabilities;
+use OCA\Astrolabe\Service\Assistant\AttachmentResolver;
 use OCA\Astrolabe\TaskProcessing\ContextAgentProvider;
 use OCA\Astrolabe\Tests\Unit\PropertyGenerators;
 use OCP\TaskProcessing\Exception\ProcessingException;
@@ -47,6 +49,8 @@ final class ContextAgentProviderTest extends TestCase {
 			$this->conversations,
 			$this->createMock(LoggerInterface::class),
 			$this->pendingCalls,
+			$this->createMock(AttachmentResolver::class),
+			$this->createMock(AssistantCapabilities::class),
 		);
 	}
 

@@ -19,6 +19,8 @@ use OCP\AppFramework\Db\Entity;
  * @method void setUpdatedAt(int $updatedAt)
  * @method int getRevision()
  * @method void setRevision(int $revision)
+ * @method string|null getFileIds()
+ * @method void setFileIds(?string $fileIds)
  *
  * @psalm-suppress PropertyNotSetInConstructor — Entity populates via setters.
  */
@@ -50,6 +52,15 @@ final class AgentConversation extends Entity {
 	protected int $updatedAt = 0;
 	/** @psalm-suppress PossiblyUnusedProperty — read and written by QBMapper via the magic accessors. */
 	protected int $revision = 0;
+	/**
+	 * JSON list of the file ids attached in this conversation, oldest first.
+	 *
+	 * @psalm-suppress PossiblyUnusedProperty — read and written by QBMapper via the magic accessors.
+	 */
+	protected ?string $fileIds = null;
+
+	/** How many files a conversation remembers: integration_openai's per-task maximum. */
+	public const MAX_FILES = 10;
 
 	public function __construct() {
 		$this->addType('token', 'string');
@@ -57,6 +68,53 @@ final class AgentConversation extends Entity {
 		$this->addType('history', 'string');
 		$this->addType('updatedAt', 'integer');
 		$this->addType('revision', 'integer');
+		$this->addType('fileIds', 'string');
+	}
+
+	/**
+	 * The remembered file ids, or none if the column is empty or unreadable.
+	 *
+	 * @return list<int>
+	 */
+	public function getDecodedFileIds(): array {
+		try {
+			/** @var mixed $decoded */
+			$decoded = json_decode($this->fileIds ?? '', true, 4, JSON_THROW_ON_ERROR);
+		} catch (\JsonException) {
+			return [];
+		}
+		return is_array($decoded) ? self::normaliseFileIds($decoded) : [];
+	}
+
+	/**
+	 * @param list<int> $ids
+	 */
+	public function setDecodedFileIds(array $ids): void {
+		$this->setFileIds(json_encode(self::normaliseFileIds($ids), JSON_THROW_ON_ERROR));
+	}
+
+	/**
+	 * Positive integer ids, each once, in order of their last mention, at most
+	 * {@see MAX_FILES} of them: the oldest go first.
+	 *
+	 * @param array<array-key, mixed> $ids
+	 * @return list<int>
+	 */
+	public static function normaliseFileIds(array $ids): array {
+		$kept = [];
+		/** @var mixed $id */
+		foreach ($ids as $id) {
+			if (is_string($id) && ctype_digit($id)) {
+				$id = (int)$id;
+			}
+			if (!is_int($id) || $id <= 0) {
+				continue;
+			}
+			// Mentioned again: it moves to the end, so it is the last to drop.
+			unset($kept[$id]);
+			$kept[$id] = $id;
+		}
+		return array_values(array_slice($kept, -self::MAX_FILES, null, true));
 	}
 
 	/**
