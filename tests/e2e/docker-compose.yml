@@ -56,8 +56,10 @@ services:
       # an Assistant chat turn or a Summarize click; workers cut pickup latency
       # to about a second. Several run so one slow task cannot block
       # a chat turn queued behind it.
+      # A worker sees newly registered providers only after a restart, so restart
+      # often: assistant-attachments.spec.ts turns the agent on while they run.
       TASKPROCESSING_WORKERS: "4"
-      TASKPROCESSING_WORKER_TIMEOUT: "300"
+      TASKPROCESSING_WORKER_TIMEOUT: "30"
     healthcheck:
       test: ["CMD-SHELL", "curl -Ss http://localhost/status.php | grep '\"installed\":true' || exit 1"]
       interval: 15s

@@ -11,6 +11,7 @@ namespace OCA\AstrolabeE2eFakeChat\AppInfo;
 
 use OCA\AstrolabeE2eFakeChat\FakeChatProvider;
 use OCA\AstrolabeE2eFakeChat\FakeMultimodalChatProvider;
+use OCA\AstrolabeE2eFakeChat\FakePlainChatProvider;
 use OCP\AppFramework\App;
 use OCP\AppFramework\Bootstrap\IBootContext;
 use OCP\AppFramework\Bootstrap\IBootstrap;
@@ -28,6 +29,7 @@ class Application extends App implements IBootstrap {
 	public function register(IRegistrationContext $context): void {
 		$context->registerTaskProcessingProvider(FakeChatProvider::class);
 		$context->registerTaskProcessingProvider(FakeMultimodalChatProvider::class);
+		$context->registerTaskProcessingProvider(FakePlainChatProvider::class);
 	}
 
 	public function boot(IBootContext $context): void {

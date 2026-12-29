@@ -51,6 +51,8 @@ async function setAstrolabeConfig(key: string, value: string): Promise<void> {
 }
 
 const AGENT_TASK_TYPES = [
+	// The "Chat with AI" entry itself needs the plain chat type.
+	'core:text2text:chat',
 	'core:text2text:chatwithtools',
 	'core:text2text:multimodal-chatwithtools',
 	'core:contextagent:interaction',
@@ -80,7 +82,7 @@ test.describe('Attachments in the Assistant agent chat', () => {
 		// The agent loop lists the user's MCP tools, which needs the connection.
 		await completeAuthorization(page)
 
-		// The Assistant offers the attach button only when all four task types
+		// The Assistant offers the attach button only when all these task types
 		// are available. Check them first, so a failure names the missing one.
 		// Core caches the list for 60 s, which covers the toggle change above.
 		await expect.poll(async () => {
@@ -94,9 +96,8 @@ test.describe('Attachments in the Assistant agent chat', () => {
 
 		await page.goto('/apps/assistant/')
 		const chatEntry = page.getByText('Chat with AI', { exact: true }).first()
-		if (await chatEntry.isVisible().catch(() => false)) {
-			await chatEntry.click()
-		}
+		await expect(chatEntry, 'the Assistant offers its chat').toBeVisible({ timeout: 60_000 })
+		await chatEntry.click()
 		const newConversation = page.getByRole('button', { name: 'New conversation' }).first()
 		if (await newConversation.isVisible().catch(() => false)) {
 			await newConversation.click()
