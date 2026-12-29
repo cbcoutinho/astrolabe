@@ -195,6 +195,10 @@ class McpServerClient {
 				if ($suspension !== null) {
 					return $suspension;
 				}
+				// Search answers 428 since nextcloud-mcp-server 0.290.0.
+				if ($statusCode === 428) {
+					return $this->provisioningRequired($response);
+				}
 				// 422 is the exception: a well-formed request this deployment
 				// cannot serve (unsupported algorithm, document granularity on
 				// a dense-only algorithm, reranking when unconfigured). The
@@ -371,10 +375,7 @@ class McpServerClient {
 		}
 
 		if ($statusCode === 428) {
-			return [
-				'error' => $this->extractProvisioningMessage($response),
-				'provisioning_required' => true,
-			];
+			return $this->provisioningRequired($response);
 		}
 
 		// 422 = well-formed request this server cannot serve (unsupported search
@@ -392,6 +393,19 @@ class McpServerClient {
 		}
 
 		return null;
+	}
+
+	/**
+	 * A 428: the user has given the MCP server no app password to read
+	 * Nextcloud with.
+	 *
+	 * @return array{error: string, provisioning_required: true}
+	 */
+	private function provisioningRequired(ResponseInterface $response): array {
+		return [
+			'error' => $this->extractProvisioningMessage($response),
+			'provisioning_required' => true,
+		];
 	}
 
 	/**
@@ -516,7 +530,8 @@ class McpServerClient {
 	 *   message?: string,
 	 *   folder_not_found?: true,
 	 *   folders?: list<string>,
-	 *   folder_lookup_failed?: true
+	 *   folder_lookup_failed?: true,
+	 *   provisioning_required?: true
 	 * }
 	 *
 	 * @psalm-suppress MoreSpecificReturnType, LessSpecificReturnStatement, InvalidReturnType, MixedReturnTypeCoercion - sendAndDecode returns array<string, mixed>; runtime shape comes from MCP server JSON.
@@ -670,7 +685,8 @@ class McpServerClient {
 	 *   algorithm_used?: string,
 	 *   error?: string,
 	 *   unsupported?: true,
-	 *   message?: string
+	 *   message?: string,
+	 *   provisioning_required?: true
 	 * }
 	 *
 	 * @psalm-suppress MoreSpecificReturnType, LessSpecificReturnStatement - sendAndDecode returns array<string, mixed>; runtime shape comes from MCP server JSON.

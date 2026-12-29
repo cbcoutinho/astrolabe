@@ -462,6 +462,19 @@ final class McpServerClientTest extends TestCase {
 	 * A search that ran into Nextcloud's HTTP timeout is flagged, so the
 	 * controller can answer 504.
 	 */
+	public function testBothSearchesReportMissingProvisioningOn428(): void {
+		// nextcloud-mcp-server 0.290.0+, for a user with no app password. Not
+		// an outage, so nothing goes to the error log.
+		$this->httpClient->method('sendRequest')->willReturnCallback(
+			fn (): ResponseInterface => $this->makeResponse(428, json_encode(['error' => 'Provisioning required', 'message' => 'No app password'])),
+		);
+		$this->logger->expects($this->never())->method('error');
+
+		$expected = ['error' => 'No app password', 'provisioning_required' => true];
+		$this->assertSame($expected, $this->client->search('q'));
+		$this->assertSame($expected, $this->client->searchForUnifiedSearch('q', 'token'));
+	}
+
 	public function testTimedOutSearchIsFlagged(): void {
 		$this->httpClient->method('sendRequest')
 			->willThrowException(new \RuntimeException('cURL error 28: Operation timed out after 30001 milliseconds with 0 bytes received'));

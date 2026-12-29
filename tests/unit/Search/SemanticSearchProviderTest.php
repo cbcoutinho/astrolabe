@@ -42,6 +42,7 @@ final class SemanticSearchProviderTest extends TestCase {
 	private SearchSources&MockObject $searchSources;
 	private ICache&MockObject $statusCache;
 	private IURLGenerator&MockObject $urlGenerator;
+	private LoggerInterface&MockObject $logger;
 
 	protected function setUp(): void {
 		parent::setUp();
@@ -50,6 +51,7 @@ final class SemanticSearchProviderTest extends TestCase {
 		$this->searchSources = $this->createMock(SearchSources::class);
 		$this->statusCache = $this->createMock(ICache::class);
 		$this->urlGenerator = $this->createMock(IURLGenerator::class);
+		$this->logger = $this->createMock(LoggerInterface::class);
 	}
 
 	/**
@@ -80,9 +82,8 @@ final class SemanticSearchProviderTest extends TestCase {
 		// Real DocumentAccessService (final) wired to mocked leaf deps. These
 		// tests return empty result sets, so the access filter never runs on real
 		// items; default SearchSources::isInstalled=false ⇒ DELEGATE if it did.
-		$logger = $this->createMock(LoggerInterface::class);
 		$documentAccess = new DocumentAccessService(
-			new FileAccessVerifier($this->createMock(IRootFolder::class), $logger),
+			new FileAccessVerifier($this->createMock(IRootFolder::class), $this->logger),
 			new DeckAccessVerifier(),
 			new MailAccessVerifier(),
 			new CalendarAccessVerifier(),
@@ -97,7 +98,7 @@ final class SemanticSearchProviderTest extends TestCase {
 			$this->urlGenerator,
 			$this->createMock(IMimeTypeDetector::class),
 			$this->createMock(IPreview::class),
-			$logger,
+			$this->logger,
 			$cacheFactory,
 			$this->searchSources,
 			$documentAccess,
@@ -358,6 +359,17 @@ final class SemanticSearchProviderTest extends TestCase {
 		yield 'relevance present' => [['relevance' => 0.8, 'score' => 0.03], '80%'];
 		yield 'relevance zero is kept' => [['relevance' => 0.0, 'score' => 0.03], '0%'];
 		yield 'relevance absent' => [['score' => 0.5], '50%'];
+	}
+
+	/** Normal for a user who has not enabled indexing, on every keystroke. */
+	public function testMissingProvisioningIsEmptyWithoutAWarning(): void {
+		$this->stubStoredAlgorithm('hybrid');
+		$provider = $this->providerAdvertising(['semantic', 'bm25', 'hybrid']);
+		$this->client->expects($this->once())->method('searchForUnifiedSearch')
+			->willReturn(['error' => 'No app password', 'provisioning_required' => true]);
+		$this->logger->expects($this->never())->method('warning');
+
+		$this->assertSame([], $provider->search($this->user(), $this->query())->jsonSerialize()['entries']);
 	}
 
 	public function testDoesNotRetryAFailedSearchThatWasNotReranked(): void {

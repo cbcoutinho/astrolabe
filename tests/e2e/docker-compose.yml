@@ -68,7 +68,7 @@ services:
 
   mcp:
     # renovate: datasource=docker depName=ghcr.io/cbcoutinho/nextcloud-mcp-server
-    image: ghcr.io/cbcoutinho/nextcloud-mcp-server:0.282.1@sha256:2f267fbe1b96459fd61ca66d40997b84a65a287d657d1fd141833db6f2560700
+    image: ghcr.io/cbcoutinho/nextcloud-mcp-server:0.290.0@sha256:445d98eb9bdca2d3d654cf43cc5bbfb1d232d07bc3669115566bdfcaa23f9cae
     restart: "no"
     command: ["--transport", "streamable-http", "--oauth"]
     depends_on:

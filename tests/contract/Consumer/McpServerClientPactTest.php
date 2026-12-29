@@ -550,6 +550,50 @@ final class McpServerClientPactTest extends TestCase {
 	}
 
 	/**
+	 * Since nextcloud-mcp-server 0.290.0 a search by a user with no stored app
+	 * password is a 428. The search page keys its "enable background indexing"
+	 * prompt off that status, so the status is the contract; the body's
+	 * `message` is only passed on.
+	 */
+	public function testSearchWithoutAnAppPasswordRequiresProvisioning(): void {
+		$matcher = new Matcher();
+		$config = $this->mockServerConfig();
+
+		$request = (new ConsumerRequest())
+			->setMethod('POST')
+			->setPath('/api/v1/search')
+			->addHeader('Authorization', $matcher->regex('Bearer mint-token', 'Bearer .+'))
+			->addHeader('Content-Type', 'application/json')
+			->setBody([
+				'query' => $matcher->like('leadership award'),
+				'algorithm' => $matcher->like('hybrid'),
+				'limit' => $matcher->like(10),
+				'include_pca' => $matcher->boolean(false),
+				'fusion' => $matcher->like('rrf'),
+			]);
+
+		$response = (new ProviderResponse())
+			->setStatus(428)
+			->addHeader('Content-Type', 'application/json')
+			->setBody([
+				'error' => $matcher->like('Provisioning required'),
+				'message' => $matcher->like('No app password is stored for this user'),
+			]);
+
+		$builder = new InteractionBuilder($config);
+		$builder
+			->given('the calling user has no stored app password')
+			->uponReceiving('a search request from a user without an app password')
+			->with($request)
+			->willRespondWith($response);
+
+		$result = $this->clientFor($config)->search('leadership award', 'hybrid', 10, false, token: 'mint-token');
+
+		$this->assertTrue($builder->verify(), 'Pact consumer verification failed');
+		$this->assertTrue($result['provisioning_required'] ?? null);
+	}
+
+	/**
 	 * Consent-purge contract: when an admin disables a source for semantic
 	 * search, McpServerClient::purgeDocTypes() asks the MCP server to delete the
 	 * already-indexed content for that source's doc type(s). This pins the

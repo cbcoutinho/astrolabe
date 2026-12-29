@@ -229,6 +229,12 @@ class SemanticSearchProvider implements IProvider {
 			$results = $search(false);
 		}
 
+		if (($results['provisioning_required'] ?? false) === true) {
+			// The user has not enabled background indexing: a normal state, on
+			// every keystroke.
+			$this->logger->debug('Skipping semantic search: background indexing not enabled', ['user_id' => $userId]);
+			return SearchResult::complete($this->getName(), []);
+		}
 		if (!empty($results['error'])) {
 			$this->logger->warning('Semantic search failed', [
 				'error' => $results['error'],

@@ -19,6 +19,7 @@ import { test, expect, snap } from './fixtures.ts'
 import { withAppConfig } from './helpers/appConfig.ts'
 import { completeAuthorization } from './helpers/authorize.ts'
 import { waitForIndexing } from './helpers/indexing.ts'
+import { login } from './helpers/login.ts'
 
 test.describe('Astrolabe search', () => {
 	test('search UI elements are visible', async ({ authenticatedPage: page }, testInfo) => {
@@ -130,6 +131,40 @@ test.describe('Astrolabe search', () => {
 		// so a near-perfect hit rendered as "3%". Re-adding any raw `score`
 		// percentage should fail here.
 		await expect(firstResult.locator('.mcp-result-score')).toHaveCount(0)
+	})
+
+	test('a user without background indexing is told to enable it', async ({ page, request }, testInfo) => {
+		// A new user, so no other spec has stored an app password for them.
+		const id = Date.now()
+		const user = `unprovisioned-${id}`
+		const password = `E2e-${id}-pw!`
+		const origin = new URL(process.env.BASE_URL ?? 'http://localhost:8080/index.php/').origin
+		const headers = {
+			Authorization: 'Basic ' + Buffer.from('admin:admin').toString('base64'),
+			'OCS-APIRequest': 'true',
+		}
+		const created = await request.post(`${origin}/ocs/v2.php/cloud/users`, { headers, data: { userid: user, password } })
+		expect(created.ok()).toBe(true)
+
+		try {
+			await login(page, user, password)
+			await page.goto('/apps/astrolabe')
+			const input = page.getByRole('textbox', { name: 'Search query' })
+			await input.fill('quarterly report')
+			const response = page.waitForResponse((r) => r.url().includes('/apps/astrolabe/api/search?'))
+			await input.press('Control+Enter')
+			expect((await response).status()).toBe(428)
+
+			const note = page.locator('.mcp-error')
+			await expect(note).toContainText('enable background indexing')
+			await note.scrollIntoViewIfNeeded()
+			await snap(page, testInfo, 'search - background indexing not enabled')
+
+			await note.getByRole('button', { name: 'Open settings' }).click()
+			await expect(page.locator('#mcp-enable-background-button')).toBeVisible({ timeout: 15_000 })
+		} finally {
+			await request.delete(`${origin}/ocs/v2.php/cloud/users/${user}`, { headers })
+		}
 	})
 
 	test('a search that times out offers keyword search instead', async ({ authenticatedPage: page }) => {

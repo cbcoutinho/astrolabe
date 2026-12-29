@@ -419,6 +419,14 @@ class ApiController extends Controller {
 		if ($suspended !== null) {
 			return $suspended;
 		}
+		if (($result['provisioning_required'] ?? false) === true) {
+			return new JSONResponse([
+				'success' => false,
+				'code' => 'provisioning_required',
+				// English for API callers; the page shows its own translation of `code`.
+				'error' => 'Background indexing is not enabled for this user.',
+			], Http::STATUS_PRECONDITION_REQUIRED);
+		}
 		// A path_prefixes folder the MCP server could not use: the caller's to
 		// fix (400) or worth retrying (503), never a 500.
 		if (($result['folder_not_found'] ?? false) === true) {
