@@ -458,10 +458,6 @@ final class McpServerClientTest extends TestCase {
 		$this->assertFalse($captured->hasHeader('traceparent'));
 	}
 
-	/**
-	 * A search that ran into Nextcloud's HTTP timeout is flagged, so the
-	 * controller can answer 504.
-	 */
 	public function testBothSearchesReportMissingProvisioningOn428(): void {
 		// nextcloud-mcp-server 0.290.0+, for a user with no app password. Not
 		// an outage, so nothing goes to the error log.
@@ -475,6 +471,10 @@ final class McpServerClientTest extends TestCase {
 		$this->assertSame($expected, $this->client->searchForUnifiedSearch('q', 'token'));
 	}
 
+	/**
+	 * A search that ran into Nextcloud's HTTP timeout is flagged, so the
+	 * controller can answer 504.
+	 */
 	public function testTimedOutSearchIsFlagged(): void {
 		$this->httpClient->method('sendRequest')
 			->willThrowException(new \RuntimeException('cURL error 28: Operation timed out after 30001 milliseconds with 0 bytes received'));

@@ -369,7 +369,6 @@ final class ApiControllerSearchTest extends AbstractApiControllerTestCase {
 		);
 	}
 
-	/** nextcloud-mcp-server GH #1982: a missing folder is the caller's to fix, 400. */
 	public function testMissingProvisioningIsA428WithItsCode(): void {
 		$this->authenticateUserWithToken();
 		$this->client->method('search')->willReturn([
@@ -387,6 +386,7 @@ final class ApiControllerSearchTest extends AbstractApiControllerTestCase {
 		], $response->getData());
 	}
 
+	/** nextcloud-mcp-server GH #1982: a missing folder is the caller's to fix, 400. */
 	public function testFolderNotFoundIsA400WithItsCode(): void {
 		$this->authenticateUserWithToken();
 		$this->client->method('search')->willReturn([
