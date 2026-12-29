@@ -5,9 +5,12 @@
 # - installs the Assistant app from the app store (it needs Nextcloud 35);
 # - enables tests/e2e/fake-multimodal-chat, a test-only app with deterministic
 #   chat-with-tools providers (text and multimodal), so no real model is called;
-# - turns Astrolabe's agent on and records that a multimodal chat provider
-#   exists, which Astrolabe's register() reads (AssistantCapabilities keeps it
-#   in step later).
+# - records that a multimodal chat provider exists, which Astrolabe's
+#   register() reads (AssistantCapabilities keeps it in step later).
+#
+# The agent toggle itself stays off: other specs (mcp-app-host.spec.ts) expect
+# a stack without an agent. assistant-attachments.spec.ts turns it on for its
+# own test and off again afterwards.
 #
 # Best effort: a failure here must not break the lane's other specs, and the
 # attachment spec skips itself when the Assistant is missing.
@@ -39,7 +42,6 @@ if ! php /var/www/html/occ app:install assistant; then
     php /var/www/html/occ app:enable assistant || { echo "Assistant not available, skipping"; exit 0; }
 fi
 
-php /var/www/html/occ config:app:set astrolabe agent_enabled --value=1 --type=boolean
 php /var/www/html/occ config:app:set astrolabe agent_multimodal_chat_available --value=1 --type=boolean
 
 echo "Assistant agent chat with attachments set up"
