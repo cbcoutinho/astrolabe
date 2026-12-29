@@ -4,7 +4,11 @@ declare(strict_types=1);
 
 namespace OCA\Astrolabe\Tests\Unit\Db;
 
+use Eris\Generator;
+use Eris\Generators;
+use Eris\TestTrait;
 use OCA\Astrolabe\Db\AgentConversation;
+use OCA\Astrolabe\Tests\Unit\PropertyGenerators;
 use PHPUnit\Framework\TestCase;
 
 /**
@@ -12,6 +16,8 @@ use PHPUnit\Framework\TestCase;
  * to retry against a row someone else changed in the meantime.
  */
 final class AgentConversationTest extends TestCase {
+	use TestTrait;
+
 	private function conversation(array $history = []): AgentConversation {
 		$conversation = new AgentConversation();
 		$conversation->setDecodedHistory($history);
@@ -116,5 +122,88 @@ final class AgentConversationTest extends TestCase {
 			'an empty history must still be written, or MySQL rejects the insert',
 		);
 		$this->assertSame('[]', $conversation->getHistory());
+	}
+
+	/**
+	 * Ids as they can arrive from task input or a stored row: a small id range
+	 * so that repeats and more than ten distinct ids are common, digit strings
+	 * with leading zeros or past PHP_INT_MAX, and things that are no id at all.
+	 */
+	public static function mixedIds(): Generator {
+		return Generators::seq(Generators::frequency(
+			[6, Generators::choose(-3, 14)],
+			[3, Generators::map(static fn (int $n): string => (string)$n, Generators::choose(-3, 14))],
+			[1, Generators::map(static fn (int $n): string => '00' . $n, Generators::choose(0, 14))],
+			[1, Generators::elements('99999999999999999999', (string)PHP_INT_MAX, '12' . "\n", ' 12', '+12', '1e3', '0', '')],
+			[1, PropertyGenerators::text()],
+			[1, Generators::float()],
+			[1, Generators::elements(null, true, false, [], [3], ['id' => 4])],
+		));
+	}
+
+	/**
+	 * The id a value stands for, or null: stated from the digits rather than
+	 * through a cast, so the overflow of a long digit string is visible.
+	 */
+	private static function idOf(mixed $value): ?int {
+		if (is_int($value)) {
+			return $value > 0 ? $value : null;
+		}
+		if (!is_string($value) || $value === '' || strspn($value, '0123456789') !== strlen($value)) {
+			return null;
+		}
+		$digits = ltrim($value, '0');
+		$max = (string)PHP_INT_MAX;
+		if ($digits === '' || strlen($digits) > strlen($max) || (strlen($digits) === strlen($max) && strcmp($digits, $max) > 0)) {
+			return null;
+		}
+		return (int)$digits;
+	}
+
+	/**
+	 * Whatever the input, the result is the last ten distinct ids in order of
+	 * their last mention, and normalising it again changes nothing.
+	 */
+	public function testNormalisingKeepsTheTenMostRecentlyMentionedIds(): void {
+		$this->forAll(self::mixedIds())->withMaxSize(40)->then(function (array $ids): void {
+			$expected = [];
+			foreach (array_reverse($ids) as $value) {
+				$id = self::idOf($value);
+				if ($id !== null && !in_array($id, $expected, true) && count($expected) < AgentConversation::MAX_FILES) {
+					$expected[] = $id;
+				}
+			}
+			$expected = array_reverse($expected);
+
+			$normalised = AgentConversation::normaliseFileIds($ids);
+
+			$this->assertSame($expected, $normalised);
+			$this->assertSame($normalised, AgentConversation::normaliseFileIds($normalised));
+		});
+	}
+
+	/** Whatever the stored column holds, reading it gives a list of distinct positive ids. */
+	public function testReadingAnyStoredFileIdsNeverFails(): void {
+		$this->forAll(Generators::oneOf(
+			PropertyGenerators::text(),
+			Generators::map(static fn (array $ids): string => json_encode($ids, JSON_THROW_ON_ERROR), self::mixedIds()),
+		))->withMaxSize(40)->then(function (string $stored): void {
+			$conversation = new AgentConversation();
+			$conversation->setFileIds($stored);
+
+			$ids = $conversation->getDecodedFileIds();
+
+			$this->assertLessThanOrEqual(AgentConversation::MAX_FILES, count($ids));
+			$this->assertSame(array_values(array_unique($ids)), $ids);
+			foreach ($ids as $id) {
+				$this->assertIsInt($id);
+				$this->assertGreaterThan(0, $id);
+			}
+		});
+	}
+
+	/** Pinned: a digit string past PHP_INT_MAX used to saturate to it, a bogus id. */
+	public function testADigitStringPastTheIntegerRangeIsNoFileId(): void {
+		$this->assertSame([12], AgentConversation::normaliseFileIds(['99999999999999999999', '0012']));
 	}
 }

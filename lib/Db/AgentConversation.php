@@ -105,7 +105,9 @@ final class AgentConversation extends Entity {
 		/** @var mixed $id */
 		foreach ($ids as $id) {
 			if (is_string($id) && ctype_digit($id)) {
-				$id = (int)$id;
+				// A digit string past PHP_INT_MAX is no file id; a plain cast
+				// would saturate it to PHP_INT_MAX.
+				$id = filter_var(ltrim($id, '0'), FILTER_VALIDATE_INT);
 			}
 			if (!is_int($id) || $id <= 0) {
 				continue;
