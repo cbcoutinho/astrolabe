@@ -48,6 +48,35 @@ final class RuntimeClassLoadingTest extends TestCase {
 	}
 
 	/**
+	 * The multimodal agent provider and the classes around it load on a
+	 * Nextcloud without the 35-only task type classes (the OCP stubs here are
+	 * stable33's), and still name the multimodal task type.
+	 */
+	public function testTheMultimodalProviderLoadsWithoutTheNextcloud35Classes(): void {
+		$output = self::runtime(<<<'PHP'
+			if (class_exists(\OCA\Astrolabe\TaskProcessing\MultimodalContextAgentProvider::TASK_TYPE_CLASS)) {
+				throw new \RuntimeException('expected a Nextcloud without the multimodal task type');
+			}
+			foreach ([
+				\OCA\Astrolabe\TaskProcessing\MultimodalContextAgentProvider::class,
+				\OCA\Astrolabe\TaskProcessing\ContextAgentProvider::class,
+				\OCA\Astrolabe\Service\Assistant\AttachmentResolver::class,
+				\OCA\Astrolabe\Service\Assistant\AssistantCapabilities::class,
+				\OCA\Astrolabe\AppInfo\Application::class,
+			] as $class) {
+				if (!class_exists($class)) {
+					throw new \RuntimeException($class . ' did not load');
+				}
+			}
+			$providers = \OCA\Astrolabe\AppInfo\Application::agentProviders(true, class_exists(\OCA\Astrolabe\TaskProcessing\MultimodalContextAgentProvider::TASK_TYPE_CLASS), true);
+			$provider = (new \ReflectionClass(\OCA\Astrolabe\TaskProcessing\MultimodalContextAgentProvider::class))->newInstanceWithoutConstructor();
+			echo $provider->getTaskTypeId() . ' ' . count($providers);
+			PHP);
+
+		$this->assertSame('core:contextagent:multimodal-interaction 1', $output);
+	}
+
+	/**
 	 * Once the factory maps the SDK, the gate is wired in as the SDK's
 	 * elicitation callback and answers through it.
 	 */

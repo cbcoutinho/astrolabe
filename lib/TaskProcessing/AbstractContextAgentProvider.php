@@ -243,8 +243,16 @@ abstract class AbstractContextAgentProvider implements ISynchronousProvider {
 		// on a normal turn: a pending call runs with its stored arguments.
 		$newFiles = $this->acceptsAttachments() ? AttachmentResolver::fromInput($input) : [];
 
-		if ($prompt === '' && $newFiles === []) {
-			return $this->cancelTurn($userId, $conversation);
+		// An empty message cancels a pending call even if files came with it;
+		// without one, files alone are a question (below).
+		if ($prompt === '') {
+			$cancelled = $conversation !== null && $this->pendingCalls->discard($userId, $conversation->getToken());
+			if ($cancelled) {
+				return $this->cancelTurn($conversation);
+			}
+			if ($newFiles === []) {
+				throw new ProcessingException('The message was empty');
+			}
 		}
 		if ($prompt === '') {
 			// Files without text are a question too.
@@ -348,16 +356,12 @@ abstract class AbstractContextAgentProvider implements ISynchronousProvider {
 	}
 
 	/**
-	 * An empty message without `confirmation` 1: Cancel when a call is
-	 * pending (no tool call, no model call), else refused.
+	 * An empty message without `confirmation` 1 while a call was pending (and
+	 * has just been dropped): Cancel, with no tool call and no model call.
 	 *
 	 * @return array<string, list<string>|string>
-	 * @throws ProcessingException
 	 */
-	private function cancelTurn(string $userId, ?AgentConversation $conversation): array {
-		if ($conversation === null || !$this->pendingCalls->discard($userId, $conversation->getToken())) {
-			throw new ProcessingException('The message was empty');
-		}
+	private function cancelTurn(AgentConversation $conversation): array {
 		$this->conversations->appendTurns($conversation, [
 			['role' => 'assistant', 'content' => '(The pending action was cancelled. ' . AgentLoop::NOTHING_CHANGED . ')'],
 		], AgentLoop::MAX_HISTORY_TURNS);
