@@ -39,6 +39,8 @@ final class AgentConversationMapperTest extends TestCase {
 		return new class($this->createMock(IDBConnection::class), $this->createMock(ISecureRandom::class), $writeOutcomes, $reloaded, ) extends AgentConversationMapper {
 			/** @var list<string> the history each attempted write carried */
 			public array $attempted = [];
+			/** @var list<string|null> the file ids each attempted write carried */
+			public array $attemptedFiles = [];
 
 			public function __construct(
 				IDBConnection $db,
@@ -52,6 +54,7 @@ final class AgentConversationMapperTest extends TestCase {
 			#[\Override]
 			protected function writeIfUnchanged(AgentConversation $conversation): bool {
 				$this->attempted[] = $conversation->getHistory();
+				$this->attemptedFiles[] = $conversation->getFileIds();
 				$won = array_shift($this->writeOutcomes) ?? true;
 				if ($won) {
 					$conversation->setRevision($conversation->getRevision() + 1);
@@ -205,5 +208,51 @@ final class AgentConversationMapperTest extends TestCase {
 		$final = json_decode($mapper->attempted[0], true);
 		$this->assertCount(20, $final);
 		$this->assertSame('newest', $final[19]['content']);
+	}
+
+	/**
+	 * @param list<int> $fileIds
+	 */
+	private function withFiles(int $id, int $revision, array $fileIds): AgentConversation {
+		$conversation = $this->conversation($id, $revision);
+		$conversation->setDecodedFileIds($fileIds);
+		return $conversation;
+	}
+
+	public function testRememberingFilesWritesThemOnce(): void {
+		$mapper = $this->mapper([true]);
+
+		$this->assertTrue($mapper->rememberFiles($this->withFiles(1, 0, [3]), [3, 4]));
+		$this->assertSame(['[3,4]'], $mapper->attemptedFiles);
+	}
+
+	/**
+	 * A lost race keeps the files the other turn remembered, adds this turn's
+	 * after them, and does not bring back a file this turn found unreadable.
+	 */
+	public function testALostRaceMergesTheWinnersFilesAndKeepsDroppedOnesDropped(): void {
+		$winner = $this->withFiles(1, 1, [5, 6, 7]);
+		$mapper = $this->mapper([false, true], $winner);
+
+		$stored = $mapper->rememberFiles($this->withFiles(1, 0, [5, 6]), [6, 8], [5]);
+
+		$this->assertTrue($stored);
+		$this->assertCount(2, $mapper->attemptedFiles, 'the losing write must be retried');
+		$this->assertSame('[6,8]', $mapper->attemptedFiles[0]);
+		$this->assertSame([7, 6, 8], json_decode((string)$mapper->attemptedFiles[1], true));
+	}
+
+	public function testRememberingFilesGivesUpAfterThreeLostWrites(): void {
+		$mapper = $this->mapper([false, false, false], $this->withFiles(1, 9, [1]));
+
+		$this->assertFalse($mapper->rememberFiles($this->withFiles(1, 0, []), [2]));
+		$this->assertCount(3, $mapper->attemptedFiles);
+	}
+
+	public function testRememberingFilesStopsWhenTheConversationDisappeared(): void {
+		$mapper = $this->mapper([false], null);
+
+		$this->assertFalse($mapper->rememberFiles($this->withFiles(1, 0, []), [2]));
+		$this->assertCount(1, $mapper->attemptedFiles);
 	}
 }

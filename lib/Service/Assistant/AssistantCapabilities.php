@@ -33,6 +33,14 @@ use Psr\Log\LoggerInterface;
  *   controller unit tests, mirroring the other Service classes.
  */
 class AssistantCapabilities {
+	/**
+	 * App config flag: a `core:text2text:multimodal-chatwithtools` provider was
+	 * available the last time the task types were read. `Application::register()`
+	 * reads it, because it cannot ask IManager itself (that would recurse). It
+	 * can be stale until the next read; the agent provider checks again per turn.
+	 */
+	public const MULTIMODAL_CHAT_KNOWN = 'agent_multimodal_chat_available';
+
 	/** @psalm-suppress PossiblyUnusedMethod — constructed via DI. */
 	public function __construct(
 		private IManager $taskProcessing,
@@ -85,11 +93,18 @@ class AssistantCapabilities {
 	}
 
 	/**
+	 * Whether a model provider can read file attachments right now.
+	 */
+	public function isMultimodalChatAvailable(): bool {
+		return in_array(AgentLoop::MULTIMODAL_CHAT, $this->availableTaskTypeIds(), true);
+	}
+
+	/**
 	 * @return list<string>
 	 */
 	private function availableTaskTypeIds(): array {
 		try {
-			return $this->taskProcessing->getAvailableTaskTypeIds();
+			$ids = $this->taskProcessing->getAvailableTaskTypeIds();
 		} catch (\Throwable $e) {
 			// Capabilities are served on every OCS capabilities request and the
 			// page render, so a TaskProcessing hiccup must degrade to "no AI
@@ -99,6 +114,22 @@ class AssistantCapabilities {
 				['exception' => $e, 'app' => Application::APP_ID],
 			);
 			return [];
+		}
+		$this->rememberMultimodalChat(in_array(AgentLoop::MULTIMODAL_CHAT, $ids, true));
+		return $ids;
+	}
+
+	/** Keep {@see MULTIMODAL_CHAT_KNOWN} in step, writing only on a change. */
+	private function rememberMultimodalChat(bool $available): void {
+		try {
+			if ($this->appConfig->getValueBool(Application::APP_ID, self::MULTIMODAL_CHAT_KNOWN, false) !== $available) {
+				$this->appConfig->setValueBool(Application::APP_ID, self::MULTIMODAL_CHAT_KNOWN, $available);
+			}
+		} catch (\Throwable $e) {
+			$this->logger->debug('Could not record whether a multimodal chat provider exists', [
+				'exception' => $e,
+				'app' => Application::APP_ID,
+			]);
 		}
 	}
 }

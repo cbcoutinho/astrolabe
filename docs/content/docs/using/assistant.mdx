@@ -166,6 +166,33 @@ note, event or card it came from.
 
 </Steps>
 
+## Attach files to a question
+
+On **Nextcloud 35**, you can attach files to a message in the Assistant's
+agent chat and ask about them. This needs a model provider for the
+"multimodal chat with tools" task type (`core:text2text:multimodal-chatwithtools`),
+for example integration_openai with a model that reads images or documents.
+Without one, the Assistant shows no attach button in agent mode; on Nextcloud
+33 and 34 nothing changes. If the provider is removed later, a question with
+files gets a message that files cannot be read right now, and questions
+without files keep working.
+
+- **Which files work depends on the model provider**, not on Astrolabe.
+  Astrolabe never reads the files: it checks that you can read each one in
+  your own files and hands its id to the provider. integration_openai, for
+  example, accepts images, audio, video, PDF and text, refuses office
+  formats, and caps the size; a refusal is shown in the chat as the
+  provider worded it.
+- **Earlier files are remembered.** The Assistant only sends the files of
+  your newest message, so Astrolabe remembers the files attached in a chat and
+  sends them again with later questions in the same chat, up to the **10**
+  most recent. A file you can no longer read, or that was deleted, is left out,
+  and the answer says so.
+- **Some backends drop documents silently.** Not every LLM backend accepts
+  every kind of part: some ignore a PDF instead of refusing it, and the model
+  may then answer as though it had read it. If an answer about a document
+  looks invented, check that your backend supports document input.
+
 ## Summarize or ask about a document without opening the Assistant
 
 The agent chat is not the only way to get AI help on a document. Opening a

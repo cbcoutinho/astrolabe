@@ -44,6 +44,23 @@ final class AssistantCapabilitiesTest extends TestCase {
 	}
 
 	/**
+	 * Registration cannot ask IManager, so reading the task types records
+	 * whether a multimodal chat provider exists, writing only on a change.
+	 */
+	public function testReadingTheTaskTypesRecordsWhetherAMultimodalChatProviderExists(): void {
+		$this->appConfig->expects($this->once())->method('setValueBool')
+			->with('astrolabe', AssistantCapabilities::MULTIMODAL_CHAT_KNOWN, true);
+
+		$this->assertTrue($this->service(['core:text2text:multimodal-chatwithtools'])->isMultimodalChatAvailable());
+	}
+
+	public function testAnUnchangedMultimodalFlagIsNotWrittenAgain(): void {
+		$this->appConfig->expects($this->never())->method('setValueBool');
+
+		$this->assertFalse($this->service([TextToTextChatWithTools::ID])->isMultimodalChatAvailable());
+	}
+
+	/**
 	 * The agent needs both halves: admin consent and a tool-calling model. Consent
 	 * alone would register a provider that fails on its first tool call, and a
 	 * model without consent would silently take over the Assistant's chat.

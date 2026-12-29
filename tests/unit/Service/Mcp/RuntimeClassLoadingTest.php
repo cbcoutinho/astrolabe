@@ -48,6 +48,39 @@ final class RuntimeClassLoadingTest extends TestCase {
 	}
 
 	/**
+	 * The multimodal agent provider and the classes around it load on a
+	 * Nextcloud without the 35-only task type classes, and still name the
+	 * multimodal task type. The loader hides those classes, so this checks
+	 * the 33/34 case whatever OCP stubs the suite runs against.
+	 */
+	public function testTheMultimodalProviderLoadsWithoutTheNextcloud35Classes(): void {
+		$output = self::runtime(<<<'PHP'
+			if (class_exists(\OCA\Astrolabe\TaskProcessing\MultimodalContextAgentProvider::TASK_TYPE_CLASS)) {
+				throw new \RuntimeException('expected a Nextcloud without the multimodal task type');
+			}
+			foreach ([
+				\OCA\Astrolabe\TaskProcessing\MultimodalContextAgentProvider::class,
+				\OCA\Astrolabe\TaskProcessing\ContextAgentProvider::class,
+				\OCA\Astrolabe\Service\Assistant\AttachmentResolver::class,
+				\OCA\Astrolabe\Service\Assistant\AssistantCapabilities::class,
+				\OCA\Astrolabe\AppInfo\Application::class,
+			] as $class) {
+				if (!class_exists($class)) {
+					throw new \RuntimeException($class . ' did not load');
+				}
+			}
+			$providers = \OCA\Astrolabe\AppInfo\Application::agentProviders(true, class_exists(\OCA\Astrolabe\TaskProcessing\MultimodalContextAgentProvider::TASK_TYPE_CLASS), true);
+			$provider = (new \ReflectionClass(\OCA\Astrolabe\TaskProcessing\MultimodalContextAgentProvider::class))->newInstanceWithoutConstructor();
+			echo $provider->getTaskTypeId() . ' ' . count($providers);
+			PHP, [
+			'OCP\\TaskProcessing\\TaskTypes\\MultimodalContextAgentInteraction',
+			'OCP\\TaskProcessing\\TaskTypes\\MultimodalChatWithTools',
+		]);
+
+		$this->assertSame('core:contextagent:multimodal-interaction 1', $output);
+	}
+
+	/**
 	 * Once the factory maps the SDK, the gate is wired in as the SDK's
 	 * elicitation callback and answers through it.
 	 */
@@ -76,13 +109,20 @@ final class RuntimeClassLoadingTest extends TestCase {
 	/**
 	 * Run $body in a fresh PHP process with Nextcloud's runtime loaders only:
 	 * the app's own namespace, and the server's OCP and PSR interfaces.
+	 * Classes in $hidden are never loaded, as on an older Nextcloud.
+	 *
+	 * @param list<class-string|string> $hidden
 	 */
-	private static function runtime(string $body): string {
+	private static function runtime(string $body, array $hidden = []): string {
 		$root = dirname(__DIR__, 4);
 		$prelude = <<<'PHP'
 			declare(strict_types=1);
 			$root = $argv[1];
-			spl_autoload_register(static function (string $class) use ($root): void {
+			$hidden = json_decode($argv[2], true);
+			spl_autoload_register(static function (string $class) use ($root, $hidden): void {
+				if (in_array($class, $hidden, true)) {
+					return;
+				}
 				$map = [
 					'OCA\\Astrolabe\\' => $root . '/lib/',
 					'OCP\\' => $root . '/vendor/nextcloud/ocp/OCP/',
@@ -107,7 +147,7 @@ final class RuntimeClassLoadingTest extends TestCase {
 		file_put_contents($script, "<?php\n" . $prelude . "\n" . $body . "\n");
 		try {
 			$process = proc_open(
-				[PHP_BINARY, '-d', 'display_errors=stderr', $script, $root],
+				[PHP_BINARY, '-d', 'display_errors=stderr', $script, $root, json_encode($hidden, JSON_THROW_ON_ERROR)],
 				[1 => ['pipe', 'w'], 2 => ['pipe', 'w']],
 				$pipes,
 			);

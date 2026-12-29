@@ -8,6 +8,8 @@ use Mcp\Schema\Request\ElicitRequest;
 use OCA\Astrolabe\Db\AgentConversation;
 use OCA\Astrolabe\Db\AgentConversationMapper;
 use OCA\Astrolabe\Service\Assistant\AgentLoop;
+use OCA\Astrolabe\Service\Assistant\AssistantCapabilities;
+use OCA\Astrolabe\Service\Assistant\AttachmentResolver;
 use OCA\Astrolabe\TaskProcessing\ContextAgentProvider;
 use OCA\Astrolabe\Tests\Unit\Db\InMemoryAgentPendingCallMapper;
 use OCA\Astrolabe\Tests\Unit\Service\Assistant\ConfirmationGateTest;
@@ -60,7 +62,7 @@ final class ContextAgentConfirmationFlowTest extends TestCase {
 				return true;
 			},
 		);
-		return new ContextAgentProvider($this->loop(), $conversations, $this->createMock(LoggerInterface::class), $this->pending);
+		return new ContextAgentProvider($this->loop(), $conversations, $this->createMock(LoggerInterface::class), $this->pending, $this->createMock(AttachmentResolver::class), $this->createMock(AssistantCapabilities::class));
 	}
 
 	/** @return array<string, list<string>|string> */

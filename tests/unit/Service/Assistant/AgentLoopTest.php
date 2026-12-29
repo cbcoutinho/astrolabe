@@ -812,6 +812,84 @@ final class AgentLoopTest extends TestCase {
 	 * "provider quota exceeded" is both useless to them and backend detail they
 	 * were not meant to see. The diagnosis belongs in the log.
 	 */
+	/**
+	 * Files on a turn make every model call of it multimodal, with the ids in
+	 * `input_attachments` and the asking user on the task, so core checks the
+	 * access again. The output is parsed as before.
+	 */
+	public function testATurnWithFilesRunsEveryModelCallAsMultimodalChat(): void {
+		$tasks = $this->withModelTurns([
+			['output' => '', 'tool_calls' => json_encode([[
+				'name' => 'nc_semantic_search',
+				'id' => 'call-1',
+				'args' => ['query' => 'pear trees'],
+			]])],
+			['output' => 'The orchard has 412 pear trees.', 'tool_calls' => ''],
+		]);
+		$this->withToolResult('nothing more');
+
+		$result = $this->loop()->run('alice', 'How many pear trees?', [], '', false, [41, 42]);
+
+		$this->assertStringContainsString('412 pear trees', $result['output']);
+		$this->assertCount(2, $tasks());
+		foreach ($tasks() as $task) {
+			$this->assertSame(AgentLoop::MULTIMODAL_CHAT, $task->getTaskTypeId());
+			$this->assertSame('core:text2text:multimodal-chatwithtools', $task->getTaskTypeId());
+			$this->assertSame([41, 42], $task->getInput()['input_attachments']);
+			$this->assertSame('alice', $task->getUserId());
+		}
+	}
+
+	public function testATurnWithoutFilesStaysOnChatWithTools(): void {
+		$tasks = $this->withModelTurns([['output' => 'Paris.', 'tool_calls' => '']]);
+
+		$this->loop()->run('alice', 'Capital of France?', []);
+
+		$this->assertSame(TextToTextChatWithTools::ID, $tasks()[0]->getTaskTypeId());
+		$this->assertArrayNotHasKey('input_attachments', $tasks()[0]->getInput());
+	}
+
+	/**
+	 * The provider wrote `userFacingErrorMessage` for the person asking (an
+	 * unsupported file type), so the turn fails with it, marked user-facing.
+	 */
+	public function testAModelTaskWithAUserFacingErrorFailsWithThatMessage(): void {
+		$this->taskProcessing->method('runTask')->willReturnCallback(
+			static function (Task $task): Task {
+				$task->setStatus(Task::STATUS_FAILED);
+				$task->setErrorMessage('internal: mime application/x-xyz rejected');
+				$task->setUserFacingErrorMessage('Invalid input file type');
+				return $task;
+			},
+		);
+
+		try {
+			$this->loop()->run('alice', 'What is in the notes?', [], '', false, [7]);
+			$this->fail('a failed model task must fail the turn');
+		} catch (AgentException $e) {
+			$this->assertSame('Invalid input file type', $e->getMessage());
+			$this->assertTrue($e->isUserFacing());
+		}
+	}
+
+	public function testAModelFailureWithoutAUserFacingMessageIsNotUserFacing(): void {
+		$this->taskProcessing->method('runTask')->willReturnCallback(
+			static function (Task $task): Task {
+				$task->setStatus(Task::STATUS_FAILED);
+				$task->setErrorMessage('provider quota exceeded');
+				return $task;
+			},
+		);
+
+		try {
+			$this->loop()->run('alice', 'q', [], '', false, [7]);
+			$this->fail('a failed model task must fail the turn');
+		} catch (AgentException $e) {
+			$this->assertFalse($e->isUserFacing());
+			$this->assertStringNotContainsString('quota', $e->getMessage());
+		}
+	}
+
 	public function testAFailedModelTaskFailsTheTurnWithoutQuotingTheProvider(): void {
 		$this->taskProcessing->method('runTask')->willReturnCallback(
 			static function (Task $task): Task {
