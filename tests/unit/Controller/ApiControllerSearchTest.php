@@ -369,6 +369,23 @@ final class ApiControllerSearchTest extends AbstractApiControllerTestCase {
 		);
 	}
 
+	public function testMissingProvisioningIsA428WithItsCode(): void {
+		$this->authenticateUserWithToken();
+		$this->client->method('search')->willReturn([
+			'error' => 'No app password',
+			'provisioning_required' => true,
+		]);
+
+		$response = $this->controller->search(query: 'spec');
+
+		$this->assertSame(Http::STATUS_PRECONDITION_REQUIRED, $response->getStatus());
+		$this->assertSame([
+			'success' => false,
+			'code' => 'provisioning_required',
+			'error' => 'Background indexing is not enabled for this user.',
+		], $response->getData());
+	}
+
 	/** nextcloud-mcp-server GH #1982: a missing folder is the caller's to fix, 400. */
 	public function testFolderNotFoundIsA400WithItsCode(): void {
 		$this->authenticateUserWithToken();

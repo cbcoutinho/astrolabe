@@ -94,7 +94,7 @@
 					 does not need it, so offer that instead of a dead end. -->
 				<NcNoteCard v-if="searchTimedOut" type="warning" class="mcp-error">
 					<div>{{ error }}</div>
-					<div class="mcp-timeout-actions">
+					<div class="mcp-error-actions">
 						<NcButton variant="secondary" @click="performSearch()">
 							{{ t('astrolabe', 'Try again') }}
 						</NcButton>
@@ -103,6 +103,17 @@
 							variant="primary"
 							@click="searchByKeyword">
 							{{ t('astrolabe', 'Search by keyword instead') }}
+						</NcButton>
+					</div>
+				</NcNoteCard>
+
+				<!-- The MCP server has no app password for this user, so it
+					 cannot search for them until they enable indexing. -->
+				<NcNoteCard v-else-if="provisioningRequired" type="info" class="mcp-error">
+					<div>{{ error }}</div>
+					<div class="mcp-error-actions">
+						<NcButton variant="primary" @click="goToSettings">
+							{{ t('astrolabe', 'Open settings') }}
 						</NcButton>
 					</div>
 				</NcNoteCard>
@@ -338,6 +349,7 @@ export default {
 			// out waiting on the embedding service (the server's 504).
 			searchSlow: false,
 			searchTimedOut: false,
+			provisioningRequired: false,
 			results: [],
 			algorithmUsed: '',
 			searched: false,
@@ -683,6 +695,7 @@ export default {
 			this.loading = true
 			this.error = null
 			this.searchTimedOut = false
+			this.provisioningRequired = false
 			// A stale "reranked" label must not sit next to this search's
 			// error or results.
 			this.rerankedUsed = false
@@ -789,6 +802,9 @@ export default {
 					this.error = this.canSearchByKeyword
 						? this.t('astrolabe', 'The search did not finish in time. The embedding service may be starting up or unavailable. Try again shortly, or search by keyword, which does not need it.')
 						: this.t('astrolabe', 'The search did not finish in time. Try again shortly.')
+				} else if (err.response?.data?.code === 'provisioning_required') {
+					this.provisioningRequired = true
+					this.error = this.t('astrolabe', 'To search your content, enable background indexing in your Astrolabe settings.')
 				} else if (err.response?.data?.code === 'folder_not_found') {
 					const folders = (err.response.data.folders || []).join(', ')
 					this.error = folders
@@ -922,7 +938,7 @@ export default {
 	text-align: center;
 }
 
-.mcp-timeout-actions {
+.mcp-error-actions {
 	display: flex;
 	gap: 8px;
 	margin-top: 8px;

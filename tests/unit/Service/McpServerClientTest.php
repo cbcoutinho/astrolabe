@@ -458,6 +458,19 @@ final class McpServerClientTest extends TestCase {
 		$this->assertFalse($captured->hasHeader('traceparent'));
 	}
 
+	public function testBothSearchesReportMissingProvisioningOn428(): void {
+		// nextcloud-mcp-server 0.290.0+, for a user with no app password. Not
+		// an outage, so nothing goes to the error log.
+		$this->httpClient->method('sendRequest')->willReturnCallback(
+			fn (): ResponseInterface => $this->makeResponse(428, json_encode(['error' => 'Provisioning required', 'message' => 'No app password'])),
+		);
+		$this->logger->expects($this->never())->method('error');
+
+		$expected = ['error' => 'No app password', 'provisioning_required' => true];
+		$this->assertSame($expected, $this->client->search('q'));
+		$this->assertSame($expected, $this->client->searchForUnifiedSearch('q', 'token'));
+	}
+
 	/**
 	 * A search that ran into Nextcloud's HTTP timeout is flagged, so the
 	 * controller can answer 504.
