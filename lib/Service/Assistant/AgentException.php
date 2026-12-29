@@ -16,7 +16,11 @@ namespace OCA\Astrolabe\Service\Assistant;
  * `UserFacingProcessingException` and the Assistant shows it as is.
  */
 final class AgentException extends \RuntimeException {
-	public function __construct(string $message, ?\Throwable $previous = null, private bool $userFacing = false) {
+	public function __construct(
+		string $message,
+		?\Throwable $previous = null,
+		private bool $userFacing = false,
+	) {
 		parent::__construct($message, 0, $previous);
 	}
 

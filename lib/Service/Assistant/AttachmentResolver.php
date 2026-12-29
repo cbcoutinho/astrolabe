@@ -86,10 +86,7 @@ class AttachmentResolver {
 		foreach ($raw as $item) {
 			// Core hands a synchronous provider File objects for a file slot;
 			// plain ids are accepted too.
-			if ($item instanceof File) {
-				$item = $item->getId();
-			}
-			$ids[] = $item;
+			$ids[] = $item instanceof File ? $item->getId() : (is_int($item) || is_string($item) ? $item : null);
 		}
 		return \OCA\Astrolabe\Db\AgentConversation::normaliseFileIds($ids);
 	}
