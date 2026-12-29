@@ -262,6 +262,19 @@ final class MultimodalContextAgentProviderTest extends TestCase {
 		}
 	}
 
+	public function testAFileTheModelRefusedIsNotSentAgain(): void {
+		$this->readable = [501, 503];
+		$this->conversation->setDecodedFileIds([501]);
+		$this->agentLoop->method('run')->willThrowException(new AgentException('Invalid input file type', null, true));
+
+		try {
+			$this->turn('Read my notes.', [503]);
+			$this->fail('expected the turn to fail');
+		} catch (UserFacingProcessingException) {
+			$this->assertSame([501], $this->conversation->getDecodedFileIds());
+		}
+	}
+
 	// AC-7
 
 	public function testFilesWithoutTextAreANormalTurn(): void {

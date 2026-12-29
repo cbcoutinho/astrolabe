@@ -300,14 +300,6 @@ abstract class AbstractContextAgentProvider implements ISynchronousProvider {
 			$sent = $attached;
 		}
 
-		if ($this->acceptsAttachments() && $attached !== $remembered && ($newFiles !== [] || $kept['refused'] !== [])) {
-			if (!$this->conversations->rememberFiles($conversation, $attached, $kept['refused'])) {
-				$this->logger->warning('Could not store the files of an agent conversation', [
-					'app' => Application::APP_ID,
-				]);
-			}
-		}
-
 		$reportProgress(0.1);
 
 		try {
@@ -321,6 +313,16 @@ abstract class AbstractContextAgentProvider implements ISynchronousProvider {
 			);
 		} catch (AgentException $e) {
 			throw $this->failed($e);
+		}
+
+		// Only after the model answered: a file it refused would otherwise be sent
+		// again, and fail, on every later turn of the chat.
+		if ($this->acceptsAttachments() && $attached !== $remembered && ($newFiles !== [] || $kept['refused'] !== [])) {
+			if (!$this->conversations->rememberFiles($conversation, $attached, $kept['refused'])) {
+				$this->logger->warning('Could not store the files of an agent conversation', [
+					'app' => Application::APP_ID,
+				]);
+			}
 		}
 
 		if ($kept['refused'] !== []) {
