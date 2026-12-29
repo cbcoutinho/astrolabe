@@ -111,7 +111,7 @@ test.describe('Attachments in the Assistant agent chat', () => {
 		await inputArea.locator('input[type="file"]').setInputFiles({ name: PNG_NAME, mimeType: 'image/png', buffer: PNG })
 		expect((await uploaded).ok(), 'the Assistant stored the attachment').toBe(true)
 
-		const message = inputArea.locator('[contenteditable="true"]').first()
+		const message = inputArea.getByRole('textbox')
 		await message.click()
 		await message.pressSequentially('What does the attached picture show?')
 		await inputArea.locator('.input-area__button-box__button').first().click()

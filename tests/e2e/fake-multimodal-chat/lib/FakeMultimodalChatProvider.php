@@ -22,4 +22,9 @@ class FakeMultimodalChatProvider extends FakeChatProvider {
 	public function getTaskTypeId(): string {
 		return 'core:text2text:multimodal-chatwithtools';
 	}
+
+	public function process(?string $userId, array $input, callable $reportProgress): array {
+		// The task type requires the key, also when the model returns no files.
+		return parent::process($userId, $input, $reportProgress) + ['output_attachments' => []];
+	}
 }
