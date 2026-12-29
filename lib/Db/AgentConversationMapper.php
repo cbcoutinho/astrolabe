@@ -105,11 +105,6 @@ class AgentConversationMapper extends QBMapper {
 	}
 
 	/**
-	 * Protected as a seam: the retry policy above is the part worth testing, and
-	 * it can only be exercised without a database if the two statements it drives
-	 * can be substituted. There is no DB-backed test tier in this repo.
-	 */
-	/**
 	 * Store the conversation's remembered files, on the same guarded write as
 	 * {@see appendTurns()}.
 	 *
@@ -141,6 +136,11 @@ class AgentConversationMapper extends QBMapper {
 		return false;
 	}
 
+	/**
+	 * Protected as a seam: the retry policy of the two methods above is the part worth testing, and
+	 * it can only be exercised without a database if the two statements it drives
+	 * can be substituted. There is no DB-backed test tier in this repo.
+	 */
 	protected function findById(?int $id): ?AgentConversation {
 		if ($id === null) {
 			return null;

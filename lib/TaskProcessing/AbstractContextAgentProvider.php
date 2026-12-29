@@ -294,7 +294,10 @@ abstract class AbstractContextAgentProvider implements ISynchronousProvider {
 			if ($newFiles !== []) {
 				return self::reply(self::FILES_UNAVAILABLE, $conversation->getToken());
 			}
-			$attached = [];
+			// Not sent this turn, but still remembered for when the model is back.
+			$sent = [];
+		} else {
+			$sent = $attached;
 		}
 
 		if ($this->acceptsAttachments() && $attached !== $remembered && ($newFiles !== [] || $kept['refused'] !== [])) {
@@ -314,7 +317,7 @@ abstract class AbstractContextAgentProvider implements ISynchronousProvider {
 				$history,
 				self::memories($input),
 				false,
-				$attached,
+				$sent,
 			);
 		} catch (AgentException $e) {
 			throw $this->failed($e);

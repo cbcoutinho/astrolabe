@@ -358,6 +358,22 @@ final class MultimodalContextAgentProviderTest extends TestCase {
 		$this->assertSame([[]], $this->sent, 'no files reach chatwithtools');
 	}
 
+	/**
+	 * With the model gone and one remembered file gone too, the readable files
+	 * stay remembered for when the model is back: only the gone one is dropped.
+	 */
+	public function testWithoutAMultimodalModelTheReadableRememberedFilesAreKept(): void {
+		$this->multimodalChat = false;
+		$this->conversation->setDecodedFileIds([501, 502]);
+		$this->readable = [502];
+		$this->loopAnswers('Text only.');
+
+		$this->turn('Hello again');
+
+		$this->assertSame([[]], $this->sent, 'no files reach chatwithtools');
+		$this->assertSame([502], $this->conversation->getDecodedFileIds());
+	}
+
 	public function testWithoutAMultimodalModelATurnWithFilesGetsAClearMessage(): void {
 		$this->multimodalChat = false;
 		$this->readable = [501];
