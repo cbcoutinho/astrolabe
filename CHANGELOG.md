@@ -25,6 +25,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Requires external MCP server deployment
 - See documentation for setup: https://github.com/cbcoutinho/nextcloud-mcp-server
 
+## v0.70.0 (2026-12-29)
+
+### Feat
+
+- **assistant**: add the multimodal context agent provider with file attachments
+
+### Fix
+
+- **assistant**: remember attached files only after the model answered
+- **assistant**: keep remembered files when the multimodal model is gone
+- **assistant**: reject file ids past the integer range, add parser properties
+
 ## v0.69.0 (2026-12-29)
 
 ### Feat
