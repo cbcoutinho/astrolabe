@@ -20,6 +20,8 @@ use OCA\Astrolabe\Service\Assistant\ConfirmationGate;
 use OCA\Astrolabe\Service\Mcp\McpClientFactory;
 use OCA\Astrolabe\Service\McpApp\RedactionProposals;
 use OCA\Astrolabe\Settings\Admin as AdminSettings;
+use OCP\AppFramework\Utility\ITimeFactory;
+use OCP\Config\IUserConfig;
 use OCP\IAppConfig;
 use OCP\ICacheFactory;
 use OCP\IConfig;
@@ -101,6 +103,8 @@ trait ExemplarMcpServer {
 			$this->createMock(LoggerInterface::class),
 			new RedactionProposals($this->createMock(ICacheFactory::class), $this->createMock(ISecureRandom::class), $this->createMock(LoggerInterface::class)),
 			$config,
+			$this->createMock(ITimeFactory::class),
+			$this->createMock(IUserConfig::class),
 		);
 	}
 

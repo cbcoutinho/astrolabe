@@ -16,6 +16,8 @@ use OCA\Astrolabe\Service\Mcp\McpClientFactory;
 use OCA\Astrolabe\Service\Mcp\McpUnavailableException;
 use OCA\Astrolabe\Service\McpApp\RedactionProposals;
 use OCA\Astrolabe\Settings\Admin as AdminSettings;
+use OCP\AppFramework\Utility\ITimeFactory;
+use OCP\Config\IUserConfig;
 use OCP\IAppConfig;
 use OCP\ICache;
 use OCP\ICacheFactory;
@@ -25,6 +27,7 @@ use OCP\Security\ISecureRandom;
 use OCP\TaskProcessing\IManager;
 use OCP\TaskProcessing\Task;
 use OCP\TaskProcessing\TaskTypes\TextToTextChatWithTools;
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\MockObject\MockObject;
 use PHPUnit\Framework\TestCase;
 use Psr\Log\LoggerInterface;
@@ -46,6 +49,12 @@ final class AgentLoopTest extends TestCase {
 	private IConfig&MockObject $config;
 	/** What config.php holds for agent_test_mcp_server_url; null means unset. */
 	private mixed $testServerUrl = null;
+	/** The user's `core`/`timezone` preference; '' means unset. */
+	private string $userTimeZone = '';
+	/** config.php's `default_timezone`; null means unset. */
+	private ?string $defaultTimeZone = null;
+	/** 2027-03-15T13:30:00Z, a Monday. */
+	private int $now = 1805117400;
 	private int $maxIterations = 8;
 	private int $timeout = 120;
 
@@ -78,9 +87,16 @@ final class AgentLoopTest extends TestCase {
 			},
 		);
 		$testServerUrl = $this->testServerUrl;
+		$defaultTimeZone = $this->defaultTimeZone;
 		$this->config->method('getSystemValue')->willReturnCallback(
-			static fn (string $key, mixed $default = ''): mixed => $key === AgentLoop::SYSTEM_TEST_MCP_SERVER_URL && $testServerUrl !== null
-				? $testServerUrl
+			static fn (string $key, mixed $default = ''): mixed => match (true) {
+				$key === AgentLoop::SYSTEM_TEST_MCP_SERVER_URL && $testServerUrl !== null => $testServerUrl,
+				default => $default,
+			},
+		);
+		$this->config->method('getSystemValueString')->willReturnCallback(
+			static fn (string $key, string $default = ''): string => $key === 'default_timezone' && $defaultTimeZone !== null
+				? $defaultTimeZone
 				: $default,
 		);
 
@@ -92,7 +108,26 @@ final class AgentLoopTest extends TestCase {
 			$logger ?? $this->createMock(LoggerInterface::class),
 			$proposals ?? $this->proposals(),
 			$this->config,
+			$this->timeFactory(),
+			$this->userConfig(),
 		);
+	}
+
+	private function userConfig(): IUserConfig&MockObject {
+		$userTimeZone = $this->userTimeZone;
+		$userConfig = $this->createMock(IUserConfig::class);
+		$userConfig->method('getValueString')->willReturnCallback(
+			static fn (string $userId, string $app, string $key, string $default = ''): string => $app === 'core' && $key === 'timezone' && $userTimeZone !== ''
+				? $userTimeZone
+				: $default,
+		);
+		return $userConfig;
+	}
+
+	private function timeFactory(): ITimeFactory&MockObject {
+		$timeFactory = $this->createMock(ITimeFactory::class);
+		$timeFactory->method('getTime')->willReturn($this->now);
+		return $timeFactory;
 	}
 
 	/**
@@ -585,6 +620,88 @@ final class AgentLoopTest extends TestCase {
 		$this->assertStringContainsString('do not add your own list of sources', $systemPrompt);
 	}
 
+	/**
+	 * The model cannot know today's date, so "what is overdue?" needs it in the
+	 * prompt, in the user's own zone: the model copies the offset into the
+	 * bounds it passes to date-filtered tools.
+	 */
+	public function testTellsTheModelTheUsersLocalDateAndTimeZone(): void {
+		$this->userTimeZone = 'America/New_York';
+		$tasks = $this->withModelTurns([['output' => 'ok', 'tool_calls' => '']]);
+
+		$this->loop()->run('alice', 'q', []);
+
+		$systemPrompt = (string)($tasks())[0]->getInput()['system_prompt'];
+		// 13:30 UTC on 15 March 2027 is 09:30 EDT (daylight time began on 14 March).
+		$this->assertStringContainsString("\nNow: 2027-03-15T09:30-04:00 (Monday), time zone America/New_York.", $systemPrompt);
+	}
+
+	public function testTheDateLineSurvivesAssistantMemories(): void {
+		$this->userTimeZone = 'America/New_York';
+		$tasks = $this->withModelTurns([['output' => 'ok', 'tool_calls' => '']]);
+
+		$this->loop()->run('alice', 'q', [], 'The user prefers concise answers.');
+
+		$systemPrompt = (string)($tasks())[0]->getInput()['system_prompt'];
+		$this->assertStringContainsString('Now: 2027-03-15T09:30-04:00 (Monday), time zone America/New_York.', $systemPrompt);
+		$this->assertStringContainsString('The user prefers concise answers.', $systemPrompt);
+	}
+
+	public function testTheDateLineFallsBackToTheSystemDefaultTimeZone(): void {
+		$this->defaultTimeZone = 'Asia/Tokyo';
+		$tasks = $this->withModelTurns([['output' => 'ok', 'tool_calls' => '']]);
+
+		$this->loop()->run('alice', 'q', []);
+
+		$systemPrompt = (string)($tasks())[0]->getInput()['system_prompt'];
+		$this->assertStringContainsString('Now: 2027-03-15T22:30+09:00 (Monday), time zone Asia/Tokyo.', $systemPrompt);
+	}
+
+	/**
+	 * A zone name that is not one falls through to the next source, and never
+	 * fails the turn. Offsets and garbage alike.
+	 */
+	#[DataProvider('invalidZones')]
+	public function testAnInvalidTimeZoneFallsBackToUtc(string $userZone, ?string $defaultZone): void {
+		$this->userTimeZone = $userZone;
+		$this->defaultTimeZone = $defaultZone;
+		$tasks = $this->withModelTurns([['output' => 'ok', 'tool_calls' => '']]);
+
+		$this->loop()->run('alice', 'q', []);
+
+		$systemPrompt = (string)($tasks())[0]->getInput()['system_prompt'];
+		$this->assertStringContainsString('Now: 2027-03-15T13:30+00:00 (Monday), time zone UTC.', $systemPrompt);
+	}
+
+	/** @return array<string, array{string, ?string}> */
+	public static function invalidZones(): array {
+		return [
+			'invalid user zone, no default' => ['Mars/Olympus_Mons', null],
+			'invalid user zone and default' => ['Mars/Olympus_Mons', 'Not a zone'],
+			'offset is not a zone name' => ['+01:00', null],
+		];
+	}
+
+	public function testAnInvalidUserTimeZoneFallsThroughToTheSystemDefault(): void {
+		$this->userTimeZone = 'Mars/Olympus_Mons';
+		$this->defaultTimeZone = 'Europe/Berlin';
+		$tasks = $this->withModelTurns([['output' => 'ok', 'tool_calls' => '']]);
+
+		$this->loop()->run('alice', 'q', []);
+
+		$systemPrompt = (string)($tasks())[0]->getInput()['system_prompt'];
+		$this->assertStringContainsString('Now: 2027-03-15T14:30+01:00 (Monday), time zone Europe/Berlin.', $systemPrompt);
+	}
+
+	/** Tool choice stays with the MCP server's tool descriptions. */
+	public function testTheSystemPromptNamesNoDeckTool(): void {
+		$tasks = $this->withModelTurns([['output' => 'ok', 'tool_calls' => '']]);
+
+		$this->loop()->run('alice', 'q', []);
+
+		$this->assertStringNotContainsString('deck_', (string)($tasks())[0]->getInput()['system_prompt']);
+	}
+
 	public function testAppendsAssistantMemoriesToTheSystemPrompt(): void {
 		$tasks = $this->withModelTurns([['output' => 'ok', 'tool_calls' => '']]);
 
@@ -652,6 +769,8 @@ final class AgentLoopTest extends TestCase {
 			$this->createMock(LoggerInterface::class),
 			$this->proposals(),
 			$this->createMock(IConfig::class),
+			$this->timeFactory(),
+			$this->userConfig(),
 		);
 
 		$this->expectException(AgentException::class);
@@ -678,6 +797,8 @@ final class AgentLoopTest extends TestCase {
 			$this->createMock(LoggerInterface::class),
 			$this->proposals(),
 			$this->createMock(IConfig::class),
+			$this->timeFactory(),
+			$this->userConfig(),
 		);
 
 		$this->expectException(AgentException::class);
