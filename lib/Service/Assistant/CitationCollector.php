@@ -186,15 +186,23 @@ final class CitationCollector {
 	}
 
 	/**
-	 * The user's message and the chat so far: addresses in them are ones the
-	 * model may repeat as links ({@see keepKnownLinks()}).
+	 * The user's message, the chat so far and the instructions the model was
+	 * given (the Assistant's `user_instructions` and the tool guidance):
+	 * addresses in them are ones the model may repeat as links
+	 * ({@see keepKnownLinks()}). Memories are not passed here.
 	 *
 	 * @param list<array{role: string, content: string}> $history
+	 * @param list<string> $instructions
 	 */
-	public function conversation(string $prompt, array $history): void {
+	public function conversation(string $prompt, array $history, array $instructions = []): void {
 		$this->seen[] = $prompt;
 		foreach ($history as $turn) {
 			$this->seen[] = $turn['content'];
+		}
+		foreach ($instructions as $text) {
+			if ($text !== '') {
+				$this->seen[] = $text;
+			}
 		}
 	}
 
@@ -331,50 +339,119 @@ final class CitationCollector {
 		return str_replace([' ', '(', ')'], ['%20', '%28', '%29'], trim($value));
 	}
 
+	/** Emphasis and quotes a title may be wrapped in, longest first. */
+	private const TITLE_WRAPPERS = [
+		['**', '**'], ['__', '__'], ['*', '*'], ['_', '_'], ['"', '"'], ["\u{201C}", "\u{201D}"], ["\u{2018}", "\u{2019}"],
+	];
+
+	/** Markdown link label: no unescaped brackets. */
+	private const LABEL = '((?:[^\[\]\\\\\n]|\\\\.)*)';
+
 	/**
 	 * Replace each `[[L<n>]]` marker with the link of the row it names.
 	 *
 	 * Only a ref issued this turn whose row the model actually read is
 	 * replaced: the item's title just before the marker becomes the link
-	 * text, or, when the text there is not the title, the marker becomes a
-	 * link labelled with the item's type. Every other marker is removed.
+	 * text (inside any emphasis or quotes around it), or, when the text there
+	 * is not the title, the marker becomes a link labelled with the item's
+	 * type. A marker written as a link target, `[label]([[L1]])` or
+	 * `[label][[L1]]`, links its label. Every other marker is removed (a
+	 * link-syntax one keeps its label). Code spans and fenced blocks are left
+	 * as they are.
 	 */
 	public function renderMarkers(string $text): string {
-		if (preg_match_all('/[ \t]*\[\[(L\d+)\]\]/', $text, $matches, PREG_OFFSET_CAPTURE | PREG_SET_ORDER) === 0) {
+		if (!str_contains($text, '[[')) {
+			return $text;
+		}
+		return self::outsideCode($text, fn (string $part): string => $this->renderPart($part));
+	}
+
+	private function renderPart(string $text): string {
+		$pattern = '/\[' . self::LABEL . '\](?:\(\s*\[\[(L\d+)\]\]\s*\)|\[\[(L\d+)\]\](?!\]))|[ \t]*\[\[(L\d+)\]\]/u';
+		if (preg_match_all($pattern, $text, $matches, PREG_OFFSET_CAPTURE | PREG_SET_ORDER | PREG_UNMATCHED_AS_NULL) < 1) {
 			return $text;
 		}
 		$out = '';
 		$pos = 0;
 		foreach ($matches as $match) {
 			[$whole, $offset] = $match[0];
-			$ref = $match[1][0];
 			$before = substr($text, $pos, $offset - $pos);
-			$pos = $offset + strlen($whole);
+			$pos = $offset + strlen((string)$whole);
+			$label = $match[1][0] ?? null;
+			$ref = (string)($match[2][0] ?? $match[3][0] ?? $match[4][0]);
 			$entry = isset($this->visibleRefs[$ref]) ? ($this->refs[$ref] ?? null) : null;
+			if ($label !== null) {
+				if ($entry === null) {
+					$out .= $before . $label;
+					continue;
+				}
+				$this->inline[$entry['key']] = true;
+				$out .= $before . sprintf('[%s](%s)', $label, $entry['url']);
+				continue;
+			}
 			if ($entry === null) {
 				$out .= $before;
 				continue;
 			}
 			$this->inline[$entry['key']] = true;
-			$split = self::endsWithTitle($before, $entry['title']);
-			if ($split === null) {
-				$label = self::TYPE_LABELS[$entry['doc_type']] ?? $entry['doc_type'];
-				$out .= $before . ' ' . sprintf('[%s](%s)', self::linkLabel($label), $entry['url']);
-				continue;
-			}
-			$out .= $split[0] . sprintf('[%s](%s)', self::linkLabel($split[1]), $entry['url']);
+			$out .= self::linkTitle($before, $entry);
 		}
 		return $out . substr($text, $pos);
 	}
 
 	/**
+	 * The text before a marker with the item's title in it linked, inside
+	 * emphasis or quotes when the title is wrapped in them; otherwise the
+	 * text followed by a link labelled with the item's type.
+	 *
+	 * @param array{title: string, url: string, doc_type: string, key: string, passage: bool} $entry
+	 */
+	private static function linkTitle(string $before, array $entry): string {
+		foreach (self::TITLE_WRAPPERS as [$open, $close]) {
+			if (!str_ends_with($before, $close) || strlen($before) <= strlen($close)) {
+				continue;
+			}
+			$inner = substr($before, 0, -strlen($close));
+			$split = self::endsWithTitle($inner, $entry['title'], true);
+			if ($split !== null && str_ends_with($split[0], $open)) {
+				return $split[0] . sprintf('[%s](%s)', self::linkLabel($split[1]), $entry['url']) . $close;
+			}
+		}
+		$split = self::endsWithTitle($before, $entry['title']);
+		if ($split !== null) {
+			return $split[0] . sprintf('[%s](%s)', self::linkLabel($split[1]), $entry['url']);
+		}
+		$label = self::TYPE_LABELS[$entry['doc_type']] ?? $entry['doc_type'];
+		return $before . ' ' . sprintf('[%s](%s)', self::linkLabel($label), $entry['url']);
+	}
+
+	/**
+	 * Apply a rewrite to the text outside fenced code blocks and code spans.
+	 *
+	 * @param callable(string): string $rewrite
+	 */
+	private static function outsideCode(string $text, callable $rewrite): string {
+		$parts = preg_split('/(```.*?(?:```|\z)|`[^`\n]*`)/s', $text, -1, PREG_SPLIT_DELIM_CAPTURE);
+		if ($parts === false) {
+			return $text;
+		}
+		foreach ($parts as $i => $part) {
+			if ($i % 2 === 0) {
+				$parts[$i] = $rewrite($part);
+			}
+		}
+		return implode('', $parts);
+	}
+
+	/**
 	 * Split text that ends with the title (with or without its extension,
 	 * whitespace and case as {@see names()} ignores them) into what precedes
-	 * it and the title as written; null when it does not end with it.
+	 * it and the title as written; null when it does not end with it. A
+	 * wrapped title may follow the `_` that opens its emphasis.
 	 *
 	 * @return array{0: string, 1: string}|null
 	 */
-	private static function endsWithTitle(string $text, string $title): ?array {
+	private static function endsWithTitle(string $text, string $title, bool $wrapped = false): ?array {
 		$forms = [trim($title)];
 		if (preg_match('/^(.+)\.[\p{L}\p{N}]{1,6}$/u', trim($title), $m) === 1) {
 			$forms[] = trim($m[1]);
@@ -384,7 +461,7 @@ final class CitationCollector {
 			if ($words === false || $words === []) {
 				continue;
 			}
-			$pattern = '/(?<![\p{L}\p{N}_])(' . implode('\s+', array_map(static fn (string $w): string => preg_quote($w, '/'), $words)) . ')$/iu';
+			$pattern = '/(?<![\p{L}\p{N}' . ($wrapped ? '' : '_') . '])(' . implode('\s+', array_map(static fn (string $w): string => preg_quote($w, '/'), $words)) . ')$/iu';
 			if (preg_match($pattern, $text, $m, PREG_OFFSET_CAPTURE) === 1) {
 				return [substr($text, 0, $m[1][1]), $m[1][0]];
 			}
@@ -392,41 +469,59 @@ final class CitationCollector {
 		return null;
 	}
 
+	/** Characters a bare URL may be followed by that are markup or punctuation, not part of it. */
+	private const URL_TRAILERS = ".,;:!?'\"*_|~\u{201D}\u{2019}\u{00BB}";
+
 	/**
 	 * Keep only links whose address the model was given this turn.
 	 *
 	 * Outside code, a markdown link, autolink or bare URL stays when its
 	 * address is one a row carried, or appears word for word in a tool result
-	 * the model read, the user's message or the chat so far. Any other
-	 * markdown link keeps only its label, and any other autolink or bare URL
-	 * becomes a code span: still readable, no longer clickable.
+	 * the model read, the user's message, the chat so far or the instructions.
+	 * Any other markdown link keeps only its label, and any other autolink or
+	 * bare URL becomes a code span: still readable, no longer clickable.
+	 * Markup or punctuation right after a bare URL stays outside it, unless a
+	 * known address includes it.
 	 */
 	public function keepKnownLinks(string $text): string {
-		$parts = preg_split('/(```.*?(?:```|\z)|`[^`\n]*`)/s', $text, -1, PREG_SPLIT_DELIM_CAPTURE);
-		if ($parts === false) {
-			return $text;
+		return self::outsideCode($text, fn (string $part): string => preg_replace_callback(
+			'/\[' . self::LABEL . '\]\(\s*((?:[^()\s]|\([^()\s]*\))*)(?:\s+(?:"[^"\n]*"|\'[^\'\n]*\'|\([^()\n]*\)))?\s*\)'
+				. '|<(https?:\/\/[^>\s]+)>|https?:\/\/[^\s<>\[\]`()]+/iu',
+			fn (array $m): string => $this->keepLink($m),
+			$part,
+		) ?? $part);
+	}
+
+	/** @param array<array-key, string> $m */
+	private function keepLink(array $m): string {
+		if (str_starts_with($m[0], '[')) {
+			return $this->isKnown($m[2] ?? '') ? $m[0] : ($m[1] ?? '');
 		}
-		foreach ($parts as $i => $part) {
-			if ($i % 2 === 1) {
-				continue;
+		if (($m[3] ?? '') !== '') {
+			return $this->isKnown($m[3]) ? $m[0] : '`' . $m[3] . '`';
+		}
+		// Longest known prefix first, so an address that really ends in one
+		// of these characters keeps it.
+		$url = $m[0];
+		while ($url !== '') {
+			if ($this->isKnown($url)) {
+				return $url . substr($m[0], strlen($url));
 			}
-			$parts[$i] = preg_replace_callback(
-				'/\[((?:[^\[\]\\\\]|\\\\.)*)\]\(([^)\s]*)\)|<(https?:\/\/[^>\s]+)>|https?:\/\/[^\s<>\[\]`()]+/i',
-				function (array $m): string {
-					if (($m[2] ?? '') !== '' || ($m[1] ?? '') !== '') {
-						return $this->isKnown($m[2]) ? $m[0] : $m[1];
-					}
-					if (($m[3] ?? '') !== '') {
-						return $this->isKnown($m[3]) ? $m[0] : '`' . $m[3] . '`';
-					}
-					$url = rtrim($m[0], '.,;:!?\'"');
-					$rest = substr($m[0], strlen($url));
-					return ($this->isKnown($url) ? $url : '`' . $url . '`') . $rest;
-				},
-				$part,
-			) ?? $part;
+			$last = mb_substr($url, -1);
+			if (!str_contains(self::URL_TRAILERS, $last)) {
+				break;
+			}
+			$url = mb_substr($url, 0, -1);
 		}
-		return implode('', $parts);
+		$url = self::trimTrailers($m[0]);
+		return '`' . $url . '`' . substr($m[0], strlen($url));
+	}
+
+	private static function trimTrailers(string $url): string {
+		while ($url !== '' && str_contains(self::URL_TRAILERS, mb_substr($url, -1))) {
+			$url = mb_substr($url, 0, -1);
+		}
+		return $url;
 	}
 
 	private function isKnown(string $address): bool {

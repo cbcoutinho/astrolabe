@@ -1174,6 +1174,16 @@ final class AgentLoopTest extends TestCase {
 		$this->assertSame('Again: [Pay rent](https://cloud.example/apps/deck/card/1) and x', $result['output']);
 	}
 
+	/** Addresses in the Assistant's instructions and the saved tool guidance are known; others are not. */
+	public function testAddressesInTheInstructionsAndGuidanceStayLinks(): void {
+		$this->savedGuidance = 'Point people to https://policy.example.org/travel when they ask about trips.';
+		$this->withModelTurns([['output' => 'See https://policy.example.org/travel, [the form](https://forms.example.org/expenses) and [x](https://made-up.example/).', 'tool_calls' => '']]);
+
+		$result = $this->loop()->run('alice', 'Travel rules?', [], '', false, [], null, 'Link the expense form https://forms.example.org/expenses when relevant.');
+
+		$this->assertSame('See https://policy.example.org/travel, [the form](https://forms.example.org/expenses) and x.', $result['output']);
+	}
+
 	public function testAnOversizedResultThatIsNotRowJsonIsByteCutAndNotCitable(): void {
 		[$text, $citable] = AgentLoop::shorten(str_repeat('a', 9000));
 		$this->assertStringStartsWith(str_repeat('a', 8000) . "\n", $text);

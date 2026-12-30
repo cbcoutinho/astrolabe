@@ -136,3 +136,9 @@ Rejected alternatives:
   text, the user's message, an earlier message); any other link loses its
   address in code. P2 stays code-owned and still asks the model not to write
   links, and its marker rule is how an item gets a working link on its own line.
+  The Assistant's instructions and the saved tool guidance count as given too,
+  so an admin can ask for a link to a policy page.
+- Remaining risk: an address inside a document the model read this turn (a
+  note's text, a file's content) stays clickable, whoever wrote that document.
+  The address check proves only that the model was handed the address, not that
+  it is trustworthy; a planted link in a shared document can reach the answer.

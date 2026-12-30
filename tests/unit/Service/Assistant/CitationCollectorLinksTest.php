@@ -4,9 +4,12 @@ declare(strict_types=1);
 
 namespace OCA\Astrolabe\Tests\Unit\Service\Assistant;
 
+use Eris\TestTrait;
 use OCA\Astrolabe\Service\Assistant\AgentLoop;
 use OCA\Astrolabe\Service\Assistant\CitationCollector;
+use OCA\Astrolabe\Tests\Unit\PropertyGenerators;
 use OCP\IURLGenerator;
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 
 /**
@@ -16,6 +19,8 @@ use PHPUnit\Framework\TestCase;
  * when it was given their address. All values here are invented.
  */
 final class CitationCollectorLinksTest extends TestCase {
+	use TestTrait;
+
 	private function collector(): CitationCollector {
 		$urlGenerator = $this->createMock(IURLGenerator::class);
 		$urlGenerator->method('linkToRoute')->willReturn('/apps/astrolabe/');
@@ -248,5 +253,112 @@ final class CitationCollectorLinksTest extends TestCase {
 
 		$text = 'Again: [Pay rent](https://cloud.example/apps/deck/card/1)';
 		$this->assertSame($text, $collector->keepKnownLinks($text));
+	}
+
+	/** A collector that issued L1 for the card "Pay rent" and read a tool result naming the wiki address. */
+	private function withRentAndWiki(): CitationCollector {
+		$collector = $this->collector();
+		self::feed($collector, 'deck_get_cards_by_due_date', json_encode(['cards' => [self::card(1, 'Pay rent')]], JSON_THROW_ON_ERROR));
+		self::feed($collector, 'nc_notes_get_note', json_encode(['id' => 9, 'content' => 'Read https://wiki.example.org/team first; also https://wiki.example.org/a*b.'], JSON_THROW_ON_ERROR));
+		return $collector;
+	}
+
+	/** @return array<string, array{string, string}> */
+	public static function bareUrlsNextToMarkup(): array {
+		$known = 'https://wiki.example.org/team';
+		$unknown = 'https://made-up.example/x';
+		return [
+			'known in bold' => ["**$known**", "**$known**"],
+			'known in italics' => ["*$known*", "*$known*"],
+			'known in a table cell' => ["|$known|", "|$known|"],
+			'known in curly quotes' => ["\u{201C}$known\u{201D}", "\u{201C}$known\u{201D}"],
+			'known before a full stop' => ["See $known.", "See $known."],
+			'known address that ends in a star' => ['https://wiki.example.org/a*b', 'https://wiki.example.org/a*b'],
+			'unknown in bold' => ["**$unknown**", "**`$unknown`**"],
+			'unknown in italics' => ["*$unknown*", "*`$unknown`*"],
+			'unknown in a table cell' => ["|$unknown|", "|`$unknown`|"],
+			'unknown in curly quotes' => ["\u{201C}$unknown\u{201D}", "\u{201C}`$unknown`\u{201D}"],
+		];
+	}
+
+	#[DataProvider('bareUrlsNextToMarkup')]
+	public function testABareUrlNextToMarkupKeepsTheMarkupOutside(string $input, string $expected): void {
+		$this->assertSame($expected, $this->withRentAndWiki()->keepKnownLinks($input));
+	}
+
+	/** @return array<string, array{string, string}> */
+	public static function markersAfterTitles(): array {
+		$link = '[Pay rent](https://cloud.example/apps/deck/card/1)';
+		return [
+			'bold' => ['- **Pay rent** [[L1]]', "- **$link**"],
+			'bold with underscores' => ['- __Pay rent__ [[L1]]', "- __{$link}__"],
+			'italics' => ['- *Pay rent* [[L1]]', "- *$link*"],
+			'italics with an underscore' => ['- _Pay rent_ [[L1]]', "- _{$link}_"],
+			'straight quotes' => ['- "Pay rent" [[L1]]', "- \"$link\""],
+			'curly quotes' => ["- \u{201C}Pay rent\u{201D} [[L1]]", "- \u{201C}$link\u{201D}"],
+			'single curly quotes' => ["- \u{2018}Pay rent\u{2019} [[L1]]", "- \u{2018}$link\u{2019}"],
+			'text between keeps the type label' => ['- Pay rent (due today) [[L1]]', '- Pay rent (due today) [card](https://cloud.example/apps/deck/card/1)'],
+			'marker as a link target' => ['- [Pay rent]([[L1]])', "- $link"],
+			'marker as a reference' => ['- [Pay rent][[L1]]', "- $link"],
+			'link target never issued' => ['- [Pay rent]([[L9]])', '- Pay rent'],
+			'reference never issued' => ['- [Pay rent][[L9]]', '- Pay rent'],
+			'marker in a code span' => ['Write `[[L1]]` after a name', 'Write `[[L1]]` after a name'],
+			'marker in a fenced block' => ["```\nPay rent [[L1]]\n```", "```\nPay rent [[L1]]\n```"],
+		];
+	}
+
+	#[DataProvider('markersAfterTitles')]
+	public function testMarkersAfterWrappedTitlesAndInLinkSyntax(string $input, string $expected): void {
+		$this->assertSame($expected, $this->withRentAndWiki()->renderMarkers($input));
+	}
+
+	public function testAMarkerInLinkSyntaxForARowCutByShortenKeepsOnlyItsLabel(): void {
+		$collector = $this->collector();
+		$cards = [];
+		for ($i = 1; $i <= 80; $i++) {
+			$cards[] = self::card($i, 'Card ' . $i);
+		}
+		self::feed($collector, 'deck_get_cards_by_due_date', json_encode(['cards' => $cards], JSON_THROW_ON_ERROR), null, 1000);
+
+		$this->assertSame('- Card 80', $collector->renderMarkers('- [Card 80]([[L80]])'));
+	}
+
+	/** @return array<string, array{string, string}> */
+	public static function unknownMarkdownLinks(): array {
+		return [
+			'parentheses in the address' => ['[w](https://bad.example/a_(b))', 'w'],
+			'a title' => ['[w](https://bad.example "T")', 'w'],
+			'a single-quoted title' => ["[w](https://bad.example 'T')", 'w'],
+			'an empty target' => ['[w]()', 'w'],
+			'an empty link' => ['a []() b', 'a  b'],
+		];
+	}
+
+	#[DataProvider('unknownMarkdownLinks')]
+	public function testAnUnknownMarkdownLinkKeepsOnlyItsLabel(string $input, string $expected): void {
+		$this->assertSame($expected, $this->collector()->keepKnownLinks($input));
+	}
+
+	public function testAKnownLinkWithATitleStays(): void {
+		$text = '[team](https://wiki.example.org/team "Team page")';
+		$this->assertSame($text, $this->withRentAndWiki()->keepKnownLinks($text));
+	}
+
+	public function testNeitherFunctionThrowsOnAnyText(): void {
+		$this->forAll(PropertyGenerators::text([...PropertyGenerators::AWKWARD, '[[L1]]', '[[L', 'https://', '<', '>', '|', "\u{201D}", 'Pay rent']))
+			->then(function (string $text): void {
+				$collector = $this->withRentAndWiki();
+				$this->assertIsString($collector->keepKnownLinks($collector->renderMarkers($text)));
+			});
+	}
+
+	public function testTextWithoutLinksOrMarkersComesBackUnchanged(): void {
+		// No "(": so no "](" of a markdown link, and no "L" or "http" of a marker or URL.
+		$this->forAll(PropertyGenerators::text(array_values(array_diff(PropertyGenerators::AWKWARD, ['(']))))
+			->then(function (string $text): void {
+				$collector = $this->withRentAndWiki();
+				$this->assertSame($text, $collector->renderMarkers($text));
+				$this->assertSame($text, $collector->keepKnownLinks($text));
+			});
 	}
 }

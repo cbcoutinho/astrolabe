@@ -293,8 +293,9 @@ class AgentLoop {
 	 * The Assistant's instructions (`user_instructions`), labelled, after
 	 * everything Astrolabe states: they set persona, tone, language and format,
 	 * and never take precedence over what the prompt says about tools, links
-	 * and sources. Only ever text in the system prompt: nothing the code
-	 * enforces reads them.
+	 * and sources. Only ever text in the system prompt; the code reads them
+	 * only to keep links to addresses they name
+	 * ({@see CitationCollector::keepKnownLinks()}).
 	 */
 	private function instructionsBlock(): string {
 		return $this->instructions === '' ? '' : "\n\n" . self::INSTRUCTIONS_LABEL . "\n" . $this->instructions;
@@ -416,7 +417,7 @@ class AgentLoop {
 			// process serves many tasks, so a reused instance would carry one
 			// user's citations into another user's answer.
 			$citations = new CitationCollector($this->urlGenerator);
-			$citations->conversation($prompt, $history);
+			$citations->conversation($prompt, $history, [$this->instructions, $this->guidance()]);
 			return $this->drive($client, $testClient, $gate, $citations, $userId, $prompt, $history, $memories, $fromViewer, $attachments);
 		} finally {
 			$this->onStep = null;
@@ -451,7 +452,7 @@ class AgentLoop {
 
 		try {
 			$citations = new CitationCollector($this->urlGenerator);
-			$citations->conversation('', $history);
+			$citations->conversation('', $history, [$this->instructions, $this->guidance()]);
 			return $this->repeat($client, $testClient, $gate, $citations, $userId, $pending, $history, $memories);
 		} finally {
 			$this->onStep = null;
@@ -1072,7 +1073,6 @@ class AgentLoop {
 			}
 		}
 		$text = trim(implode("\n", $parts));
-		// Before shortening, so the size limit counts the longer local values.
 		// Times and link refs in one decode, before shortening, so the size
 		// limit counts the longer local values and the refs.
 		if (!$result->isError) {
