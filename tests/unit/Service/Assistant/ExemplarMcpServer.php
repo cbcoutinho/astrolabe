@@ -83,7 +83,11 @@ trait ExemplarMcpServer {
 		});
 
 		$appConfig = $this->createMock(IAppConfig::class);
-		$appConfig->method('getValueString')->willReturn(AdminSettings::DEFAULT_AGENT_SCOPES . ' notes.write');
+		$appConfig->method('getValueString')->willReturnCallback(
+			static fn (string $app, string $key, string $default = ''): string => $key === AdminSettings::SETTING_AGENT_SCOPES
+				? AdminSettings::DEFAULT_AGENT_SCOPES . ' notes.write'
+				: $default,
+		);
 		$appConfig->method('getValueInt')->willReturnCallback(
 			static fn (string $app, string $key, int $default): int => $key === AdminSettings::SETTING_AGENT_TIMEOUT ? 600 : $default,
 		);

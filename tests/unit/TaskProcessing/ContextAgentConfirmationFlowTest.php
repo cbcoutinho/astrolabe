@@ -15,6 +15,7 @@ use OCA\Astrolabe\Tests\Unit\Db\InMemoryAgentPendingCallMapper;
 use OCA\Astrolabe\Tests\Unit\Service\Assistant\ConfirmationGateTest;
 use OCA\Astrolabe\Tests\Unit\Service\Assistant\ExemplarMcpServer;
 use OCP\IDBConnection;
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\Group;
 use PHPUnit\Framework\TestCase;
 use Psr\Log\LoggerInterface;
@@ -65,13 +66,16 @@ final class ContextAgentConfirmationFlowTest extends TestCase {
 		return new ContextAgentProvider($this->loop(), $conversations, $this->createMock(LoggerInterface::class), $this->pending, $this->createMock(AttachmentResolver::class), $this->createMock(AssistantCapabilities::class));
 	}
 
-	/** @return array<string, list<string>|string> */
-	private function turn(ContextAgentProvider $provider, string $input, int $confirmation = 0): array {
+	/**
+	 * @param array<string, mixed> $extra
+	 * @return array<string, list<string>|string>
+	 */
+	private function turn(ContextAgentProvider $provider, string $input, int $confirmation = 0, array $extra = []): array {
 		return $provider->process('alice', [
 			'input' => $input,
 			'confirmation' => $confirmation,
 			'conversation_token' => 'tok-flow',
-		], static function (float $p): void {
+		] + $extra, static function (float $p): void {
 		});
 	}
 
@@ -109,6 +113,34 @@ final class ContextAgentConfirmationFlowTest extends TestCase {
 		$third = $this->turn($provider, '', 1);
 		$this->assertSame(AgentLoop::EXPIRED, $third['output']);
 		$this->assertSame(2, count($this->calls));
+	}
+
+	/** @return iterable<string, array{array<string, mixed>, bool}> */
+	public static function confirmInstructions(): iterable {
+		yield 'present' => [['user_instructions' => "Close each answer with a line starting with 'In short:'"], true];
+		yield 'empty' => [['user_instructions' => ''], false];
+		yield 'whitespace only' => [['user_instructions' => "  \n "], false];
+		yield 'not a string' => [['user_instructions' => 7], false];
+		yield 'missing' => [[], false];
+	}
+
+	/** The model round after a confirmation gets the block exactly when instructions were sent. */
+	#[DataProvider('confirmInstructions')]
+	public function testTheRoundAfterAConfirmationCarriesTheInstructionsOnlyWhenPresent(array $extra, bool $block): void {
+		$provider = $this->provider();
+		$this->firstTurnAsks($provider);
+
+		$this->modelTurns = [['output' => 'The note is archived.', 'tool_calls' => '']];
+		$this->turn($provider, '', 1, $extra);
+
+		$this->assertTrue($this->archived);
+		$systemPrompt = (string)$this->tasks[count($this->tasks) - 1]->getInput()['system_prompt'];
+		$this->assertSame($block, str_contains($systemPrompt, AgentLoop::INSTRUCTIONS_LABEL));
+		if ($block) {
+			$this->assertStringEndsWith("\n'In short:'", str_replace("with a line starting with 'In short:'", "\n'In short:'", $systemPrompt));
+		} else {
+			$this->assertMatchesRegularExpression('/\nNow: [^\n]+\.$/', $systemPrompt, 'nothing after the Now: line');
+		}
 	}
 
 	public function testAskThenCancelChangesNothing(): void {

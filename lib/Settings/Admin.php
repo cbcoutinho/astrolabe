@@ -100,6 +100,13 @@ class Admin implements ISettings {
 	public const SETTING_AGENT_TIMEOUT = 'agent_timeout';
 	public const DEFAULT_AGENT_TIMEOUT = 120;
 
+	// The admin's replacement for the agent's editable tool guidance
+	// (AgentLoop::BUILT_IN_GUIDANCE); empty or absent means the built-in one.
+	// Saved with the fingerprint of the built-in guidance the admin saw, so the
+	// admin page can tell when a release changed it (ADR 0003).
+	public const SETTING_AGENT_TOOL_GUIDANCE = 'agent_tool_guidance';
+	public const SETTING_AGENT_TOOL_GUIDANCE_BASE = 'agent_tool_guidance_base';
+
 	private $config;
 	private $appConfig;
 	private $initialState;

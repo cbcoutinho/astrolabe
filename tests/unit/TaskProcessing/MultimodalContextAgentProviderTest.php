@@ -133,6 +133,13 @@ final class MultimodalContextAgentProviderTest extends TestCase {
 
 	// AC-1, AC-2
 
+	public function testDeclaresUserInstructionsAsATextInputNextToMemories(): void {
+		$shape = $this->provider()->getOptionalInputShape();
+
+		$this->assertSame(['memories', 'user_instructions'], array_keys($shape));
+		$this->assertSame(\OCP\TaskProcessing\EShapeType::Text, $shape['user_instructions']->getShapeType());
+	}
+
 	public function testServesTheMultimodalTaskType(): void {
 		$this->assertSame('core:contextagent:multimodal-interaction', $this->provider()->getTaskTypeId());
 		$this->assertNotSame($this->provider()->getId(), $this->provider(ContextAgentProvider::class)->getId());

@@ -107,6 +107,16 @@ return [
 			'verb' => 'POST',
 		],
 		[
+			'name' => 'agent_tool_guidance#get',
+			'url' => '/api/admin/agent-tool-guidance',
+			'verb' => 'GET',
+		],
+		[
+			'name' => 'agent_tool_guidance#save',
+			'url' => '/api/admin/agent-tool-guidance',
+			'verb' => 'PUT',
+		],
+		[
 			'name' => 'api#saveSearchSources',
 			'url' => '/api/admin/search-sources',
 			'verb' => 'POST',

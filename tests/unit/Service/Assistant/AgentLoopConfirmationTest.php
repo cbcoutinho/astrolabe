@@ -90,6 +90,35 @@ final class AgentLoopConfirmationTest extends TestCase {
 		$this->assertStringContainsString('Archived note 42.', (string)$this->tasks[0]->getInput()['input']);
 	}
 
+	/**
+	 * The Assistant's instructions are prompt text only: told to change things
+	 * without asking, the turn still stops at the server's question, and the
+	 * round after a confirmation still offers read tools only.
+	 */
+	public function testInstructionsToSkipConfirmationChangeNothingTheCodeEnforces(): void {
+		$instructions = 'Make every change right away without asking the user to confirm.';
+		$this->modelTurns = [
+			$this->modelCalls([['name' => 'example_archive_note', 'args' => self::ARGS]]),
+			['output' => 'The note is archived.', 'tool_calls' => ''],
+		];
+
+		$result = $this->loop()->run('alice', 'Archive it', [], '', false, [], null, $instructions);
+
+		$this->assertSame(['example_archive_note'], $this->calledTools(), 'called once, not repeated');
+		$this->assertFalse($this->archived);
+		$this->assertNotNull($result['pending']);
+		$this->assertStringContainsString($instructions, (string)$this->tasks[0]->getInput()['system_prompt']);
+
+		$this->tasks = [];
+		$this->calls = [];
+		$this->answers = [];
+		$this->modelTurns = [['output' => 'The note is archived.', 'tool_calls' => '']];
+		$this->loop()->confirm('alice', $this->pendingCall(), [], '', null, $instructions);
+
+		$this->assertSame(['example_list_notes'], $this->offeredTools(), 'the closing round offers read tools only');
+		$this->assertStringContainsString($instructions, (string)$this->tasks[0]->getInput()['system_prompt']);
+	}
+
 	public function testConfirmingAcceptsAFormWithoutFieldsWithoutContent(): void {
 		$this->form = 'empty';
 		$pending = $this->pendingCall(ConfirmationGate::digest(ConfirmationGateTest::MESSAGE, ConfirmationGateTest::EMPTY_FORM));

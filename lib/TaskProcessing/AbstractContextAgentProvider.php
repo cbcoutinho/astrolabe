@@ -134,6 +134,14 @@ abstract class AbstractContextAgentProvider implements ISynchronousProvider {
 				'What the Assistant recalls about this user from earlier chats.',
 				EShapeType::ListOfTexts,
 			),
+			// Assistant (4.3+) sends its admin's and user's instructions only when
+			// this key is declared; AgentLoop places them, labelled, after its own
+			// prompt (ADR 0003).
+			'user_instructions' => new ShapeDescriptor(
+				'User instructions',
+				'Instructions from the Assistant settings, appended to the system prompt.',
+				EShapeType::Text,
+			),
 		];
 	}
 
@@ -183,6 +191,17 @@ abstract class AbstractContextAgentProvider implements ISynchronousProvider {
 	#[\Override]
 	public function getOutputShapeEnumValues(): array {
 		return [];
+	}
+
+	/**
+	 * Assistant's `user_instructions`, trimmed; anything but a string counts as none.
+	 *
+	 * @param array<string, mixed> $input
+	 */
+	public static function userInstructions(array $input): string {
+		/** @var mixed $value */
+		$value = $input['user_instructions'] ?? null;
+		return is_string($value) ? trim($value) : '';
 	}
 
 	/**
@@ -325,6 +344,7 @@ abstract class AbstractContextAgentProvider implements ISynchronousProvider {
 				false,
 				$sent,
 				$steps->step(...),
+				self::userInstructions($input),
 			);
 		} catch (AgentException $e) {
 			throw $this->failed($e);
@@ -369,6 +389,7 @@ abstract class AbstractContextAgentProvider implements ISynchronousProvider {
 				$conversation->getDecodedHistory(),
 				self::memories($input),
 				$steps->step(...),
+				self::userInstructions($input),
 			);
 		} catch (AgentException $e) {
 			throw $this->failed($e);

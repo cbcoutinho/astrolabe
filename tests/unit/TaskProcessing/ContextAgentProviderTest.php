@@ -16,8 +16,11 @@ use OCA\Astrolabe\Service\Assistant\AssistantCapabilities;
 use OCA\Astrolabe\Service\Assistant\AttachmentResolver;
 use OCA\Astrolabe\TaskProcessing\ContextAgentProvider;
 use OCA\Astrolabe\Tests\Unit\PropertyGenerators;
+use OCA\Astrolabe\Tests\Unit\Service\Assistant\ExemplarMcpServer;
+use OCP\TaskProcessing\EShapeType;
 use OCP\TaskProcessing\Exception\ProcessingException;
 use OCP\TaskProcessing\TaskTypes\ContextAgentInteraction;
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\MockObject\MockObject;
 use PHPUnit\Framework\TestCase;
 use Psr\Log\LoggerInterface;
@@ -31,6 +34,7 @@ use Psr\Log\LoggerInterface;
  */
 final class ContextAgentProviderTest extends TestCase {
 	use TestTrait;
+	use ExemplarMcpServer;
 
 	private AgentLoop&MockObject $agentLoop;
 	private AgentConversationMapper&MockObject $conversations;
@@ -75,6 +79,57 @@ final class ContextAgentProviderTest extends TestCase {
 
 	public function testServesTheCoreContextAgentTaskType(): void {
 		$this->assertSame(ContextAgentInteraction::ID, $this->provider()->getTaskTypeId());
+	}
+
+	/** Assistant sends memories and instructions only for keys the provider declares. */
+	public function testDeclaresMemoriesAndUserInstructionsAsOptionalInputs(): void {
+		$shape = $this->provider()->getOptionalInputShape();
+
+		$this->assertSame(['memories', 'user_instructions'], array_keys($shape));
+		$this->assertSame(EShapeType::Text, $shape['user_instructions']->getShapeType());
+	}
+
+	/** @return iterable<string, array{mixed, bool}> */
+	public static function userInstructionInputs(): iterable {
+		yield 'present' => ["Close each answer with a line starting with 'In short:'", true];
+		yield 'empty' => ['', false];
+		yield 'whitespace only' => [" \n\t ", false];
+		yield 'not a string' => [['a list'], false];
+	}
+
+	/**
+	 * Through the real agent loop: present instructions reach the model's
+	 * system prompt in the labelled block; anything else leaves the prompt as
+	 * it is without the key.
+	 */
+	#[DataProvider('userInstructionInputs')]
+	public function testUserInstructionsReachTheSystemPromptOnlyWhenPresent(mixed $instructions, bool $block): void {
+		$provider = new ContextAgentProvider(
+			$this->loop(),
+			$this->conversations,
+			$this->createMock(LoggerInterface::class),
+			$this->pendingCalls,
+			$this->createMock(AttachmentResolver::class),
+			$this->createMock(AssistantCapabilities::class),
+		);
+		$this->conversations->method('start')->willReturnCallback(fn (): AgentConversation => $this->conversation('tok-new'));
+		$this->conversations->method('appendTurns')->willReturn(true);
+		$this->modelTurns = [['output' => 'ok', 'tool_calls' => ''], ['output' => 'ok', 'tool_calls' => '']];
+
+		$provider->process('alice', ['input' => 'hi'], static function (float $p): void {
+		});
+		$provider->process('alice', ['input' => 'hi', 'user_instructions' => $instructions], static function (float $p): void {
+		});
+
+		$without = (string)$this->tasks[0]->getInput()['system_prompt'];
+		$with = (string)$this->tasks[1]->getInput()['system_prompt'];
+		$this->assertStringNotContainsString(AgentLoop::INSTRUCTIONS_LABEL, $without);
+		if ($block) {
+			$this->assertIsString($instructions);
+			$this->assertStringEndsWith(AgentLoop::INSTRUCTIONS_LABEL . "\n" . $instructions, $with);
+		} else {
+			$this->assertSame($without, $with);
+		}
 	}
 
 	public function testAnswersAndHandsBackTheTokenThatFindsTheHistory(): void {

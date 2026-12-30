@@ -64,6 +64,8 @@ final class AgentLoopTest extends TestCase {
 	private int $timeout = 120;
 	/** What app config holds for agent_scopes; null means nothing is saved. */
 	private ?string $savedScopes = null;
+	/** What app config holds for agent_tool_guidance; null means nothing is saved. */
+	private ?string $savedGuidance = null;
 	/** What the MCP server's status says about reranking. */
 	private bool $rerankAvailable = false;
 
@@ -86,10 +88,17 @@ final class AgentLoopTest extends TestCase {
 	 */
 	private function loop(?LoggerInterface $logger = null, ?RedactionProposals $proposals = null): AgentLoop {
 		$savedScopes = $this->savedScopes;
+		$savedGuidance = &$this->savedGuidance;
 		$this->appConfig->method('getValueString')->willReturnCallback(
-			static fn (string $app, string $key, string $default = ''): string => $key === AdminSettings::SETTING_AGENT_SCOPES && $savedScopes !== null
-				? $savedScopes
-				: $default,
+			static function (string $app, string $key, string $default = '') use ($savedScopes, &$savedGuidance): string {
+				if ($key === AdminSettings::SETTING_AGENT_SCOPES && $savedScopes !== null) {
+					return $savedScopes;
+				}
+				if ($key === AdminSettings::SETTING_AGENT_TOOL_GUIDANCE && $savedGuidance !== null) {
+					return $savedGuidance;
+				}
+				return $default;
+			},
 		);
 		$maxIterations = $this->maxIterations;
 		$timeout = $this->timeout;
@@ -819,6 +828,79 @@ final class AgentLoopTest extends TestCase {
 		$this->loop()->run('alice', 'q', []);
 
 		$this->assertStringNotContainsString('deck_', (string)($tasks())[0]->getInput()['system_prompt']);
+	}
+
+	/** The parts of the system prompt come in a fixed order (ADR 0003). */
+	public function testTheSystemPromptPutsGuidanceCodeOwnedPartsNowInstructionsAndMemoriesInOrder(): void {
+		$tasks = $this->withModelTurns([['output' => 'ok', 'tool_calls' => '']]);
+
+		$this->loop()->run('alice', 'q', [], 'The user prefers tea.', false, [], null, 'Answer like a pirate.');
+
+		$systemPrompt = (string)($tasks())[0]->getInput()['system_prompt'];
+		$parts = [
+			'Your tools search and read this user',
+			'This Nextcloud is at https://cloud.example',
+			'The tools are read-only',
+			'Now: ',
+			AgentLoop::INSTRUCTIONS_LABEL,
+			'Answer like a pirate.',
+			'The Assistant recalls this about the user',
+			'The user prefers tea.',
+		];
+		$last = -1;
+		foreach ($parts as $part) {
+			$at = strpos($systemPrompt, $part);
+			$this->assertNotFalse($at, $part);
+			$this->assertGreaterThan($last, $at, $part . ' comes after the part before it');
+			$last = $at;
+		}
+	}
+
+	public function testWithoutInstructionsTheSystemPromptHasNoInstructionsBlock(): void {
+		$tasks = $this->withModelTurns([['output' => 'ok', 'tool_calls' => ''], ['output' => 'ok', 'tool_calls' => '']]);
+
+		$this->loop()->run('alice', 'q', []);
+		$this->loop()->run('alice', 'q', [], '', false, [], null, "  \n ");
+
+		$this->assertStringNotContainsString(AgentLoop::INSTRUCTIONS_LABEL, (string)($tasks())[0]->getInput()['system_prompt']);
+		$this->assertSame((string)($tasks())[0]->getInput()['system_prompt'], (string)($tasks())[1]->getInput()['system_prompt']);
+	}
+
+	public function testAnEmptyGuidanceSettingGivesTheBuiltInGuidance(): void {
+		$this->savedGuidance = '   ';
+		$tasks = $this->withModelTurns([['output' => 'ok', 'tool_calls' => '']]);
+
+		$this->loop()->run('alice', 'q', []);
+
+		$this->assertStringStartsWith(AgentLoop::BUILT_IN_GUIDANCE . "\n\n", (string)($tasks())[0]->getInput()['system_prompt']);
+	}
+
+	/**
+	 * The setting replaces the editable guidance only: the parts that carry a
+	 * per-turn value or state what the code does stay. Deleting the key (reset)
+	 * brings the built-in guidance back.
+	 */
+	public function testTheGuidanceSettingReplacesOnlyTheEditableGuidance(): void {
+		$this->savedGuidance = 'Prefer the most specific tool for the question.';
+		$tasks = $this->withModelTurns([['output' => 'ok', 'tool_calls' => ''], ['output' => 'ok', 'tool_calls' => '']]);
+		$loop = $this->loop();
+
+		$loop->run('alice', 'q', []);
+		$this->savedGuidance = null;
+		$loop->run('alice', 'q', []);
+
+		$custom = (string)($tasks())[0]->getInput()['system_prompt'];
+		$this->assertStringStartsWith('Prefer the most specific tool for the question.' . "\n\n", $custom);
+		$this->assertStringNotContainsString('Your tools search and read this user', $custom);
+		$this->assertStringNotContainsString('Prefer nc_semantic_search', $custom);
+		$this->assertStringContainsString('This Nextcloud is at https://cloud.example', $custom);
+		$this->assertStringContainsString('The tools are read-only', $custom);
+		$this->assertStringContainsString('Do not write links', $custom);
+		$this->assertStringContainsString('To change proposed redactions', $custom);
+		$this->assertStringContainsString('Now: 2027-03-15', $custom);
+
+		$reset = (string)($tasks())[1]->getInput()['system_prompt'];
+		$this->assertStringStartsWith(AgentLoop::BUILT_IN_GUIDANCE . "\n\n", $reset, 'read every turn: the reset applies to the next message');
 	}
 
 	public function testAppendsAssistantMemoriesToTheSystemPrompt(): void {

@@ -175,21 +175,17 @@ class AgentLoop {
 	 * day past local midnight and guessed weekdays. The prompt keeps only what
 	 * a model needs to call tools: dates in arguments are ISO 8601 with an offset.
 	 */
-	private const SYSTEM_PROMPT = <<<'PROMPT'
+	/**
+	 * Editable guidance: how the model should use these tools. An admin may
+	 * replace it with the `agent_tool_guidance` setting
+	 * ({@see AdminSettings::SETTING_AGENT_TOOL_GUIDANCE}); everything else in
+	 * the prompt is built by code whatever that setting holds (ADR 0003).
+	 */
+	public const BUILT_IN_GUIDANCE = <<<'PROMPT'
 		Your tools search and read this user's own Nextcloud content. Use them when
 		a question depends on what is in their files, and name the documents you
 		draw facts from so the user can check them. If the tools find nothing
 		relevant, say so rather than answering from general knowledge.
-
-		Name those documents by their title only. Do not write links to them, and
-		do not add your own list of sources at the end: a verified, clickable link
-		for every document you used is attached to your answer automatically, and a
-		link you compose yourself will not work.
-
-		This Nextcloud is at %s. When a document you quote shows an example with a
-		placeholder address — "your-nextcloud-domain.com", "cloud.example.com" and
-		the like — substitute that one, so the command or URL you hand back is the
-		one this user needs.
 
 		Prefer nc_semantic_search for questions about what their content says; it
 		searches everything. Reach for a more specific tool only when you need
@@ -202,6 +198,23 @@ class AgentLoop {
 
 		In tool arguments, write dates and times in the ISO 8601 form with an
 		offset.
+		PROMPT;
+
+	/**
+	 * Code-owned paragraphs: each carries a per-turn value or states what the
+	 * code does (citations, the address, the write gate, the viewer), so the
+	 * guidance setting never replaces them.
+	 */
+	private const CODE_OWNED_PROMPT = <<<'PROMPT'
+		Name the documents you use by their title only. Do not write links to them,
+		and do not add your own list of sources at the end: a verified, clickable
+		link for every document you used is attached to your answer automatically,
+		and a link you compose yourself will not work.
+
+		This Nextcloud is at %s. When a document you quote shows an example with a
+		placeholder address — "your-nextcloud-domain.com", "cloud.example.com" and
+		the like — substitute that one, so the command or URL you hand back is the
+		one this user needs.
 
 		%s
 
@@ -209,6 +222,14 @@ class AgentLoop {
 		with the complete revised redact_text list; never reuse or repeat a viewer link from an
 		earlier answer.
 		PROMPT;
+
+	/** Longest tool guidance an admin may save, in characters. */
+	public const MAX_GUIDANCE_CHARS = 8000;
+
+	/** Fingerprint of the built-in guidance, stored with a saved replacement to tell when it went stale. */
+	public static function builtInGuidanceFingerprint(): string {
+		return hash('sha256', self::BUILT_IN_GUIDANCE);
+	}
 
 	/** @psalm-suppress PossiblyUnusedMethod — constructed via DI. */
 	public function __construct(
@@ -240,8 +261,8 @@ class AgentLoop {
 	 * rather than a path fragment.
 	 */
 	private function systemPrompt(bool $writes, string $userId): string {
-		return sprintf(
-			self::SYSTEM_PROMPT,
+		return $this->guidance() . "\n\n" . sprintf(
+			self::CODE_OWNED_PROMPT,
 			rtrim($this->urlGenerator->getAbsoluteURL('/'), '/'),
 			$writes
 				? 'Most tools are read-only. A tool that changes existing data asks the user to '
@@ -249,8 +270,32 @@ class AgentLoop {
 					. 'ask for or claim a confirmation yourself, and never say a change was made unless '
 					. 'a tool result says so.'
 				: 'The tools are read-only: they cannot create, change or delete anything.',
-		) . "\n\n" . $this->nowLine($userId);
+		) . "\n\n" . $this->nowLine($userId) . $this->instructionsBlock();
 	}
+
+	/** The admin's tool guidance, read every turn; empty means the built-in one. */
+	private function guidance(): string {
+		$value = trim($this->appConfig->getValueString(Application::APP_ID, AdminSettings::SETTING_AGENT_TOOL_GUIDANCE, ''));
+		return $value === '' ? self::BUILT_IN_GUIDANCE : $value;
+	}
+
+	/**
+	 * The Assistant's instructions (`user_instructions`), labelled, after
+	 * everything Astrolabe states: they set persona, tone, language and format,
+	 * and never take precedence over what the prompt says about tools, links
+	 * and sources. Only ever text in the system prompt: nothing the code
+	 * enforces reads them.
+	 */
+	private function instructionsBlock(): string {
+		return $this->instructions === '' ? '' : "\n\n" . self::INSTRUCTIONS_LABEL . "\n" . $this->instructions;
+	}
+
+	public const INSTRUCTIONS_LABEL = "Instructions from this Nextcloud's Assistant settings, set by its administrator "
+		. "(and possibly the user's own). Follow them for persona, tone, language and format. Where they conflict "
+		. 'with the instructions above about tools, links and sources, the instructions above apply:';
+
+	/** This turn's Assistant instructions, trimmed; empty when none were sent. */
+	private string $instructions = '';
 
 	/**
 	 * The user's current local date and time, one line: the model cannot know
@@ -349,16 +394,18 @@ class AgentLoop {
 	 * @param list<array{role: string, content: string}> $history
 	 * @param list<int> $attachments file ids already resolved in the user's folder; when set, every model call of the turn is multimodal
 	 * @param (callable(string, bool): void)|null $onStep called with the readable title of each offered tool the turn calls, once when the call starts (false) and once when it returns (true); never with its arguments or result
+	 * @param string $instructions the Assistant's `user_instructions`, placed in the system prompt only
 	 * @return array{output: string, sources: list<string>, turns: list<array{role: string, content: string}>, pending: PendingCallShape|null}
 	 * @throws AgentException
 	 */
-	public function run(string $userId, string $prompt, array $history, string $memories = '', bool $fromViewer = false, array $attachments = [], ?callable $onStep = null): array {
+	public function run(string $userId, string $prompt, array $history, string $memories = '', bool $fromViewer = false, array $attachments = [], ?callable $onStep = null, string $instructions = ''): array {
 		// Per turn, never shared, like the collector below. The viewer chat has
 		// no Confirm card, so its connections declare no elicitation at all.
 		$gate = $fromViewer ? null : new ConfirmationGate();
 		$client = $this->open($userId, $gate);
 		$testClient = $this->connectTestServer($gate);
 		$this->onStep = $onStep;
+		$this->instructions = trim($instructions);
 		$this->rerankAvailable = null;
 
 		try {
@@ -368,6 +415,7 @@ class AgentLoop {
 			return $this->drive($client, $testClient, $gate, new CitationCollector($this->urlGenerator), $userId, $prompt, $history, $memories, $fromViewer, $attachments);
 		} finally {
 			$this->onStep = null;
+			$this->instructions = '';
 			$this->close($client, $testClient);
 		}
 	}
@@ -384,20 +432,23 @@ class AgentLoop {
 	 * @param PendingCallShape $pending
 	 * @param list<array{role: string, content: string}> $history
 	 * @param (callable(string, bool): void)|null $onStep as for {@see run()}: reports the confirmed call
+	 * @param string $instructions as for {@see run()}
 	 * @return array{output: string, sources: list<string>, turns: list<array{role: string, content: string}>, pending: PendingCallShape|null}
 	 * @throws AgentException
 	 */
-	public function confirm(string $userId, array $pending, array $history, string $memories = '', ?callable $onStep = null): array {
+	public function confirm(string $userId, array $pending, array $history, string $memories = '', ?callable $onStep = null, string $instructions = ''): array {
 		$gate = new ConfirmationGate();
 		$client = $this->open($userId, $gate);
 		$testClient = $this->connectTestServer($gate);
 		$this->onStep = $onStep;
+		$this->instructions = trim($instructions);
 		$this->rerankAvailable = null;
 
 		try {
 			return $this->repeat($client, $testClient, $gate, new CitationCollector($this->urlGenerator), $userId, $pending, $history, $memories);
 		} finally {
 			$this->onStep = null;
+			$this->instructions = '';
 			$this->close($client, $testClient);
 		}
 	}
