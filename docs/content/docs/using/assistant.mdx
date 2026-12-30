@@ -154,9 +154,10 @@ fails, the error names the cause — see [Troubleshooting](#troubleshooting).
 <Step n="05" title="Ask something in Chat with AI">
 
 Open **Assistant → Chat with AI** and ask about your own content. The answer
-carries an **“Information sources & actions”** popover — the ℹ button next to
-“Nextcloud Assistant” — listing the documents it used, each linking to the file,
-note, event or card it came from.
+ends with a **Sources** list of the documents it used, each linking to the file,
+note, event or card it came from. The **“Information sources & actions”**
+popover — the ℹ button next to “Nextcloud Assistant” — lists the tools the
+agent used for the answer, as it does for Nextcloud's own Context Agent.
 
 <Screenshot
   label="Assistant's Chat with AI answering a question about rollout waves from indexed notes and PDFs, with the Information sources popover listing the cited documents."
@@ -169,6 +170,19 @@ note, event or card it came from.
 </Step>
 
 </Steps>
+
+## Watch the agent work
+
+On **Nextcloud 35**, the chat shows the agent's tool steps while it works:
+each tool it calls (for example a search of your notes) appears by name as
+soon as the call starts, before the answer arrives. Only the tool's name is
+shown, never what the agent searched for or what the tool returned. On
+Nextcloud 33 and 34 the chat waits for the whole answer, as before.
+
+The answer text itself appears at once, when it is finished, not word by word.
+Each step of the agent asks the model through Nextcloud's task processing, and
+Nextcloud gives Astrolabe no way to receive the model's partial text from such
+a task. Streaming the answer needs a change in Nextcloud first.
 
 ## Attach files to a question
 

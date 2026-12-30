@@ -79,7 +79,16 @@ final class ContextAgentProviderTest extends TestCase {
 
 	public function testAnswersAndHandsBackTheTokenThatFindsTheHistory(): void {
 		$this->conversations->method('findForUser')->willReturn($this->conversation('tok-123'));
-		$this->loopReturns('Cilium.', ['Kubernetes Cluster Architecture']);
+		// The final sources are the tools that ran, as the loop reports them
+		// through the step callback, not the loop's document titles.
+		$this->agentLoop->method('run')->willReturnCallback(
+			static function (string $userId, string $prompt, array $history, string $memories, bool $fromViewer, array $attachments, ?callable $onStep): array {
+				self::assertNotNull($onStep);
+				$onStep('Semantic search', false);
+				$onStep('Semantic search', true);
+				return ['output' => 'Cilium.', 'sources' => ['Kubernetes Cluster Architecture'], 'turns' => [], 'pending' => null];
+			},
+		);
 		$this->conversations->method('appendTurns')->willReturn(true);
 
 		$output = $this->provider()->process('alice', [
@@ -90,7 +99,7 @@ final class ContextAgentProviderTest extends TestCase {
 
 		$this->assertSame('Cilium.', $output['output']);
 		$this->assertSame('tok-123', $output['conversation_token']);
-		$this->assertSame(['Kubernetes Cluster Architecture'], $output['sources']);
+		$this->assertSame(['Semantic search'], $output['sources']);
 		// Nothing waits for confirmation, so there is no action.
 		$this->assertSame('', $output['actions']);
 	}

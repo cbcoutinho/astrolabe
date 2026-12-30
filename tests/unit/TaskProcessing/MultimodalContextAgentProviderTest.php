@@ -352,7 +352,9 @@ final class MultimodalContextAgentProviderTest extends TestCase {
 			'output' => '412. Sources: survey',
 			'conversation_token' => 'tok-1',
 			'actions' => '',
-			'sources' => ['survey'],
+			// No step was reported, so no tool ran: the loop's document titles
+			// are not the final sources.
+			'sources' => [],
 		], $out);
 		$this->assertSame($turns, $this->conversation->getDecodedHistory());
 	}

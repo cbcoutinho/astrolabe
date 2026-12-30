@@ -16,6 +16,8 @@ use OCA\Astrolabe\Settings\Admin;
 use OCA\Astrolabe\Settings\AstrolabeAgentSettings;
 use OCA\Astrolabe\TaskProcessing\ContextAgentProvider;
 use OCA\Astrolabe\TaskProcessing\MultimodalContextAgentProvider;
+use OCA\Astrolabe\TaskProcessing\OptionsAwareContextAgentProvider;
+use OCA\Astrolabe\TaskProcessing\OptionsAwareMultimodalContextAgentProvider;
 use OCP\AppFramework\App;
 use OCP\AppFramework\Bootstrap\IBootContext;
 use OCP\AppFramework\Bootstrap\IBootstrap;
@@ -33,6 +35,9 @@ use Psr\Log\LoggerInterface;
 
 class Application extends App implements IBootstrap {
 	public const APP_ID = 'astrolabe';
+
+	/** Nextcloud 35's interface for providers that receive the task's options (a string: the interface does not exist on 33 and 34). */
+	public const OPTIONS_AWARE_PROVIDER = 'OCP\TaskProcessing\ISynchronousOptionsAwareProvider';
 
 	/** @psalm-suppress PossiblyUnusedMethod */
 	public function __construct() {
@@ -94,6 +99,8 @@ class Application extends App implements IBootstrap {
 			$enabled,
 			class_exists(MultimodalContextAgentProvider::TASK_TYPE_CLASS),
 			$enabled && $this->appConfigBool(AssistantCapabilities::MULTIMODAL_CHAT_KNOWN),
+			// Nextcloud 35: the providers that report the agent's tool steps.
+			interface_exists(self::OPTIONS_AWARE_PROVIDER),
 		);
 		foreach ($providers as $provider) {
 			$context->registerTaskProcessingProvider($provider);
@@ -103,17 +110,20 @@ class Application extends App implements IBootstrap {
 	/**
 	 * The agent providers to register. The text provider whenever the admin
 	 * toggle is on (the Assistant offers agent mode only with it), the
-	 * multimodal one only when all three conditions hold.
+	 * multimodal one only when all three conditions hold. Where the
+	 * options-aware interface exists (Nextcloud 35), their subclasses that
+	 * implement it, with the same provider IDs; elsewhere those subclasses are
+	 * never loaded, since they name an interface that does not exist.
 	 *
 	 * @return list<class-string<\OCP\TaskProcessing\IProvider>>
 	 */
-	public static function agentProviders(bool $agentEnabled, bool $taskTypeExists, bool $multimodalChatKnown): array {
+	public static function agentProviders(bool $agentEnabled, bool $taskTypeExists, bool $multimodalChatKnown, bool $optionsAware = false): array {
 		if (!$agentEnabled) {
 			return [];
 		}
-		$providers = [ContextAgentProvider::class];
+		$providers = [$optionsAware ? OptionsAwareContextAgentProvider::class : ContextAgentProvider::class];
 		if ($taskTypeExists && $multimodalChatKnown) {
-			$providers[] = MultimodalContextAgentProvider::class;
+			$providers[] = $optionsAware ? OptionsAwareMultimodalContextAgentProvider::class : MultimodalContextAgentProvider::class;
 		}
 		return $providers;
 	}

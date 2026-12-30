@@ -18,11 +18,12 @@ use OCA\Astrolabe\AppInfo\Application;
  *
  * Only ID strings here, never the 35-only classes, so the file loads on
  * Nextcloud 33 and 34; `Application` registers it only where the task type
- * class exists.
+ * class exists. Not final: {@see OptionsAwareMultimodalContextAgentProvider}
+ * extends it where the options-aware interface exists.
  *
  * @psalm-suppress UnusedClass — registered as a TaskProcessing provider.
  */
-final class MultimodalContextAgentProvider extends AbstractContextAgentProvider {
+class MultimodalContextAgentProvider extends AbstractContextAgentProvider {
 	/** `OCP\TaskProcessing\TaskTypes\MultimodalContextAgentInteraction::ID`. */
 	public const TASK_TYPE_ID = 'core:contextagent:multimodal-interaction';
 
@@ -52,7 +53,7 @@ final class MultimodalContextAgentProvider extends AbstractContextAgentProvider 
 	 * @return array<string, list<string>|string>
 	 */
 	#[\Override]
-	public function process(?string $userId, array $input, callable $reportProgress): array {
-		return parent::process($userId, $input, $reportProgress) + ['output_attachments' => []];
+	protected function turn(?string $userId, array $input, callable $reportProgress, ?callable $reportOutput): array {
+		return parent::turn($userId, $input, $reportProgress, $reportOutput) + ['output_attachments' => []];
 	}
 }

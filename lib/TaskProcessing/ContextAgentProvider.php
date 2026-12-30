@@ -15,9 +15,11 @@ use OCP\TaskProcessing\TaskTypes\ContextAgentInteraction;
  * {@see MultimodalContextAgentProvider}. The turn itself lives in
  * {@see AbstractContextAgentProvider}.
  *
+ * Not final: {@see OptionsAwareContextAgentProvider} extends it on Nextcloud 35.
+ *
  * @psalm-suppress UnusedClass — registered as a TaskProcessing provider.
  */
-final class ContextAgentProvider extends AbstractContextAgentProvider {
+class ContextAgentProvider extends AbstractContextAgentProvider {
 	#[\Override]
 	public function getId(): string {
 		return Application::APP_ID . ':contextagent';

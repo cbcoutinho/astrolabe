@@ -109,7 +109,7 @@ abstract class AbstractContextAgentProvider implements ISynchronousProvider {
 		return [
 			'sources' => new ShapeDescriptor(
 				'Sources',
-				'Tools and documents the assistant consulted.',
+				'Tools the assistant used.',
 				EShapeType::ListOfTexts,
 			),
 		];
@@ -215,6 +215,19 @@ abstract class AbstractContextAgentProvider implements ISynchronousProvider {
 	 */
 	#[\Override]
 	public function process(?string $userId, array $input, callable $reportProgress): array {
+		return $this->turn($userId, $input, $reportProgress, null);
+	}
+
+	/**
+	 * One turn. With `$reportOutput` (Nextcloud 35, a task that prefers
+	 * streaming), the tool steps are reported as they run; see {@see StepReporter}.
+	 *
+	 * @param array<string, mixed> $input
+	 * @param callable|null $reportOutput Nextcloud's intermediate-output callback, or null to report nothing
+	 * @return array<string, list<string>|string>
+	 * @throws ProcessingException
+	 */
+	protected function turn(?string $userId, array $input, callable $reportProgress, ?callable $reportOutput): array {
 		if ($userId === null) {
 			// Every tool call is scoped to a user's token; there is no sensible
 			// "nobody" to run as.
@@ -235,8 +248,9 @@ abstract class AbstractContextAgentProvider implements ISynchronousProvider {
 		// The Assistant's Confirm and Cancel buttons both send an empty message,
 		// with `confirmation` 1 or 0. Only that input consumes a pending call:
 		// nothing the model writes can.
+		$steps = new StepReporter($this->logger, $reportOutput);
 		if ($confirmed) {
-			return $this->confirmTurn($userId, $conversation, $token, $input, $reportProgress);
+			return $this->confirmTurn($userId, $conversation, $token, $input, $reportProgress, $steps);
 		}
 
 		// Confirm and Cancel have returned above, so attachments are read only
@@ -310,6 +324,7 @@ abstract class AbstractContextAgentProvider implements ISynchronousProvider {
 				self::memories($input),
 				false,
 				$sent,
+				$steps->step(...),
 			);
 		} catch (AgentException $e) {
 			throw $this->failed($e);
@@ -329,7 +344,7 @@ abstract class AbstractContextAgentProvider implements ISynchronousProvider {
 			$result['output'] = self::EARLIER_FILE_GONE . "\n\n" . $result['output'];
 		}
 
-		return $this->finish($userId, $conversation, $result, $reportProgress);
+		return $this->finish($userId, $conversation, $result, $reportProgress, $steps);
 	}
 
 	/**
@@ -339,7 +354,7 @@ abstract class AbstractContextAgentProvider implements ISynchronousProvider {
 	 * @return array<string, list<string>|string>
 	 * @throws ProcessingException
 	 */
-	private function confirmTurn(string $userId, ?AgentConversation $conversation, string $token, array $input, callable $reportProgress): array {
+	private function confirmTurn(string $userId, ?AgentConversation $conversation, string $token, array $input, callable $reportProgress, StepReporter $steps): array {
 		$pending = $conversation === null
 			? null
 			: $this->pendingCalls->consume($userId, $conversation->getToken(), time());
@@ -353,11 +368,12 @@ abstract class AbstractContextAgentProvider implements ISynchronousProvider {
 				$pending->toCall(),
 				$conversation->getDecodedHistory(),
 				self::memories($input),
+				$steps->step(...),
 			);
 		} catch (AgentException $e) {
 			throw $this->failed($e);
 		}
-		return $this->finish($userId, $conversation, $result, $reportProgress);
+		return $this->finish($userId, $conversation, $result, $reportProgress, $steps);
 	}
 
 	/**
@@ -406,7 +422,7 @@ abstract class AbstractContextAgentProvider implements ISynchronousProvider {
 	 * @param array{output: string, sources: list<string>, turns: list<array{role: string, content: string}>, pending?: array{tool: string, title: string, arguments: array<string, mixed>, message: string, digest: string, destructive: bool}|null} $result
 	 * @return array<string, list<string>|string>
 	 */
-	private function finish(string $userId, AgentConversation $conversation, array $result, callable $reportProgress): array {
+	private function finish(string $userId, AgentConversation $conversation, array $result, callable $reportProgress, StepReporter $steps): array {
 		$reportProgress(0.9);
 
 		$actions = '';
@@ -442,7 +458,9 @@ abstract class AbstractContextAgentProvider implements ISynchronousProvider {
 			'conversation_token' => $conversation->getToken(),
 			// A pending confirmation, else empty.
 			'actions' => $actions,
-			'sources' => $result['sources'],
+			// The tools that ran, by readable title: the same list as the last
+			// step report. The documents are cited as links in `output`.
+			'sources' => $steps->labels(),
 		];
 	}
 
