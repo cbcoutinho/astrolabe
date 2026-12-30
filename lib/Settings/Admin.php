@@ -85,7 +85,7 @@ class Admin implements ISettings {
 	// confirmation (asked on the Assistant's Confirm card) and tools that write
 	// only the server's own records; see AgentLoop::classify().
 	public const SETTING_AGENT_SCOPES = 'agent_scopes';
-	public const DEFAULT_AGENT_SCOPES = 'semantic.read files.read notes.read webdav.read calendar.read contacts.read deck.read';
+	public const DEFAULT_AGENT_SCOPES = 'semantic.read files.read notes.read webdav.read calendar.read contacts.read deck.read collectives.read';
 
 	// Ceiling on tool-calling rounds in one agent turn. Each round is a model
 	// call plus its tool calls, so this bounds both spend and latency. Reached
