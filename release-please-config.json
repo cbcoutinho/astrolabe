@@ -28,6 +28,15 @@
     ".": {
       "release-type": "node",
       "package-name": "astrolabe",
+      "exclude-paths": [
+        "adr",
+        "docs",
+        "examples",
+        "screenshots",
+        "tests",
+        "vendor-bin",
+        "website"
+      ],
       "extra-files": [
         {
           "type": "xml",
