@@ -15,6 +15,7 @@ use Mcp\Schema\Tool;
 use Mcp\Schema\ToolAnnotations;
 use OCA\Astrolabe\Service\Assistant\AgentException;
 use OCA\Astrolabe\Service\Assistant\AgentLoop;
+use OCA\Astrolabe\Service\Assistant\ToolResultTimes;
 use OCA\Astrolabe\Service\Mcp\McpClientFactory;
 use OCA\Astrolabe\Service\Mcp\McpUnavailableException;
 use OCA\Astrolabe\Service\McpApp\RedactionProposals;
@@ -741,28 +742,74 @@ final class AgentLoopTest extends TestCase {
 	}
 
 	/**
-	 * Tool results carry UTC values; answers must not repeat them raw, while
-	 * tool arguments keep the exact ISO form.
+	 * Tool-result times are converted in code (ToolResultTimes), so the prompt
+	 * keeps only the rule for tool arguments.
 	 */
-	public function testTheSystemPromptTellsTheModelHowToWriteDatesWithoutWrites(): void {
+	public function testTheSystemPromptKeepsOnlyTheToolArgumentDateRuleWithoutWrites(): void {
 		$tasks = $this->withModelTurns([['output' => 'ok', 'tool_calls' => '']]);
 
 		$this->loop()->run('alice', 'q', []);
 
 		$systemPrompt = (string)($tasks())[0]->getInput()['system_prompt'];
 		$this->assertStringContainsString('The tools are read-only', $systemPrompt, 'the variant without writes');
-		self::assertAnswerDateRule($systemPrompt);
+		self::assertToolArgumentDateRule($systemPrompt);
 	}
 
-	/** The rule every system prompt carries, with or without writes. */
-	public static function assertAnswerDateRule(string $systemPrompt): void {
+	/** The date rule every system prompt carries, with or without writes. */
+	public static function assertToolArgumentDateRule(string $systemPrompt): void {
 		$flat = (string)preg_replace('/\s+/', ' ', $systemPrompt);
-		self::assertStringContainsString("Write dates and times in your answers in the user's time zone", $flat);
-		self::assertStringContainsString('in a readable form', $flat);
-		self::assertStringContainsString('Never show the user a raw ISO or UTC timestamp', $flat);
-		self::assertStringContainsString('the offset in force on that date', $flat);
-		self::assertStringContainsString('A date without a time stays that date', $flat);
-		self::assertStringContainsString('In tool arguments, keep the exact ISO 8601 form with an offset', $flat);
+		self::assertStringContainsString('In tool arguments, write dates and times in the ISO 8601 form with an offset.', $flat);
+		self::assertStringNotContainsString('Never show the user a raw ISO or UTC timestamp', $flat);
+		self::assertStringNotContainsString('the offset in force on that date', $flat);
+		self::assertStringNotContainsString('in your answers in the user\'s time zone', $flat);
+	}
+
+	/**
+	 * A `Z` time reaches the model in the user's zone, and the row it sits in
+	 * cites the same document as the row without one.
+	 */
+	#[DataProvider('dueRows')]
+	public function testToolResultTimesReachTheModelInTheUsersZoneAndKeepTheCitation(array $extra, ?string $shown): void {
+		$this->userTimeZone = 'Europe/Amsterdam';
+		$tasks = $this->withModelTurns([
+			['output' => '', 'tool_calls' => json_encode([['name' => 'nc_semantic_search', 'args' => ['query' => 'x']]])],
+			['output' => 'Renew certificate is due then.', 'tool_calls' => ''],
+		]);
+		$row = ['id' => 7, 'doc_type' => 'deck_card', 'title' => 'Renew certificate', 'chunk_start_offset' => 0, 'chunk_end_offset' => 40, 'chunk_index' => 0];
+		$this->withToolResult(json_encode(['results' => [$row + $extra]], JSON_THROW_ON_ERROR));
+
+		$result = $this->loop()->run('alice', 'When is it due?', []);
+
+		$secondPrompt = (string)($tasks())[1]->getInput()['input'];
+		if ($shown !== null) {
+			$this->assertStringContainsString($shown, $secondPrompt);
+			$this->assertStringNotContainsString('2027-02-09T23:40:00Z', $secondPrompt);
+		}
+		$this->assertSame(['Renew certificate'], $result['sources']);
+	}
+
+	/** @return array<string, array{array<string, string>, ?string}> */
+	public static function dueRows(): array {
+		return [
+			'no time' => [[], null],
+			'a UTC due time' => [['duedate' => '2027-02-09T23:40:00Z'], 'Wednesday 10 February 2027, 00:40 (2027-02-10T00:40:00+01:00)'],
+		];
+	}
+
+	/** The limit counts the converted value: a result that fits raw is shortened once converted. */
+	public function testToolResultTimesAreConvertedBeforeTheSizeLimit(): void {
+		$rows = array_fill(0, 10, ['id' => 1, 'doc_type' => 'note', 'title' => 'T', 'due' => '2027-02-09T23:40:00Z']);
+		$raw = json_encode(['results' => $rows], JSON_UNESCAPED_SLASHES);
+		$converted = ToolResultTimes::localize($raw, new \DateTimeZone('Europe/Amsterdam'));
+		$limit = strlen($raw) + 1;
+		$this->assertGreaterThan($limit, strlen($converted));
+
+		[$rawText] = AgentLoop::shorten($raw, $limit);
+		[$text] = AgentLoop::shorten($converted, $limit);
+
+		$this->assertSame($raw, $rawText, 'the raw form fits');
+		$this->assertMatchesRegularExpression('/"truncated":"[1-9] of 10 results left out/', $text);
+		$this->assertStringContainsString('(2027-02-10T00:40:00+01:00)', $text);
 	}
 
 	/** Tool choice stays with the MCP server's tool descriptions. */
