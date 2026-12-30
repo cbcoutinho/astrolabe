@@ -1,6 +1,6 @@
 ---
 title: Set up Astrolabe Cloud
-description: Install the apps, register two OIDC clients, create your tenant (with billing), point Astrolabe at your Cloud backend, then finish the clients with their redirect URIs and the confidential client's resource URL and allowed scopes.
+description: Install the apps, register two OIDC clients, create your tenant (with billing), point Astrolabe at your Cloud backend, then finish the clients with their redirect URIs and the confidential client's resource URL and allowed scopes, and allowlist Astrolabe Cloud's address in Nextcloud's brute-force protection.
 ---
 
 This guide connects your self-hosted Nextcloud to the managed Astrolabe Cloud
@@ -233,6 +233,36 @@ resource URL. Change it to `<tenant URI>/mcp` when you update the Astrolabe
 app — see [Upgrading an existing install](/using/assistant#upgrading-an-existing-install).
 
 </Callout>
+
+</Step>
+
+<Step n="06" title="Allowlist Astrolabe Cloud in Nextcloud's brute-force protection">
+
+Nextcloud's brute-force protection counts failed logins per client address.
+Every request from Astrolabe Cloud reaches your Nextcloud from one address, so
+a few users who mistype their password can make Nextcloud slow down or block
+**all** of your users. Exempt that address from the brute-force protection.
+
+**Which address:** your tenant page in the portal shows the address to add. The
+examples below write it as `<address>/32`.
+
+**In the web interface:** open **Settings → Administration → Security** and add
+`<address>/32` under **Brute-force allow list** (on Nextcloud 31 the section is
+called **Brute-force IP whitelist**).
+
+**With `occ`:** each entry is stored as `whitelist_<n>`, so first list the
+numbers already taken, then pick a free `<n>`:
+
+```bash
+occ config:list bruteForce
+occ config:app:set bruteForce whitelist_<n> --value=<address>/32
+```
+
+Adding the address does no harm when brute-force protection is switched off:
+the entry is simply not used until protection is on again.
+
+If your users already see slow or refused logins, see
+[Nextcloud throttles Astrolabe (brute-force allowlist)](/troubleshooting#nextcloud-throttles-astrolabe-brute-force-allowlist).
 
 </Step>
 
