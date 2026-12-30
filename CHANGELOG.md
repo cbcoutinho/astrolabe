@@ -25,6 +25,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Requires external MCP server deployment
 - See documentation for setup: https://github.com/cbcoutinho/nextcloud-mcp-server
 
+## [0.75.1](https://github.com/cbcoutinho/astrolabe/compare/v0.75.0...v0.75.1) (2026-12-30)
+
+
+### Bug Fixes
+
+* **deps:** update ghcr.io/cbcoutinho/nextcloud-mcp-server docker tag to v0.311.0 ([#846](https://github.com/cbcoutinho/astrolabe/issues/846)) ([855911c](https://github.com/cbcoutinho/astrolabe/commit/855911cd6b7eeb9ed204f4191777c434e9b03ec7))
+
 ## v0.75.0 (2026-12-30)
 
 ### Feat
