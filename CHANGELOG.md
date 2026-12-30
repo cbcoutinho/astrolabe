@@ -25,6 +25,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Requires external MCP server deployment
 - See documentation for setup: https://github.com/cbcoutinho/nextcloud-mcp-server
 
+## v0.74.0 (2026-12-30)
+
+### Feat
+
+- **admin**: add Start from built-in and lock the tool guidance until it loads
+- **admin**: add the Tool guidance for the model section, its e2e spec and docs
+- **assistant**: pass Assistant user_instructions and add an admin tool-guidance setting
+
+### Fix
+
+- **assistant**: clear the Sonar reliability issue and tidy the prompt split
+
 ## v0.73.1 (2026-12-30)
 
 ### Fix
