@@ -727,6 +727,31 @@ final class AgentLoopTest extends TestCase {
 		$this->assertStringContainsString('Now: 2027-03-15T14:30+01:00 (Monday), time zone Europe/Berlin.', $systemPrompt);
 	}
 
+	/**
+	 * Tool results carry UTC values; answers must not repeat them raw, while
+	 * tool arguments keep the exact ISO form.
+	 */
+	public function testTheSystemPromptTellsTheModelHowToWriteDatesWithoutWrites(): void {
+		$tasks = $this->withModelTurns([['output' => 'ok', 'tool_calls' => '']]);
+
+		$this->loop()->run('alice', 'q', []);
+
+		$systemPrompt = (string)($tasks())[0]->getInput()['system_prompt'];
+		$this->assertStringContainsString('The tools are read-only', $systemPrompt, 'the variant without writes');
+		self::assertAnswerDateRule($systemPrompt);
+	}
+
+	/** The rule every system prompt carries, with or without writes. */
+	public static function assertAnswerDateRule(string $systemPrompt): void {
+		$flat = (string)preg_replace('/\s+/', ' ', $systemPrompt);
+		self::assertStringContainsString("Write dates and times in your answers in the user's time zone", $flat);
+		self::assertStringContainsString('in a readable form', $flat);
+		self::assertStringContainsString('Never show the user a raw ISO or UTC timestamp', $flat);
+		self::assertStringContainsString('the offset in force on that date', $flat);
+		self::assertStringContainsString('A date without a time stays that date', $flat);
+		self::assertStringContainsString('In tool arguments, keep the exact ISO 8601 form with an offset', $flat);
+	}
+
 	/** Tool choice stays with the MCP server's tool descriptions. */
 	public function testTheSystemPromptNamesNoDeckTool(): void {
 		$tasks = $this->withModelTurns([['output' => 'ok', 'tool_calls' => '']]);
