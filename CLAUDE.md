@@ -259,6 +259,9 @@ remove it a version later — not a merge-order note.
 
 - PHP 8.2+, Nextcloud 33+; commits follow **Conventional Commits**, which
   drive the release PR (`release-please-config.json`).
+- PRs are squash-merged: the **PR title** becomes the commit and the changelog
+  entry, so give it the type with the largest effect in the PR (`feat` over
+  `fix` over `test`). A `BREAKING CHANGE:` footer counts from any commit in it.
 - Psalm baseline (`psalm-baseline.xml`) must not regress; run `composer run psalm`.
 - The Pact broker is homelab Tailscale-only — contract tests are env-gated and
   skip cleanly off the tailnet.
