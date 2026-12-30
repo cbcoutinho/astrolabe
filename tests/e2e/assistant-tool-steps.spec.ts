@@ -5,8 +5,11 @@
  * The agent's tool steps in the Assistant chat while it works (Nextcloud 35).
  *
  * The lane's fake chat model (tests/e2e/fake-multimodal-chat) asks for one
- * offered read tool on the first call of a turn and answers on the call that
- * carries the tool's result, after waiting 5 s. Astrolabe's options-aware
+ * offered read tool on the first call of a turn, after waiting 3 s, and answers
+ * on the call that carries the tool's result, after waiting 5 s. The first
+ * wait matters: Nextcloud stores intermediate output at most once every 2 s
+ * after the task row's last update, so a step reported right after the task
+ * starts would never reach a client that polls. Astrolabe's options-aware
  * provider reports the tool's label as intermediate output when the call
  * starts and returns, and the Assistant shows each streamed source as a chip
  * under the pending message. So the chip appears first, then the answer.

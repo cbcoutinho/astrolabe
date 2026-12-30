@@ -14,15 +14,26 @@ use OCP\TaskProcessing\ISynchronousProvider;
 
 /**
  * A deterministic `core:text2text:chatwithtools` model. On the first call of
- * an agent turn it asks for one offered read tool (with no arguments); on the
- * call that carries the tool's results it waits {@see self::STEP_WAIT_SECONDS}
- * seconds, so that a client polling every 2 s sees the tool step, and answers
- * with a fixed sentence. The multimodal subclass also names each attachment it
+ * an agent turn it waits {@see self::TOOL_WAIT_SECONDS} seconds and asks for
+ * one offered read tool (with no arguments); on the call that carries the
+ * tool's results it waits {@see self::STEP_WAIT_SECONDS} seconds, so that a
+ * client polling every 2 s sees the tool step, and answers with a fixed
+ * sentence. The multimodal subclass also names each attachment it
  * was given, with its MIME type.
  */
 class FakeChatProvider implements ISynchronousProvider {
 	/** How long the answering call waits, so the tool step stays on screen. */
 	public const STEP_WAIT_SECONDS = 5;
+
+	/**
+	 * How long the tool-asking call waits. Nextcloud stores a task's
+	 * intermediate output at most once every 2 s after the task row's last
+	 * update, and the agent task's row is updated when it starts running. A
+	 * step reported sooner is pushed but never stored, so a client that polls
+	 * (no notify_push) would not see it. Waiting here puts the step's first
+	 * report past that window.
+	 */
+	public const TOOL_WAIT_SECONDS = 3;
 
 	/** What Astrolabe's agent loop writes before the tool results it folds into the prompt. */
 	private const TOOL_RESULTS_MARKER = 'Your tools returned the following';
@@ -82,6 +93,7 @@ class FakeChatProvider implements ISynchronousProvider {
 		} else {
 			$tool = self::readTool($input['tools'] ?? null);
 			if ($tool !== null) {
+				sleep(self::TOOL_WAIT_SECONDS);
 				return ['output' => '', 'tool_calls' => json_encode([['id' => 'fake-1', 'name' => $tool, 'args' => new \stdClass()]])];
 			}
 		}
