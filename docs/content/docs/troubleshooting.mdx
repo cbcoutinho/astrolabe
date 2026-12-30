@@ -102,6 +102,34 @@ request. Without those two settings it mints a token claiming to come from
 cover this. See [Nextcloud must know its own
 URL](/using/assistant#nextcloud-must-know-its-own-url).
 
+## Nextcloud throttles Astrolabe (brute-force allowlist)
+
+Logins through Astrolabe become slow or are refused for **all** users of a
+tenant at once, Nextcloud answers with `429 Too Many Requests`, or the portal
+shows a notice that Astrolabe Cloud's address is not on your Nextcloud's
+brute-force allowlist.
+
+- **Cause:** Nextcloud's brute-force protection counts failed logins per client
+  address. Every request from Astrolabe Cloud comes from one address, so a few
+  failed logins by some users make Nextcloud throttle or block that address —
+  and with it every user of the tenant.
+- **Fix:** add Astrolabe Cloud's address to Nextcloud's brute-force allow list.
+  Your tenant page in the portal shows the address to add. Either open
+  **Settings → Administration → Security** and add `<address>/32` under
+  **Brute-force allow list** (Nextcloud 31: **Brute-force IP whitelist**), or
+  use `occ` with a free `whitelist_<n>`:
+
+  ```bash
+  occ config:list bruteForce
+  occ config:app:set bruteForce whitelist_<n> --value=<address>/32
+  ```
+
+  The full steps are in [setup step 06](/getting-started/setup). Adding the
+  address does no harm when brute-force protection is switched off.
+
+Astrolabe Cloud checks the allowlist repeatedly, so the portal notice clears
+within the check interval (15 minutes by default) after the fix.
+
 ## Tag changes aren't picked up
 
 Tag changes trigger reindexing through a webhook. If a change was missed, retag
