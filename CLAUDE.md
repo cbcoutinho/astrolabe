@@ -262,6 +262,9 @@ remove it a version later — not a merge-order note.
 - PRs are squash-merged: the **PR title** becomes the commit and the changelog
   entry, so give it the type with the largest effect in the PR (`feat` over
   `fix` over `test`). A `BREAKING CHANGE:` footer counts from any commit in it.
+- A PR that only touches folders outside the app package (`exclude-paths` in
+  `release-please-config.json`, such as `tests/` and `website/`) starts no release,
+  whatever its title.
 - Psalm baseline (`psalm-baseline.xml`) must not regress; run `composer run psalm`.
 - The Pact broker is homelab Tailscale-only — contract tests are env-gated and
   skip cleanly off the tailnet.
