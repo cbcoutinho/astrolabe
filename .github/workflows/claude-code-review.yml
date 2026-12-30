@@ -16,7 +16,10 @@ jobs:
     # hands it to an agent holding CLAUDE_CODE_OAUTH_TOKEN, so contributor PRs
     # are reviewed by a human instead. Fork runs get no OIDC token either, so
     # they would only leave a failing check. Mirrors nextcloud-mcp-server.
-    if: github.event.pull_request.head.repo.full_name == github.repository
+    # Release PRs (release-please) change only versions and the changelog.
+    if: >-
+      github.event.pull_request.head.repo.full_name == github.repository
+      && !startsWith(github.head_ref, 'release-please--')
 
     runs-on: ubuntu-latest
     permissions:

@@ -56,18 +56,6 @@
   "customManagers": [
     {
       "customType": "regex",
-      "description": "commitizen pinned in the bump-version workflow (pre-commit's own rev is managed by the pre-commit manager)",
-      "managerFilePatterns": [
-        "/^\\.github/workflows/bump-version\\.ya?ml$/"
-      ],
-      "matchStrings": [
-        "commitizen==(?<currentValue>[0-9][^\\s\"']*)"
-      ],
-      "depNameTemplate": "commitizen",
-      "datasourceTemplate": "pypi"
-    },
-    {
-      "customType": "regex",
       "description": "Unified pact CLI version + installer SHA256 pinned in .github/scripts/install-pact-cli.sh — github-release-attachments bumps the digest alongside the version",
       "managerFilePatterns": [
         "/^\\.github/scripts/install-pact-cli\\.sh$/"

@@ -5,21 +5,15 @@ name: Pact record deployment
 # candidate against whatever is currently in `production`, and this workflow
 # tells the broker what `production` now contains.
 #
-# Trigger: called by bump-version.yml after the release job publishes. It
-# deliberately does NOT trigger on `push: tags: v*`: that would fire before the
-# publish succeeded and record the bump commit's SHA. (It was originally wired
-# that way while tags were pushed with GITHUB_TOKEN, which triggers nothing, so
-# `production` stayed empty for every release after the hand-pushed v0.39.2.)
+# Trigger: called by release-please.yml after the release job publishes.
 #
-# Version identity: as a called workflow, ${{ github.sha }} is the caller's
-# triggering commit — the main commit that prompted the bump. That is the SHA
-# pact.yml published consumer pacts and provider verification results under.
-# Record that SHA, not the "bump: version ..." commit or the tag string: the
-# bump commit's pact.yml run races this job, so the broker may not have its
-# pacts yet, and the tag string has none at all.
+# Version identity: the release tag's first parent, the main commit the release
+# PR was merged onto. pact.yml published consumer pacts and provider
+# verification results under that SHA when it landed. The release commit's own
+# pact.yml run races this job, and the tag string has no pacts at all.
 #
-# workflow_dispatch exists for a one-off bootstrap or repair: pass the main
-# commit that preceded the release's bump commit (the bump commit's parent).
+# workflow_dispatch exists for a one-off bootstrap or repair: pass the release
+# tag, or the release commit's SHA.
 #
 # The broker is only reachable over Tailscale. The job runs only in the
 # canonical repo, and fails there if the broker secrets are missing: a green
@@ -31,10 +25,15 @@ name: Pact record deployment
 
 on:
   workflow_call:
+    inputs:
+      version:
+        description: "Release tag; its first parent is recorded as deployed"
+        required: true
+        type: string
   workflow_dispatch:
     inputs:
       version:
-        description: "Commit SHA to record as deployed (the bump commit's parent)"
+        description: "Release tag; its first parent is recorded as deployed"
         required: true
         type: string
 
@@ -43,7 +42,7 @@ on:
 # group and replaces it, so a shared group would silently drop a middle
 # release's recording.) Never cancel one in flight.
 concurrency:
-  group: pact-record-deployment-${{ inputs.version || github.sha }}
+  group: pact-record-deployment-${{ inputs.version }}
   cancel-in-progress: false
 
 env:
@@ -63,9 +62,12 @@ jobs:
       contents: read
     timeout-minutes: 5
     steps:
-      # Needed for .github/scripts/install-pact-cli.sh.
+      # Needed for .github/scripts/install-pact-cli.sh, and for the tag's parent.
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ inputs.version }}
+          fetch-depth: 2
 
       - name: Join tailnet
         uses: tailscale/github-action@064b10558093f38325e838ddea35486bdc6b1d5c # v4.4.0
@@ -78,14 +80,11 @@ jobs:
         run: .github/scripts/install-pact-cli.sh
 
       - name: Record deployment to production
-        env:
-          # Dispatch input when bootstrapping, otherwise the caller's SHA.
-          VERSION: ${{ inputs.version || github.sha }}
         run: |
           pact broker record-deployment \
             --broker-base-url "$PACT_BROKER" \
             --broker-username "$PACT_USERNAME" \
             --broker-password "$PACT_PASSWORD" \
             --pacticipant astrolabe \
-            --version "$VERSION" \
+            --version "$(git rev-parse HEAD^1)" \
             --environment production

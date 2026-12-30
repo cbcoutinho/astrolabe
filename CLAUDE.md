@@ -212,9 +212,10 @@ For the e2e stack in `tests/e2e/docker-compose.yml`:
 `.github/workflows/`: `ci.yml` (build + lint + psalm + phpunit unit, matrix PHP
 8.2/8.3), `e2e.yml` (Playwright against docker-compose), `pact.yml` (consumer
 publish + provider verify + shadow `can-i-deploy`),
-`pact-record-deployment.yml` (records prod deploys on `v*` tags),
+`pact-record-deployment.yml` (records prod deploys after a release),
 `landing-pages.yml` (website → GitHub Pages), `docs.yml` (docs typecheck/build),
-`release.yml` + `bump-version.yml` (Commitizen).
+`release-please.yml` (keeps the release PR open; merging it tags and calls
+`release.yml`).
 
 ## Breaking changes: gate on versions, never on merge order
 
@@ -232,11 +233,11 @@ other. A version recorded against the change stays true forever.
 ### What is required
 
 1. **A `BREAKING CHANGE:` footer on the commit that lands it**, naming what
-   changed. Commitizen is configured with `major_version_zero = true` and
-   `update_changelog_on_bump = true` (`.cz.toml`), so that footer bumps the
-   **minor** version and writes the entry into the changelog keyed to the
-   released version — and `version_files` propagates it to `appinfo/info.xml`
-   and `package.json`. That changelog entry is the contract.
+   changed. release-please is configured with `bump-minor-pre-major`
+   (`release-please-config.json`), so that footer bumps the **minor** version
+   and writes the entry into the changelog keyed to the released version, and
+   the release PR updates `appinfo/info.xml` and `package.json` with it. That
+   changelog entry is the contract.
 2. **State the version in the PR description** — "stops calling X as of 0.38.0" —
    rather than naming another PR to merge first. Cross-repo PRs may link each
    other for context; they must not claim an ordering requirement.
@@ -256,7 +257,8 @@ remove it a version later — not a merge-order note.
 
 ## Conventions
 
-- PHP 8.2+, Nextcloud 33+; commits follow **Commitizen** (`.cz.toml`).
+- PHP 8.2+, Nextcloud 33+; commits follow **Conventional Commits**, which
+  drive the release PR (`release-please-config.json`).
 - Psalm baseline (`psalm-baseline.xml`) must not regress; run `composer run psalm`.
 - The Pact broker is homelab Tailscale-only — contract tests are env-gated and
   skip cleanly off the tailnet.
