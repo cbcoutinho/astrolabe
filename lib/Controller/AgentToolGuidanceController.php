@@ -51,13 +51,13 @@ final class AgentToolGuidanceController extends Controller {
 	 * resets to the built-in guidance.
 	 */
 	public function save(string $value = ''): JSONResponse {
+		$value = trim($value);
 		if (mb_strlen($value) > AgentLoop::MAX_GUIDANCE_CHARS) {
 			return new JSONResponse(
 				['error' => sprintf('Tool guidance can be at most %d characters long.', AgentLoop::MAX_GUIDANCE_CHARS)],
 				Http::STATUS_BAD_REQUEST,
 			);
 		}
-		$value = trim($value);
 		if ($value === '' || $value === trim(AgentLoop::BUILT_IN_GUIDANCE)) {
 			$this->appConfig->deleteKey(Application::APP_ID, AdminSettings::SETTING_AGENT_TOOL_GUIDANCE);
 			$this->appConfig->deleteKey(Application::APP_ID, AdminSettings::SETTING_AGENT_TOOL_GUIDANCE_BASE);

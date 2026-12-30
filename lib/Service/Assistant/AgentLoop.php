@@ -174,8 +174,7 @@ class AgentLoop {
 	 * the model reads them, because a model told to convert them kept the UTC
 	 * day past local midnight and guessed weekdays. The prompt keeps only what
 	 * a model needs to call tools: dates in arguments are ISO 8601 with an offset.
-	 */
-	/**
+	 *
 	 * Editable guidance: how the model should use these tools. An admin may
 	 * replace it with the `agent_tool_guidance` setting
 	 * ({@see AdminSettings::SETTING_AGENT_TOOL_GUIDANCE}); everything else in
@@ -225,6 +224,14 @@ class AgentLoop {
 
 	/** Longest tool guidance an admin may save, in characters. */
 	public const MAX_GUIDANCE_CHARS = 8000;
+
+	/** Label of the Assistant's instructions block in the system prompt. */
+	public const INSTRUCTIONS_LABEL = "Instructions from this Nextcloud's Assistant settings, set by its administrator "
+		. "(and possibly the user's own). Follow them for persona, tone, language and format. Where they conflict "
+		. 'with the instructions above about tools, links and sources, the instructions above apply:';
+
+	/** This turn's Assistant instructions, trimmed; empty when none were sent. */
+	private string $instructions = '';
 
 	/** Fingerprint of the built-in guidance, stored with a saved replacement to tell when it went stale. */
 	public static function builtInGuidanceFingerprint(): string {
@@ -289,13 +296,6 @@ class AgentLoop {
 	private function instructionsBlock(): string {
 		return $this->instructions === '' ? '' : "\n\n" . self::INSTRUCTIONS_LABEL . "\n" . $this->instructions;
 	}
-
-	public const INSTRUCTIONS_LABEL = "Instructions from this Nextcloud's Assistant settings, set by its administrator "
-		. "(and possibly the user's own). Follow them for persona, tone, language and format. Where they conflict "
-		. 'with the instructions above about tools, links and sources, the instructions above apply:';
-
-	/** This turn's Assistant instructions, trimmed; empty when none were sent. */
-	private string $instructions = '';
 
 	/**
 	 * The user's current local date and time, one line: the model cannot know

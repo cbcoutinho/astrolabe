@@ -95,6 +95,13 @@ final class AgentToolGuidanceControllerTest extends TestCase {
 		$this->assertSame($value, $this->stored[AdminSettings::SETTING_AGENT_TOOL_GUIDANCE]);
 	}
 
+	public function testTheLimitAppliesToTheTrimmedValue(): void {
+		$value = str_repeat('é', AgentLoop::MAX_GUIDANCE_CHARS);
+
+		$this->assertSame(Http::STATUS_OK, $this->controller()->save("  \n" . $value . "\n  ")->getStatus());
+		$this->assertSame($value, $this->stored[AdminSettings::SETTING_AGENT_TOOL_GUIDANCE]);
+	}
+
 	public function testGetReportsStaleWhenTheStoredFingerprintDiffers(): void {
 		$this->seed();
 		$this->assertFalse($this->controller()->get()->getData()['stale']);
@@ -120,7 +127,9 @@ final class AgentToolGuidanceControllerTest extends TestCase {
 			$attributes = (new \ReflectionMethod(AgentToolGuidanceController::class, $method))->getAttributes(NoAdminRequired::class);
 			$this->assertSame([], $attributes, $method);
 		}
-		$routes = require __DIR__ . '/../../../appinfo/routes.php';
+		// require_once returns the array only on the first load; nothing else in the unit tier loads routes.php.
+		$routes = require_once __DIR__ . '/../../../appinfo/routes.php';
+		$this->assertIsArray($routes);
 		$found = array_values(array_filter(
 			$routes['routes'],
 			static fn (array $r): bool => str_starts_with($r['name'], 'agent_tool_guidance#'),
