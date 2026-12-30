@@ -57,6 +57,8 @@ final class AgentLoopTest extends TestCase {
 	private int $now = 1805117400;
 	private int $maxIterations = 8;
 	private int $timeout = 120;
+	/** What app config holds for agent_scopes; null means nothing is saved. */
+	private ?string $savedScopes = null;
 
 	protected function setUp(): void {
 		parent::setUp();
@@ -76,7 +78,12 @@ final class AgentLoopTest extends TestCase {
 	 * is ever configured.
 	 */
 	private function loop(?LoggerInterface $logger = null, ?RedactionProposals $proposals = null): AgentLoop {
-		$this->appConfig->method('getValueString')->willReturn(AdminSettings::DEFAULT_AGENT_SCOPES);
+		$savedScopes = $this->savedScopes;
+		$this->appConfig->method('getValueString')->willReturnCallback(
+			static fn (string $app, string $key, string $default = ''): string => $key === AdminSettings::SETTING_AGENT_SCOPES && $savedScopes !== null
+				? $savedScopes
+				: $default,
+		);
 		$maxIterations = $this->maxIterations;
 		$timeout = $this->timeout;
 		$this->appConfig->method('getValueInt')->willReturnCallback(
@@ -231,6 +238,33 @@ final class AgentLoopTest extends TestCase {
 		$this->assertSame('Paris.', $result['output']);
 		$this->assertSame([], $result['sources']);
 		$this->assertStringNotContainsString('Sources', $result['output'], 'no tools, so nothing to cite');
+	}
+
+	/**
+	 * A saved scope list is never rewritten: an admin who saved one before
+	 * collectives.read joined the default keeps exactly what they saved.
+	 */
+	public function testPassesASavedScopeListToTheMcpClientAsSaved(): void {
+		$this->savedScopes = 'semantic.read notes.read';
+		$this->withModelTurns([['output' => 'ok', 'tool_calls' => '']]);
+		$this->clientFactory = $this->createMock(McpClientFactory::class);
+		$this->clientFactory->expects($this->once())->method('connect')
+			->with('alice', 'semantic.read notes.read')
+			->willReturn($this->client);
+
+		$this->loop()->run('alice', 'Hello?', []);
+	}
+
+	/** With no saved list, the getValueString() fallback hands over the default. */
+	public function testPassesTheDefaultScopesToTheMcpClientWhenNoneAreSaved(): void {
+		$this->withModelTurns([['output' => 'ok', 'tool_calls' => '']]);
+		$this->clientFactory = $this->createMock(McpClientFactory::class);
+		$this->clientFactory->expects($this->once())->method('connect')
+			->with('alice', AdminSettings::DEFAULT_AGENT_SCOPES)
+			->willReturn($this->client);
+
+		$this->loop()->run('alice', 'Hello?', []);
+		$this->assertContains('collectives.read', explode(' ', AdminSettings::DEFAULT_AGENT_SCOPES));
 	}
 
 	/**

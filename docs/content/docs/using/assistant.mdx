@@ -122,7 +122,7 @@ same scopes the agent uses:
 ```bash
 # What alice's agent actually sees. Pass the configured scopes:
 occ astrolabe:mcp-probe alice \
-  --scopes "semantic.read files.read notes.read webdav.read calendar.read contacts.read deck.read"
+  --scopes "semantic.read files.read notes.read webdav.read calendar.read contacts.read deck.read collectives.read"
 # → connected to Nextcloud MCP 1.28.1
 #   39 tool(s) visible to alice
 
@@ -130,6 +130,10 @@ occ astrolabe:mcp-probe alice \
 occ astrolabe:mcp-probe alice --filter search --scopes "semantic.read"
 occ astrolabe:mcp-probe alice --scopes "semantic.read" \
   --call nc_semantic_search --args '{"query":"quarterly report"}'
+
+# Check that the Collectives read tools reach the agent
+occ astrolabe:mcp-probe alice --filter collectives \
+  --scopes "semantic.read files.read notes.read webdav.read calendar.read contacts.read deck.read collectives.read"
 ```
 
 <Callout title="Always pass --scopes">
@@ -241,9 +245,25 @@ Under **Administration → Astrolabe → Assistant agent**:
 | Setting | Default | What it does |
 |---|---|---|
 | **Answer Assistant chats with Astrolabe** | Off | Registers Astrolabe as the agent provider. Off means Nextcloud's own agent (or none) keeps the chat. |
-| **Permissions requested for the agent** | `semantic.read files.read notes.read webdav.read calendar.read contacts.read deck.read` | Space-separated scopes. The MCP server hides every tool these do not grant, so this is the real limit on what the agent can do. |
+| **Permissions requested for the agent** | `semantic.read files.read notes.read webdav.read calendar.read contacts.read deck.read collectives.read` | Space-separated scopes. The MCP server hides every tool these do not grant, so this is the real limit on what the agent can do. |
 | **Maximum tool rounds per message** | 8 | How many times the assistant may search before it must answer. Each round costs a model call. |
 | **Time limit per message (seconds)** | 120 | Answers with whatever it has once this elapses, and says that it stopped early. Raise it for slower models. |
+
+<Callout title="Reading Collectives">
+
+The default above applies only while no scope list is saved. If you have saved
+a list in this field, Astrolabe leaves it as it is: add `collectives.read` to
+it yourself to let the agent read Collectives.
+
+The identity provider must also allow the scope. Astrolabe requests the agent's
+token for the client whose id is in **OIDC client identifier**; if that
+client's Allowed Scopes leave `collectives.read` out, or a per-group scope
+limit in the `oidc` app does, the scope is dropped without an error and the
+Collectives tools stay hidden. See [Available scopes](/using/mcp-clients#available-scopes),
+and check with `occ astrolabe:mcp-probe <user> --filter collectives --scopes "…"`
+as in step 04.
+
+</Callout>
 
 <Callout title="Changes need your confirmation">
 

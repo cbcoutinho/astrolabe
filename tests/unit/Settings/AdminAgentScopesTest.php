@@ -14,9 +14,10 @@ use PHPUnit\Framework\TestCase;
 final class AdminAgentScopesTest extends TestCase {
 	public function testTheDefaultAgentScopesAreReadScopesOnly(): void {
 		$this->assertSame(
-			'semantic.read files.read notes.read webdav.read calendar.read contacts.read deck.read',
+			'semantic.read files.read notes.read webdav.read calendar.read contacts.read deck.read collectives.read',
 			Admin::DEFAULT_AGENT_SCOPES,
 		);
+		$this->assertContains('collectives.read', explode(' ', Admin::DEFAULT_AGENT_SCOPES));
 		foreach (explode(' ', Admin::DEFAULT_AGENT_SCOPES) as $scope) {
 			$this->assertStringEndsWith('.read', $scope);
 		}
