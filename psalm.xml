@@ -26,5 +26,7 @@
 		<file name="tests/psalm-stubs/oc-token-provider.phpstub"/>
 		<!-- Server-internal hook interface that OCP\Files\IRootFolder extends. -->
 		<file name="tests/psalm-stubs/oc-hooks-emitter.phpstub"/>
+		<!-- Nextcloud 35-only TaskProcessing types; composer builds against the min OCP. -->
+		<file name="tests/psalm-stubs/synchronous-options-aware-provider.phpstub"/>
 	</stubs>
 </psalm>

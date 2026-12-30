@@ -92,6 +92,8 @@ class AgentLoop {
 	private array $refusedTools = [];
 	/** @var array<string, array{kind: string, title: string, destructive: bool}> the offered tools */
 	private array $offered = [];
+	/** @var (callable(string, bool): void)|null this turn's step callback: the tool's readable title, then whether the call has returned */
+	private $onStep = null;
 	/** @var list<array{type: string, function: array{name: string, description: string, parameters: array<string, mixed>}}> the offered tools as the model reads them, in listing order */
 	private array $described = [];
 	/** @var array<string, string> launch tool name => its view, for the model-visible ones (ADR-044 §3) */
@@ -326,15 +328,17 @@ class AgentLoop {
 	 *
 	 * @param list<array{role: string, content: string}> $history
 	 * @param list<int> $attachments file ids already resolved in the user's folder; when set, every model call of the turn is multimodal
+	 * @param (callable(string, bool): void)|null $onStep called with the readable title of each offered tool the turn calls, once when the call starts (false) and once when it returns (true); never with its arguments or result
 	 * @return array{output: string, sources: list<string>, turns: list<array{role: string, content: string}>, pending: PendingCallShape|null}
 	 * @throws AgentException
 	 */
-	public function run(string $userId, string $prompt, array $history, string $memories = '', bool $fromViewer = false, array $attachments = []): array {
+	public function run(string $userId, string $prompt, array $history, string $memories = '', bool $fromViewer = false, array $attachments = [], ?callable $onStep = null): array {
 		// Per turn, never shared, like the collector below. The viewer chat has
 		// no Confirm card, so its connections declare no elicitation at all.
 		$gate = $fromViewer ? null : new ConfirmationGate();
 		$client = $this->open($userId, $gate);
 		$testClient = $this->connectTestServer($gate);
+		$this->onStep = $onStep;
 
 		try {
 			// Per turn, never shared: the collector is stateful and a worker
@@ -342,6 +346,7 @@ class AgentLoop {
 			// user's citations into another user's answer.
 			return $this->drive($client, $testClient, $gate, new CitationCollector($this->urlGenerator), $userId, $prompt, $history, $memories, $fromViewer, $attachments);
 		} finally {
+			$this->onStep = null;
 			$this->close($client, $testClient);
 		}
 	}
@@ -357,17 +362,20 @@ class AgentLoop {
 	 *
 	 * @param PendingCallShape $pending
 	 * @param list<array{role: string, content: string}> $history
+	 * @param (callable(string, bool): void)|null $onStep as for {@see run()}: reports the confirmed call
 	 * @return array{output: string, sources: list<string>, turns: list<array{role: string, content: string}>, pending: PendingCallShape|null}
 	 * @throws AgentException
 	 */
-	public function confirm(string $userId, array $pending, array $history, string $memories = ''): array {
+	public function confirm(string $userId, array $pending, array $history, string $memories = '', ?callable $onStep = null): array {
 		$gate = new ConfirmationGate();
 		$client = $this->open($userId, $gate);
 		$testClient = $this->connectTestServer($gate);
+		$this->onStep = $onStep;
 
 		try {
 			return $this->repeat($client, $testClient, $gate, new CitationCollector($this->urlGenerator), $userId, $pending, $history, $memories);
 		} finally {
+			$this->onStep = null;
 			$this->close($client, $testClient);
 		}
 	}
@@ -522,11 +530,13 @@ class AgentLoop {
 			// until it hit the iteration cap.
 			foreach ($calls as $call) {
 				$gate?->begin(($this->offered[$call['name']]['kind'] ?? null) === self::KIND_CONFIRMABLE);
+				$this->step($call['name'], false);
 				$observations[] = [
 					'round' => $iteration,
 					'call' => $this->callLabel($call),
 					'result' => $this->invoke($this->clientFor($client, $testClient, $call['name']), $call, $citations, $userId),
 				];
+				$this->step($call['name'], true);
 				// A question ends the turn here: none of this round's remaining
 				// calls run, and the model is not asked again.
 				$stop = $this->stopForQuestion($gate, $call, $citations, $prompt);
@@ -582,6 +592,19 @@ class AgentLoop {
 		return $result;
 	}
 
+	/**
+	 * Tell the turn's step callback about a call, by the tool's readable title
+	 * only. A tool that was not offered (unlisted, app-only or refused) is not
+	 * a step: invoke() does not run it.
+	 */
+	private function step(string $tool, bool $done): void {
+		if ($this->onStep === null || !isset($this->offered[$tool])
+			|| isset($this->appOnlyTools[$tool]) || isset($this->refusedTools[$tool])) {
+			return;
+		}
+		($this->onStep)($this->offered[$tool]['title'], $done);
+	}
+
 	/** What the user reads above the Confirm card: the server's question, quoted. */
 	public static function confirmationText(string $title, string $message): string {
 		$quoted = implode("\n", array_map(
@@ -627,7 +650,9 @@ class AgentLoop {
 
 		$call = ['id' => 'confirmed', 'name' => $pending['tool'], 'arguments' => $pending['arguments']];
 		$gate->begin(true, $pending['digest']);
+		$this->step($call['name'], false);
 		$result = $this->invoke($this->clientFor($client, $testClient, $call['name']), $call, $citations, $userId);
+		$this->step($call['name'], true);
 		$stop = $this->stopForQuestion($gate, $call, $citations, $prompt);
 		if ($stop !== null) {
 			return $stop;

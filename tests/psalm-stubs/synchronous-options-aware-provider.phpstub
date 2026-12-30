@@ -1,0 +1,17 @@
+<?php
+
+// Nextcloud 35 (v35.0.4) OCP types, for psalm against the min OCP. Signatures only.
+
+namespace OCP\TaskProcessing;
+
+interface ISynchronousOptionsAwareProvider extends ISynchronousProvider {
+	/** @return array<string, mixed> */
+	public function process(?string $userId, array $input, callable $reportProgress, SynchronousProviderOptions $options = new SynchronousProviderOptions()): array;
+}
+
+class SynchronousProviderOptions {
+	public function __construct(bool $includeWatermarks = false, bool $preferStreaming = false, ?callable $reportIntermediateOutput = null) {}
+	public function getIncludeWatermarks(): bool {}
+	public function getPreferStreaming(): bool {}
+	public function getReportIntermediateOutput(): callable {}
+}
