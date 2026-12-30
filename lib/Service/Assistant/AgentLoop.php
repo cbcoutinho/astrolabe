@@ -208,7 +208,10 @@ class AgentLoop {
 		Name the documents you use by their title only. Do not write links to them,
 		and do not add your own list of sources at the end: a verified, clickable
 		link for every document you used is attached to your answer automatically,
-		and a link you compose yourself will not work.
+		and a link you compose yourself will not work. When a tool result gives an
+		item a link_ref such as "L3" and you name that item, write its marker
+		[[L3]] right after the item's name, on the same line: it is replaced with
+		a link to that item.
 
 		This Nextcloud is at %s. When a document you quote shows an example with a
 		placeholder address — "your-nextcloud-domain.com", "cloud.example.com" and
@@ -290,8 +293,9 @@ class AgentLoop {
 	 * The Assistant's instructions (`user_instructions`), labelled, after
 	 * everything Astrolabe states: they set persona, tone, language and format,
 	 * and never take precedence over what the prompt says about tools, links
-	 * and sources. Only ever text in the system prompt: nothing the code
-	 * enforces reads them.
+	 * and sources. Only ever text in the system prompt; the code reads them
+	 * only to keep links to addresses they name
+	 * ({@see CitationCollector::keepKnownLinks()}).
 	 */
 	private function instructionsBlock(): string {
 		return $this->instructions === '' ? '' : "\n\n" . self::INSTRUCTIONS_LABEL . "\n" . $this->instructions;
@@ -412,7 +416,9 @@ class AgentLoop {
 			// Per turn, never shared: the collector is stateful and a worker
 			// process serves many tasks, so a reused instance would carry one
 			// user's citations into another user's answer.
-			return $this->drive($client, $testClient, $gate, new CitationCollector($this->urlGenerator), $userId, $prompt, $history, $memories, $fromViewer, $attachments);
+			$citations = new CitationCollector($this->urlGenerator);
+			$citations->conversation($prompt, $history, [$this->instructions, $this->guidance()]);
+			return $this->drive($client, $testClient, $gate, $citations, $userId, $prompt, $history, $memories, $fromViewer, $attachments);
 		} finally {
 			$this->onStep = null;
 			$this->instructions = '';
@@ -445,7 +451,9 @@ class AgentLoop {
 		$this->rerankAvailable = null;
 
 		try {
-			return $this->repeat($client, $testClient, $gate, new CitationCollector($this->urlGenerator), $userId, $pending, $history, $memories);
+			$citations = new CitationCollector($this->urlGenerator);
+			$citations->conversation('', $history, [$this->instructions, $this->guidance()]);
+			return $this->repeat($client, $testClient, $gate, $citations, $userId, $pending, $history, $memories);
 		} finally {
 			$this->onStep = null;
 			$this->instructions = '';
@@ -695,6 +703,7 @@ class AgentLoop {
 	 * @return array{output: string, sources: list<string>, turns: list<array{role: string, content: string}>, pending: null}
 	 */
 	private static function fixed(string $output, string $prompt, CitationCollector $citations, ?string $stored = null): array {
+		$output = $citations->renderMarkers($output);
 		$citations->forAnswer($output);
 		return [
 			'output' => $output,
@@ -768,7 +777,10 @@ class AgentLoop {
 		// Astrolabe appends the citations rather than relying on the model to name
 		// its sources: prose citations read the same whether the document was
 		// consulted or invented, and only these are traceable to a tool result.
-		$output = self::stripViewerLinks($output);
+		// Markers first, so the links they become count as known addresses;
+		// then any other link the model wrote keeps its address only when it
+		// was handed that address this turn or in this chat.
+		$output = $citations->keepKnownLinks(self::stripViewerLinks($citations->renderMarkers($output)));
 		// The list names what the answer names (or, failing that, the best rows).
 		$citations->forAnswer($output);
 		$output .= $citations->markdown();
@@ -1061,16 +1073,17 @@ class AgentLoop {
 			}
 		}
 		$text = trim(implode("\n", $parts));
-		// Before shortening, so the size limit counts the longer local values.
+		// Times and link refs in one decode, before shortening, so the size
+		// limit counts the longer local values and the refs.
 		if (!$result->isError) {
-			$text = ToolResultTimes::localize($text, $this->userTimeZone($userId));
+			$text = $citations->prepare($text, $this->userTimeZone($userId));
 		}
 
 		// Harvest after shortening, from the rows the model is given: a row cut
 		// off here was never read, so citing it would credit a source the
 		// answer could not have used.
 		[$text, $citable] = self::shorten($text);
-		$citations->collect($call['name'], $citable);
+		$citations->collect($call['name'], $citable, $text);
 		$view = $this->launchViews[$call['name']] ?? null;
 		if (($call['name'] === 'open_document' || $view !== null) && !$result->isError) {
 			// The proposed strings are the sensitive text itself: keep them
@@ -1158,8 +1171,9 @@ class AgentLoop {
 	/**
 	 * Fit a tool result into MAX_TOOL_RESULT_CHARS.
 	 *
-	 * A JSON object with a `results` or `sources` list is shortened by whole
-	 * rows: its other fields stay, the longest leading run of rows that fits is
+	 * A JSON object with a `results` or `sources` list, or else the top-level
+	 * list of objects taking the most bytes (a `cards` or `files` listing, say),
+	 * is shortened by whole rows: its other fields stay, the longest leading run of rows that fits is
 	 * kept, and a note says how many were left out, so the model still reads
 	 * valid JSON. When even the first row does not fit alone, that row is kept
 	 * and the text is byte-cut. Anything else is byte-cut.
@@ -1176,7 +1190,7 @@ class AgentLoop {
 		$decoded = json_decode($text, true);
 		$key = null;
 		if (is_array($decoded) && !array_is_list($decoded)) {
-			$key = is_array($decoded['results'] ?? null) ? 'results' : (is_array($decoded['sources'] ?? null) ? 'sources' : null);
+			$key = is_array($decoded['results'] ?? null) ? 'results' : (is_array($decoded['sources'] ?? null) ? 'sources' : self::largestRowList($decoded));
 		}
 		if ($key === null || !is_array($decoded) || $decoded[$key] === []) {
 			return [self::byteCut($text, $limit), ''];
@@ -1213,6 +1227,30 @@ class AgentLoop {
 
 		$first = $encode(1);
 		return [self::byteCut($first, $limit), $first];
+	}
+
+	/**
+	 * The top-level key whose value is a list of objects taking the most
+	 * bytes, or null when there is none.
+	 *
+	 * @param array<array-key, mixed> $decoded
+	 */
+	private static function largestRowList(array $decoded): ?string {
+		$best = null;
+		$size = 0;
+		/** @var mixed $value */
+		foreach ($decoded as $key => $value) {
+			if (!is_array($value) || $value === [] || !array_is_list($value)
+				|| array_filter($value, static fn (mixed $row): bool => !is_array($row)) !== []) {
+				continue;
+			}
+			$length = strlen((string)json_encode($value, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE | JSON_INVALID_UTF8_SUBSTITUTE));
+			if ($length > $size) {
+				$best = (string)$key;
+				$size = $length;
+			}
+		}
+		return $best;
 	}
 
 	private static function byteCut(string $text, int $limit): string {

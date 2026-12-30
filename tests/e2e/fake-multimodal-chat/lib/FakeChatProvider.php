@@ -24,6 +24,12 @@ use OCP\TaskProcessing\ISynchronousProvider;
  * A question containing "Search for: <words>." asks for nc_semantic_search
  * with those words as its query instead, when that tool is offered, so a
  * spec can get an answer whose Sources list cites a document it indexed.
+ *
+ * A question containing "List due cards." asks for deck_get_cards_by_due_date
+ * when it is offered, and the answer to it lists one line per returned row:
+ * its title and its `[[L<n>]]` marker. When no row carries a link_ref (a
+ * server whose rows have no doc_type), the answer says "Fake model: no link
+ * refs." instead.
  */
 class FakeChatProvider implements ISynchronousProvider {
 	/** How long the answering call waits, so the tool step stays on screen. */
@@ -46,6 +52,11 @@ class FakeChatProvider implements ISynchronousProvider {
 	private const SEARCH_PATTERN = '/Search for: ([A-Za-z0-9 ]+)\./';
 
 	private const SEARCH_TOOL = 'nc_semantic_search';
+
+	/** The phrase that asks for the due-date listing. */
+	private const DUE_PHRASE = 'List due cards.';
+
+	private const DUE_TOOL = 'deck_get_cards_by_due_date';
 
 	public function getId(): string {
 		return 'astrolabe_e2e_fake_chat';
@@ -99,8 +110,15 @@ class FakeChatProvider implements ISynchronousProvider {
 		$prompt = is_string($input['input'] ?? null) ? $input['input'] : '';
 		if (str_contains($prompt, self::TOOL_RESULTS_MARKER)) {
 			sleep(self::STEP_WAIT_SECONDS);
+			if (str_contains($prompt, self::DUE_PHRASE)) {
+				return ['output' => self::dueAnswer($prompt), 'tool_calls' => ''];
+			}
 		} else {
 			$names = self::toolNames($input['tools'] ?? null);
+			if (in_array(self::DUE_TOOL, $names, true) && str_contains($prompt, self::DUE_PHRASE)) {
+				sleep(self::TOOL_WAIT_SECONDS);
+				return ['output' => '', 'tool_calls' => json_encode([['id' => 'fake-1', 'name' => self::DUE_TOOL, 'args' => new \stdClass()]])];
+			}
 			if (in_array(self::SEARCH_TOOL, $names, true)
 				&& preg_match_all(self::SEARCH_PATTERN, $prompt, $m) > 0) {
 				sleep(self::TOOL_WAIT_SECONDS);
@@ -126,6 +144,19 @@ class FakeChatProvider implements ISynchronousProvider {
 			: 'Fake model saw: ' . implode(', ', $files) . '.';
 
 		return ['output' => $output, 'tool_calls' => ''];
+	}
+
+	/** One line per row that carries a link_ref: its title, then its marker. */
+	private static function dueAnswer(string $prompt): string {
+		if (preg_match_all('/"link_ref":"(L\d+)"[^{}]*?"title":"((?:[^"\\\\]|\\\\.)*)"/', $prompt, $m, PREG_SET_ORDER) === 0) {
+			return 'Fake model: no link refs.';
+		}
+		$lines = [];
+		foreach ($m as $row) {
+			$title = json_decode('"' . $row[2] . '"');
+			$lines[] = '- ' . (is_string($title) ? $title : $row[2]) . ' [[' . $row[1] . ']]';
+		}
+		return "Fake model: due cards.\n\n" . implode("\n", $lines);
 	}
 
 	/**

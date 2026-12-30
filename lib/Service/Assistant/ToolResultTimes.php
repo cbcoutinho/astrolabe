@@ -25,8 +25,9 @@ final class ToolResultTimes {
 	private const UTC_TIME = '/^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})(?::(\d{2})(\.\d+)?)?Z$/';
 
 	/** The flags {@see AgentLoop::shorten()} re-encodes with. */
-	private const JSON_FLAGS = JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE | JSON_INVALID_UTF8_SUBSTITUTE;
+	public const JSON_FLAGS = JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE | JSON_INVALID_UTF8_SUBSTITUTE;
 
+	/** @psalm-api the one-step form of {@see localizeTree()}, for a result with nothing else to rewrite */
 	public static function localize(string $text, \DateTimeZone $zone): string {
 		// Cheap exit: no `Z"` means no candidate value.
 		if (!str_contains($text, 'Z"')) {
@@ -40,7 +41,7 @@ final class ToolResultTimes {
 		}
 
 		$changed = false;
-		$converted = self::walk($decoded, $zone, $changed);
+		$converted = self::localizeTree($decoded, $zone, $changed);
 		if (!$changed) {
 			return $text;
 		}
@@ -77,6 +78,17 @@ final class ToolResultTimes {
 			$fraction,
 			$local->format('P'),
 		);
+	}
+
+	/**
+	 * The same conversion on an already decoded tree (objects as `stdClass`),
+	 * so a caller that rewrites other parts of the result decodes it once.
+	 * Sets `$changed` when a value was converted.
+	 *
+	 * @return scalar|null|array<array-key, mixed>|\stdClass
+	 */
+	public static function localizeTree(mixed $value, \DateTimeZone $zone, bool &$changed): mixed {
+		return self::walk($value, $zone, $changed);
 	}
 
 	/** @return scalar|null|array<array-key, mixed>|\stdClass */

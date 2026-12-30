@@ -675,6 +675,7 @@ final class AgentLoopTest extends TestCase {
 		$systemPrompt = (string)($tasks())[0]->getInput()['system_prompt'];
 		$this->assertStringContainsString('Do not write links', $systemPrompt);
 		$this->assertStringContainsString('do not add your own list of sources', $systemPrompt);
+		$this->assertStringContainsString("[[L3]] right after the item's name", $systemPrompt);
 	}
 
 	/**
@@ -896,6 +897,7 @@ final class AgentLoopTest extends TestCase {
 		$this->assertStringContainsString('This Nextcloud is at https://cloud.example', $custom);
 		$this->assertStringContainsString('The tools are read-only', $custom);
 		$this->assertStringContainsString('Do not write links', $custom);
+		$this->assertStringContainsString("[[L3]] right after the item's name", $custom, 'the marker rule is code-owned');
 		$this->assertStringContainsString('To change proposed redactions', $custom);
 		$this->assertStringContainsString('Now: 2027-03-15', $custom);
 
@@ -1119,6 +1121,67 @@ final class AgentLoopTest extends TestCase {
 		]], JSON_THROW_ON_ERROR));
 		$this->assertStringContainsString('(truncated;', $text);
 		$this->assertCount(1, json_decode($citable, true, 512, JSON_THROW_ON_ERROR)['results']);
+	}
+
+	/** A due-date list answered with markers gets one link per line, and no Sources list repeating them. */
+	public function testMarkersInTheAnswerBecomeLinksToEachCard(): void {
+		$this->withTools(['deck_get_cards_by_due_date']);
+		$tasks = $this->withModelTurns([
+			['output' => '', 'tool_calls' => json_encode([['name' => 'deck_get_cards_by_due_date', 'args' => ['query' => 'x']]])],
+			['output' => "- Pay rent [[L1]]\n- Pay rent [[L2]]\n- Made up [[L7]]", 'tool_calls' => ''],
+		]);
+		$this->withToolResult(json_encode(['cards' => [
+			['id' => 1, 'title' => 'Pay rent', 'doc_type' => 'deck_card', 'url' => 'https://cloud.example/apps/deck/card/1'],
+			['id' => 2, 'title' => 'Pay rent', 'doc_type' => 'deck_card', 'url' => 'https://cloud.example/apps/deck/card/2'],
+		]], JSON_THROW_ON_ERROR));
+
+		$result = $this->loop()->run('alice', 'What is due?', []);
+
+		$this->assertSame(
+			"- [Pay rent](https://cloud.example/apps/deck/card/1)\n- [Pay rent](https://cloud.example/apps/deck/card/2)\n- Made up",
+			$result['output'],
+		);
+		$second = (string)($tasks())[1]->getInput()['input'];
+		$this->assertStringContainsString('{"link_ref":"L1","id":1', $second);
+		$this->assertStringNotContainsString('apps/deck/card/1', $second, 'the model reads the ref, not the address');
+	}
+
+	/** Rows as servers before doc_type return them: no ref, no link, no error, the tool logged as uncitable. */
+	public function testRowsWithoutADocTypeGetNoLinksAndTheToolIsLoggedUncitable(): void {
+		$this->withTools(['nc_webdav_find_by_type']);
+		$this->withModelTurns([
+			['output' => '', 'tool_calls' => json_encode([['name' => 'nc_webdav_find_by_type', 'args' => ['query' => 'pdf']]])],
+			['output' => '- a.pdf [[L1]]', 'tool_calls' => ''],
+		]);
+		$this->withToolResult(json_encode(['results' => [['file_id' => 3, 'name' => 'a.pdf', 'url' => 'https://cloud.example/f/3']]], JSON_THROW_ON_ERROR));
+		$lines = [];
+
+		$result = $this->loop($this->recordingLogger($lines))->run('alice', 'q', []);
+
+		$this->assertSame('- a.pdf', $result['output']);
+		$logged = array_values(array_filter($lines, static fn (array $l): bool => str_contains($l['message'], 'could not be cited')));
+		$this->assertSame(['nc_webdav_find_by_type'], $logged[0]['context']['tools']);
+	}
+
+	/** A turn without tool calls keeps a link the chat already held. */
+	public function testALinkFromEarlierInTheChatSurvivesATurnWithoutTools(): void {
+		$this->withModelTurns([['output' => 'Again: [Pay rent](https://cloud.example/apps/deck/card/1) and [x](https://made-up.example/)', 'tool_calls' => '']]);
+
+		$result = $this->loop()->run('alice', 'that link again?', [
+			['role' => 'assistant', 'content' => '- [Pay rent](https://cloud.example/apps/deck/card/1)'],
+		]);
+
+		$this->assertSame('Again: [Pay rent](https://cloud.example/apps/deck/card/1) and x', $result['output']);
+	}
+
+	/** Addresses in the Assistant's instructions and the saved tool guidance are known; others are not. */
+	public function testAddressesInTheInstructionsAndGuidanceStayLinks(): void {
+		$this->savedGuidance = 'Point people to https://policy.example.org/travel when they ask about trips.';
+		$this->withModelTurns([['output' => 'See https://policy.example.org/travel, [the form](https://forms.example.org/expenses) and [x](https://made-up.example/).', 'tool_calls' => '']]);
+
+		$result = $this->loop()->run('alice', 'Travel rules?', [], '', false, [], null, 'Link the expense form https://forms.example.org/expenses when relevant.');
+
+		$this->assertSame('See https://policy.example.org/travel, [the form](https://forms.example.org/expenses) and x.', $result['output']);
 	}
 
 	public function testAnOversizedResultThatIsNotRowJsonIsByteCutAndNotCitable(): void {
