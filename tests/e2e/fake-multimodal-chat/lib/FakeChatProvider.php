@@ -20,6 +20,10 @@ use OCP\TaskProcessing\ISynchronousProvider;
  * client polling every 2 s sees the tool step, and answers with a fixed
  * sentence. The multimodal subclass also names each attachment it
  * was given, with its MIME type.
+ *
+ * A question containing "Search for: <words>." asks for nc_semantic_search
+ * with those words as its query instead, when that tool is offered, so a
+ * spec can get an answer whose Sources list cites a document it indexed.
  */
 class FakeChatProvider implements ISynchronousProvider {
 	/** How long the answering call waits, so the tool step stays on screen. */
@@ -37,6 +41,11 @@ class FakeChatProvider implements ISynchronousProvider {
 
 	/** What Astrolabe's agent loop writes before the tool results it folds into the prompt. */
 	private const TOOL_RESULTS_MARKER = 'Your tools returned the following';
+
+	/** The phrase that asks for a semantic search with the given words. */
+	private const SEARCH_PATTERN = '/Search for: ([A-Za-z0-9 ]+)\./';
+
+	private const SEARCH_TOOL = 'nc_semantic_search';
 
 	public function getId(): string {
 		return 'astrolabe_e2e_fake_chat';
@@ -91,7 +100,14 @@ class FakeChatProvider implements ISynchronousProvider {
 		if (str_contains($prompt, self::TOOL_RESULTS_MARKER)) {
 			sleep(self::STEP_WAIT_SECONDS);
 		} else {
-			$tool = self::readTool($input['tools'] ?? null);
+			$names = self::toolNames($input['tools'] ?? null);
+			if (in_array(self::SEARCH_TOOL, $names, true)
+				&& preg_match_all(self::SEARCH_PATTERN, $prompt, $m) > 0) {
+				sleep(self::TOOL_WAIT_SECONDS);
+				$query = trim((string)end($m[1]));
+				return ['output' => '', 'tool_calls' => json_encode([['id' => 'fake-1', 'name' => self::SEARCH_TOOL, 'args' => ['query' => $query]]])];
+			}
+			$tool = self::readTool($names);
 			if ($tool !== null) {
 				sleep(self::TOOL_WAIT_SECONDS);
 				return ['output' => '', 'tool_calls' => json_encode([['id' => 'fake-1', 'name' => $tool, 'args' => new \stdClass()]])];
@@ -116,11 +132,27 @@ class FakeChatProvider implements ISynchronousProvider {
 	 * One offered tool to call: a listing or search tool when there is one, else
 	 * the first. The e2e lanes give the agent read scopes only, so every
 	 * offered tool reads.
+	 *
+	 * @param list<string> $names
 	 */
-	private static function readTool(mixed $tools): ?string {
+	private static function readTool(array $names): ?string {
+		foreach ($names as $name) {
+			if (str_contains($name, 'list') || str_contains($name, 'search')) {
+				return $name;
+			}
+		}
+		return $names[0] ?? null;
+	}
+
+	/**
+	 * The names of the offered tools.
+	 *
+	 * @return list<string>
+	 */
+	private static function toolNames(mixed $tools): array {
 		$decoded = is_string($tools) ? json_decode($tools, true) : null;
 		if (!is_array($decoded)) {
-			return null;
+			return [];
 		}
 		$names = [];
 		foreach ($decoded as $tool) {
@@ -129,11 +161,6 @@ class FakeChatProvider implements ISynchronousProvider {
 				$names[] = $name;
 			}
 		}
-		foreach ($names as $name) {
-			if (str_contains($name, 'list') || str_contains($name, 'search')) {
-				return $name;
-			}
-		}
-		return $names[0] ?? null;
+		return $names;
 	}
 }

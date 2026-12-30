@@ -13,10 +13,20 @@ use OCP\IL10N;
 use OCP\IURLGenerator;
 
 /**
- * Turns an Astrolabe "open in MCP App" link (…/apps/astrolabe/?app_file_id=N
- * [&chunk_index=M]) into a rich object the astrolabe_mcp_app widget mounts the
- * document viewer for (exploratory POC). Only ids travel: the viewer's own
- * open_document call does the access check with the viewing user's token.
+ * Claims this instance's Astrolabe page links (…/apps/astrolabe/?…, with or
+ * without index.php) for Nextcloud's link previews.
+ *
+ * An "open in MCP App" link (?app_file_id=N[&chunk_index=M]) becomes a rich
+ * object the astrolabe_mcp_app widget mounts the document viewer for
+ * (exploratory POC). Only ids travel: the viewer's own open_document call
+ * does the access check with the viewing user's token.
+ *
+ * Every other Astrolabe page link — the doc_type/doc_id citation links of the
+ * Assistant's Sources list and of Unified Search, or a link with missing or
+ * malformed parts — is matched too and resolves to null, so Nextcloud shows
+ * no preview box for it. Left unmatched, core would fall back to its OpenGraph
+ * provider, which fetches the page without the user's session and shows the
+ * raw address as the box's title.
  */
 final class McpAppReferenceProvider implements IReferenceProvider {
 	public const RICH_OBJECT_TYPE = 'astrolabe_mcp_app';
@@ -30,13 +40,20 @@ final class McpAppReferenceProvider implements IReferenceProvider {
 
 	#[\Override]
 	public function matchReference(string $referenceText): bool {
-		return $this->parse($referenceText) !== null;
+		return $this->isAstrolabePageLink($referenceText);
 	}
 
 	#[\Override]
 	public function resolveReference(string $referenceText): ?IReference {
 		$ids = $this->parse($referenceText);
 		if ($ids === null) {
+			// A citation link (or any other non-viewer Astrolabe link) resolves
+			// to null on purpose: no box, and no OpenGraph fallback. A readable
+			// box would need the document's title, but the link's own `title`
+			// parameter can be written by anyone, and the reference cache is
+			// shared by all users (one entry per URL), so a title looked up for
+			// one user must not be served to the next. Real previews from the
+			// owning app are left to Deck card #2837.
 			return null;
 		}
 		$reference = new Reference($referenceText);
@@ -45,10 +62,16 @@ final class McpAppReferenceProvider implements IReferenceProvider {
 		return $reference;
 	}
 
+	/** Whether the text is a link to this instance's Astrolabe page, with a query. */
+	private function isAstrolabePageLink(string $text): bool {
+		$base = $this->urlGenerator->getAbsoluteURL('/');
+		return str_starts_with($text, $base)
+			&& preg_match('#^(?:index\.php/)?apps/astrolabe/?\?#', substr($text, strlen($base))) === 1;
+	}
+
 	/** @return array{file_id: int, chunk_index: ?int, proposal: ?string, view: ?string}|null */
 	private function parse(string $text): ?array {
-		if (!str_starts_with($text, $this->urlGenerator->getAbsoluteURL('/'))
-			|| preg_match('#/apps/astrolabe/?\?#', $text) !== 1) {
+		if (!$this->isAstrolabePageLink($text)) {
 			return null;
 		}
 		parse_str((string)parse_url($text, PHP_URL_QUERY), $q);
@@ -71,7 +94,8 @@ final class McpAppReferenceProvider implements IReferenceProvider {
 		];
 	}
 
-	// Per-URL cache entry; user-independent, since it carries ids only.
+	// Per-URL cache entry; user-independent, since it carries ids only (and
+	// a non-viewer link resolves to null, which core does not cache).
 	#[\Override]
 	public function getCachePrefix(string $referenceId): string {
 		return $referenceId;

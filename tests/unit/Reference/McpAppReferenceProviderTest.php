@@ -13,8 +13,9 @@ use OCP\IURLGenerator;
 use PHPUnit\Framework\TestCase;
 
 /**
- * Which links become the viewer widget, and that only well-formed ids reach
- * the rich object.
+ * Which links become the viewer widget, that only well-formed ids reach the
+ * rich object, and that every other Astrolabe link is claimed and resolves to
+ * no preview at all.
  */
 final class McpAppReferenceProviderTest extends TestCase {
 	use TestTrait;
@@ -77,9 +78,77 @@ final class McpAppReferenceProviderTest extends TestCase {
 		$this->assertNull($this->provider->resolveReference('app_file_id=42'));
 	}
 
+	/** A citation link from the Sources list is claimed (no OpenGraph fallback) and gets no box. */
+	public function testACitationLinkMatchesAndResolvesToNull(): void {
+		foreach ([
+			'https://cloud.example/apps/astrolabe/?doc_type=note&doc_id=7&title=Quarterly+plan&chunk_index=2',
+			'https://cloud.example/index.php/apps/astrolabe/?doc_type=file&doc_id=12&title=Budget.pdf&chunk_start=10&chunk_end=90&page_number=3&path=%2FBudget.pdf',
+			'https://cloud.example/apps/astrolabe?doc_type=deck_card&doc_id=5&board_id=2&title=Card',
+		] as $url) {
+			$this->assertTrue($this->provider->matchReference($url), $url);
+			$this->assertNull($this->provider->resolveReference($url), $url);
+		}
+	}
+
+	public function testACitationLinkOnAnotherHostIsNotMatched(): void {
+		foreach ([
+			'https://other.example/apps/astrolabe/?doc_type=note&doc_id=7&title=Quarterly+plan&chunk_index=2',
+			'https://cloud.example.evil/apps/astrolabe/?doc_type=note&doc_id=7',
+			'http://cloud.example/apps/astrolabe/?doc_type=note&doc_id=7',
+		] as $url) {
+			$this->assertFalse($this->provider->matchReference($url), $url);
+			$this->assertNull($this->provider->resolveReference($url), $url);
+		}
+	}
+
+	/** Astrolabe links with missing or malformed parts are claimed too, and get no box. */
+	public function testAnAstrolabeLinkWithMissingPartsMatchesAndResolvesToNull(): void {
+		foreach ([
+			'https://cloud.example/apps/astrolabe/?doc_type=note&title=No+id',
+			'https://cloud.example/apps/astrolabe/?',
+			'https://cloud.example/index.php/apps/astrolabe?',
+			'https://cloud.example/apps/astrolabe/?app_file_id=abc',
+			'https://cloud.example/apps/astrolabe/?app_file_id=-3',
+		] as $url) {
+			$this->assertTrue($this->provider->matchReference($url), $url);
+			$this->assertNull($this->provider->resolveReference($url), $url);
+		}
+	}
+
+	/** Only the Astrolabe page itself is claimed, not another app's link that mentions it. */
+	public function testAnotherAppsLinkMentioningAstrolabeIsNotMatched(): void {
+		foreach ([
+			'https://cloud.example/apps/files/?dir=/apps/astrolabe/?doc_type=note',
+			'https://cloud.example/apps/astrolabe2/?doc_type=note&doc_id=7',
+			'https://cloud.example/apps/astrolabe/settings',
+		] as $url) {
+			$this->assertFalse($this->provider->matchReference($url), $url);
+		}
+	}
+
+	/** The link's `title` parameter is anyone's to write, so it never reaches a reference. */
+	public function testTheTitleParameterNeverReachesAReference(): void {
+		$this->forAll(
+			PropertyGenerators::text(['Forged', ' ', 'title', '<b>', '7']),
+			Generators::elements('doc_type=note&doc_id=7', 'app_file_id=42', 'app_file_id=42&chunk_index=1', ''),
+		)->then(function (string $title, string $rest): void {
+			$marker = 'Zq' . $title . 'Zq';
+			$url = 'https://cloud.example/apps/astrolabe/?' . ($rest === '' ? '' : $rest . '&') . 'title=' . rawurlencode($marker);
+			$reference = $this->provider->resolveReference($url);
+			if ($reference === null) {
+				$this->assertStringNotContainsString('app_file_id', $rest, $url);
+				return;
+			}
+			$this->assertStringNotContainsString($marker, (string)$reference->getTitle(), $url);
+			$this->assertStringNotContainsString($marker, (string)json_encode($reference->getRichObject()), $url);
+			$this->assertStringNotContainsString($marker, (string)$reference->getDescription(), $url);
+		});
+	}
+
 	/**
 	 * A link becomes the viewer widget exactly when it is on this instance,
-	 * points at the Astrolabe app, and carries an all-digit file id. Each
+	 * points at the Astrolabe app, and carries an all-digit file id; it is
+	 * matched (claimed) whenever the first two hold. Each
 	 * example breaks at most one of those, by a near miss.
 	 */
 	public function testMatchesExactlyThisInstancesViewerLinks(): void {
@@ -101,11 +170,12 @@ final class McpAppReferenceProviderTest extends TestCase {
 				'missing' => "file_id=$digits",
 			};
 			$url = "{$base}apps/{$app}?chunk_index=2&$query";
-			$isViewer = str_starts_with($base, 'https://cloud.example/')
-				&& in_array($app, ['astrolabe/', 'astrolabe'], true)
-				&& $idBreaker === 'none';
+			$isAstrolabeLink = str_starts_with($base, 'https://cloud.example/')
+				&& in_array($app, ['astrolabe/', 'astrolabe'], true);
+			$isViewer = $isAstrolabeLink && $idBreaker === 'none';
 
-			$this->assertSame($isViewer, $this->provider->matchReference($url), $url);
+			// Every Astrolabe link is claimed; only a viewer link resolves to a box.
+			$this->assertSame($isAstrolabeLink, $this->provider->matchReference($url), $url);
 			$reference = $this->provider->resolveReference($url);
 			$this->assertSame($isViewer ? (int)$digits : null, $reference?->getRichObject()['file_id'], $url);
 		});
