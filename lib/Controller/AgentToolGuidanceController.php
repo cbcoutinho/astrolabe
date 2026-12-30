@@ -20,9 +20,10 @@ use OCP\IRequest;
  * middleware refuses everyone else. Only the editable guidance is replaced;
  * the code-owned paragraphs of the prompt are built by {@see AgentLoop}
  * whatever is stored here.
+ *
+ * @psalm-api routed via appinfo/routes.php.
  */
-class AgentToolGuidanceController extends Controller {
-	/** @psalm-suppress PossiblyUnusedMethod — constructed via DI. */
+final class AgentToolGuidanceController extends Controller {
 	public function __construct(
 		string $appName,
 		IRequest $request,
@@ -34,8 +35,6 @@ class AgentToolGuidanceController extends Controller {
 	/**
 	 * The stored guidance, the built-in one and whether the built-in one changed
 	 * since the stored value was saved.
-	 *
-	 * @psalm-suppress PossiblyUnusedMethod — routed.
 	 */
 	public function get(): JSONResponse {
 		$value = $this->appConfig->getValueString(Application::APP_ID, AdminSettings::SETTING_AGENT_TOOL_GUIDANCE, '');
@@ -50,8 +49,6 @@ class AgentToolGuidanceController extends Controller {
 	/**
 	 * Save a replacement. Empty, whitespace-only or the built-in text itself
 	 * resets to the built-in guidance.
-	 *
-	 * @psalm-suppress PossiblyUnusedMethod — routed.
 	 */
 	public function save(string $value = ''): JSONResponse {
 		if (mb_strlen($value) > AgentLoop::MAX_GUIDANCE_CHARS) {
