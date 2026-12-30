@@ -150,7 +150,7 @@ final class AgentLoopConfirmationTest extends TestCase {
 		$this->assertStringContainsString('example_copy_note is not available', (string)$this->tasks[1]->getInput()['input']);
 	}
 
-	public function testTheSystemPromptOfATurnOfferingAWriteHoldsTheAnswerDateRule(): void {
+	public function testTheSystemPromptOfATurnOfferingAWriteKeepsOnlyTheToolArgumentDateRule(): void {
 		$this->modelTurns = [['output' => 'ok', 'tool_calls' => '']];
 
 		$this->loop()->run('alice', 'When is it due?', []);
@@ -158,7 +158,7 @@ final class AgentLoopConfirmationTest extends TestCase {
 		$this->assertContains('example_archive_note', $this->offeredTools(), 'the catalogue offers a write');
 		$systemPrompt = (string)$this->tasks[0]->getInput()['system_prompt'];
 		$this->assertStringContainsString('Most tools are read-only', $systemPrompt, 'the variant with writes');
-		AgentLoopTest::assertAnswerDateRule($systemPrompt);
+		AgentLoopTest::assertToolArgumentDateRule($systemPrompt);
 	}
 
 	public function testTheViewerChatIsOfferedReadToolsOnlyAndCannotBeAsked(): void {

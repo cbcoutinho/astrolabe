@@ -169,12 +169,11 @@ class AgentLoop {
 	 * ({@see CitationCollector}), and two citation lists — one traceable, one
 	 * imagined — is worse than one.
 	 *
-	 * The date paragraph exists because tool results carry UTC values
-	 * (`…T16:00:00Z`) that a model otherwise hands back verbatim, and the user
-	 * should not have to convert them; tool arguments, though, need the exact
-	 * ISO form with an offset, so the rule is for answers only. The model knows
-	 * only today's offset (the `Now:` line), so a date across a clock change can
-	 * still come out an hour off: a known limit of a prompt-only rule.
+	 * Tool-result times are not the prompt's job: UTC values (`…T16:00:00Z`) are
+	 * converted into the user's zone in code, by {@see ToolResultTimes}, before
+	 * the model reads them, because a model told to convert them kept the UTC
+	 * day past local midnight and guessed weekdays. The prompt keeps only what
+	 * a model needs to call tools: dates in arguments are ISO 8601 with an offset.
 	 */
 	private const SYSTEM_PROMPT = <<<'PROMPT'
 		Your tools search and read this user's own Nextcloud content. Use them when
@@ -201,14 +200,8 @@ class AgentLoop {
 		one call at a time and use its result before deciding whether to make
 		another.
 
-		Write dates and times in your answers in the user's time zone, the one on
-		the Now line below, in a readable form and in the language of your answer
-		(for example "Sunday 27 December 2026, 17:00"). Never show the user a raw
-		ISO or UTC timestamp unless they ask for one. When converting a time, use
-		the offset in force on that date, which differs from today's across a
-		summer or winter time change. A date without a time stays that date: do not
-		shift it into another day. In tool arguments, keep the exact ISO 8601 form
-		with an offset.
+		In tool arguments, write dates and times in the ISO 8601 form with an
+		offset.
 
 		%s
 
@@ -1017,6 +1010,10 @@ class AgentLoop {
 			}
 		}
 		$text = trim(implode("\n", $parts));
+		// Before shortening, so the size limit counts the longer local values.
+		if (!$result->isError) {
+			$text = ToolResultTimes::localize($text, $this->userTimeZone($userId));
+		}
 
 		// Harvest after shortening, from the rows the model is given: a row cut
 		// off here was never read, so citing it would credit a source the
