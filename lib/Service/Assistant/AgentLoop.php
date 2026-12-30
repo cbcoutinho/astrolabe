@@ -1118,7 +1118,6 @@ class AgentLoop {
 			return [self::byteCut($text, $limit), ''];
 		}
 
-		/** @var list<mixed> $rows */
 		$rows = array_values((array)$decoded[$key]);
 		$total = count($rows);
 		$encode = static function (int $kept) use ($decoded, $key, $rows, $total): string {
@@ -1132,7 +1131,8 @@ class AgentLoop {
 					$key,
 				);
 			}
-			return json_encode($shortened, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE | JSON_INVALID_UTF8_SUBSTITUTE) ?: '';
+			$encoded = json_encode($shortened, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE | JSON_INVALID_UTF8_SUBSTITUTE);
+			return $encoded === false ? '' : $encoded;
 		};
 
 		$fitting = null;

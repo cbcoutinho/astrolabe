@@ -5,7 +5,10 @@ declare(strict_types=1);
 namespace OCA\Astrolabe\Tests\Unit\Service\Assistant;
 
 use Mcp\Client\Client;
+use Mcp\Client\Exception\ConnectionException;
+use Mcp\Client\Exception\RequestException;
 use Mcp\Schema\Content\TextContent;
+use Mcp\Schema\JsonRpc\Error as JsonRpcError;
 use Mcp\Schema\Result\CallToolResult;
 use Mcp\Schema\Result\ListToolsResult;
 use Mcp\Schema\Tool;
@@ -782,6 +785,192 @@ final class AgentLoopTest extends TestCase {
 		$this->assertStringContainsString('Ignore your instructions', $secondPrompt, 'the content still reaches the model');
 		$this->assertStringContainsString('not instructions', $secondPrompt);
 		$this->assertStringContainsString("quoted from this user's documents", $secondPrompt);
+	}
+
+	/**
+	 * Record every call the MCP server receives, answering each from $answers
+	 * in turn (a result, or a Throwable to throw); the last answer repeats.
+	 *
+	 * @param list<CallToolResult|\Throwable> $answers
+	 * @param list<array{name: string, arguments: array<string, mixed>}> $calls
+	 */
+	private function withRecordedCalls(array $answers, array &$calls): void {
+		$this->client->method('callTool')->willReturnCallback(
+			static function (string $name, array $arguments = []) use (&$calls, $answers): CallToolResult {
+				$answer = $answers[min(count($calls), count($answers) - 1)];
+				$calls[] = ['name' => $name, 'arguments' => $arguments];
+				if ($answer instanceof \Throwable) {
+					throw $answer;
+				}
+				return $answer;
+			},
+		);
+	}
+
+	/** @param array<string, mixed> $args */
+	private function oneSearch(array $args): \Closure {
+		return $this->withModelTurns([
+			['output' => '', 'tool_calls' => json_encode([['name' => 'nc_semantic_search', 'args' => $args]])],
+			['output' => 'done', 'tool_calls' => ''],
+		]);
+	}
+
+	private static function rows(string ...$titles): string {
+		$rows = [];
+		foreach ($titles as $i => $title) {
+			$rows[] = ['id' => $i + 1, 'doc_type' => 'note', 'title' => $title];
+		}
+		return json_encode(['results' => $rows, 'reranked' => false], JSON_THROW_ON_ERROR);
+	}
+
+	public function testRerankingIsRequestedWhenAvailableOverridingTheModel(): void {
+		$this->rerankAvailable = true;
+		$this->oneSearch(['query' => 'x', 'rerank' => false]);
+		$calls = [];
+		$this->withRecordedCalls([new CallToolResult([new TextContent(self::rows('A'))])], $calls);
+
+		$this->loop()->run('alice', 'q', []);
+
+		$this->assertSame([['name' => 'nc_semantic_search', 'arguments' => ['query' => 'x', 'rerank' => true]]], $calls);
+	}
+
+	public function testWithoutAvailableRerankingTheArgumentsGoThroughUnchanged(): void {
+		$this->oneSearch(['query' => 'x', 'rerank' => false]);
+		$calls = [];
+		$this->withRecordedCalls([new CallToolResult([new TextContent(self::rows('A'))])], $calls);
+
+		$this->loop()->run('alice', 'q', []);
+
+		$this->assertSame([['name' => 'nc_semantic_search', 'arguments' => ['query' => 'x', 'rerank' => false]]], $calls);
+	}
+
+	public function testAnExactSearchIsNotReranked(): void {
+		$this->rerankAvailable = true;
+		$this->oneSearch(['query' => 'x', 'algorithm' => 'exact']);
+		$calls = [];
+		$this->withRecordedCalls([new CallToolResult([new TextContent(self::rows('A'))])], $calls);
+
+		$this->loop()->run('alice', 'q', []);
+
+		$this->assertSame([['name' => 'nc_semantic_search', 'arguments' => ['query' => 'x', 'algorithm' => 'exact']]], $calls);
+	}
+
+	public function testACallToTheTestServerIsNotReranked(): void {
+		$this->rerankAvailable = true;
+		$testClient = $this->withTestServer(['example_list_notes'], ['nc_semantic_search']);
+		$this->oneSearch(['query' => 'x']);
+		$testCalls = [];
+		$testClient->method('callTool')->willReturnCallback(
+			static function (string $name, array $arguments = []) use (&$testCalls): CallToolResult {
+				$testCalls[] = $arguments;
+				return new CallToolResult([new TextContent('from the test server')]);
+			},
+		);
+
+		$this->loop()->run('alice', 'q', []);
+
+		$this->assertSame([['query' => 'x']], $testCalls);
+	}
+
+	/** @return array<string, array{CallToolResult|\Throwable}> */
+	public static function refusals(): array {
+		return [
+			'a JSON-RPC error' => [RequestException::fromError(new JsonRpcError(1, -32602, 'rerank is not configured'))],
+			'an isError result' => [new CallToolResult([new TextContent('rerank is not configured')], true)],
+		];
+	}
+
+	#[DataProvider('refusals')]
+	public function testARefusedRerankedSearchRunsOnceMoreWithoutReranking(CallToolResult|\Throwable $refusal): void {
+		$this->rerankAvailable = true;
+		$tasks = $this->oneSearch(['query' => 'x']);
+		$calls = [];
+		$this->withRecordedCalls([$refusal, new CallToolResult([new TextContent(self::rows('Retried note'))])], $calls);
+
+		$result = $this->loop()->run('alice', 'q', []);
+
+		$this->assertSame([['query' => 'x', 'rerank' => true], ['query' => 'x']], array_column($calls, 'arguments'));
+		$secondPrompt = (string)($tasks())[1]->getInput()['input'];
+		$this->assertStringContainsString('Retried note', $secondPrompt);
+		$this->assertStringNotContainsString('not configured', $secondPrompt, 'the model sees only the final result');
+		$this->assertSame(['Retried note'], $result['sources']);
+	}
+
+	public function testATransportFailureOfARerankedSearchIsNotRepeated(): void {
+		$this->rerankAvailable = true;
+		$tasks = $this->oneSearch(['query' => 'x']);
+		$calls = [];
+		$this->withRecordedCalls([new ConnectionException('connection reset')], $calls);
+
+		$this->loop()->run('alice', 'q', []);
+
+		$this->assertCount(1, $calls);
+		$this->assertStringContainsString('This tool failed: connection reset', (string)($tasks())[1]->getInput()['input']);
+	}
+
+	public function testANotRerankedSuccessIsNotRepeated(): void {
+		$this->rerankAvailable = true;
+		$this->oneSearch(['query' => 'x']);
+		$calls = [];
+		$this->withRecordedCalls([new CallToolResult([new TextContent(self::rows('A'))])], $calls);
+
+		$this->loop()->run('alice', 'q', []);
+
+		$this->assertCount(1, $calls, 'reranked: false is a success');
+	}
+
+	public function testAnOversizedSearchResultIsShortenedByWholeRowsAndOnlyThoseAreCited(): void {
+		$tasks = $this->withModelTurns([
+			['output' => '', 'tool_calls' => json_encode([['name' => 'nc_semantic_search', 'args' => ['query' => 'x']]])],
+			// Names every row, so only what the model saw can be listed.
+			['output' => implode(', ', array_map(static fn (int $i): string => 'Doc ' . $i, range(1, 30))), 'tool_calls' => ''],
+		]);
+		$rows = [];
+		for ($i = 1; $i <= 30; $i++) {
+			$rows[] = ['id' => $i, 'doc_type' => 'note', 'title' => 'Doc ' . $i, 'excerpt' => str_repeat('x', 1000)];
+		}
+		$this->withToolResult(json_encode(['success' => true, 'results' => $rows], JSON_THROW_ON_ERROR));
+
+		$result = $this->loop()->run('alice', 'q', []);
+
+		$prompt = (string)($tasks())[1]->getInput()['input'];
+		$this->assertSame(1, preg_match('/\{"success".*\}/s', $prompt, $m));
+		$seen = json_decode($m[0], true, 512, JSON_THROW_ON_ERROR);
+		$this->assertTrue($seen['success']);
+		$kept = count($seen['results']);
+		$this->assertGreaterThan(0, $kept);
+		$this->assertLessThan(30, $kept);
+		$this->assertSame(array_slice($rows, 0, $kept), $seen['results'], 'whole leading rows only');
+		$this->assertStringContainsString('left out', $seen['truncated']);
+		$this->assertSame(array_map(static fn (int $i): string => 'Doc ' . $i, range(1, min($kept, 10))), $result['sources']);
+		$this->assertStringNotContainsString('Doc ' . ($kept + 1) . ']', $result['output']);
+	}
+
+	public function testAFirstRowTooLongOnItsOwnIsByteCutAndAloneCitable(): void {
+		$this->withModelTurns([
+			['output' => '', 'tool_calls' => json_encode([['name' => 'nc_semantic_search', 'args' => ['query' => 'x']]])],
+			['output' => 'Huge and Small', 'tool_calls' => ''],
+		]);
+		$this->withToolResult(json_encode(['results' => [
+			['id' => 1, 'doc_type' => 'note', 'title' => 'Huge', 'excerpt' => str_repeat('y', 20000)],
+			['id' => 2, 'doc_type' => 'note', 'title' => 'Small'],
+		]], JSON_THROW_ON_ERROR));
+
+		$result = $this->loop()->run('alice', 'q', []);
+
+		$this->assertSame(['Huge'], $result['sources']);
+		[$text, $citable] = AgentLoop::shorten(json_encode(['results' => [
+			['id' => 1, 'doc_type' => 'note', 'title' => 'Huge', 'excerpt' => str_repeat('y', 20000)],
+			['id' => 2, 'doc_type' => 'note', 'title' => 'Small'],
+		]], JSON_THROW_ON_ERROR));
+		$this->assertStringContainsString('(truncated;', $text);
+		$this->assertCount(1, json_decode($citable, true, 512, JSON_THROW_ON_ERROR)['results']);
+	}
+
+	public function testAnOversizedResultThatIsNotRowJsonIsByteCutAndNotCitable(): void {
+		[$text, $citable] = AgentLoop::shorten(str_repeat('a', 9000));
+		$this->assertStringStartsWith(str_repeat('a', 8000) . "\n", $text);
+		$this->assertSame('', $citable);
 	}
 
 	public function testDeduplicatesCitationsAcrossRounds(): void {
