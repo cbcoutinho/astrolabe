@@ -1,10 +1,15 @@
 name: Build and Publish Astrolabe App Release
 
 on:
-  push:
-    tags:
-      - 'v*'
+  # No `push: tags`: release-please pushes tags as a GitHub App, which would
+  # start a second run next to the workflow_call from release-please.yml.
   workflow_call:
+    inputs:
+      tag:
+        description: 'The tag to release (e.g. v0.13.3)'
+        required: true
+        type: string
+  workflow_dispatch:
     inputs:
       tag:
         description: 'The tag to release (e.g. v0.13.3)'
@@ -15,32 +20,7 @@ env:
   APP_NAME: astrolabe
 
 jobs:
-  # bump-version pushes its tag as the release App, which fires the `push: tags`
-  # trigger too, but it already releases that tag via workflow_call. Its tags
-  # are annotated "bump-version pipeline"; skip those here. Manual tags release
-  # (hand-made annotated tags must not reuse that message, or they are skipped).
-  guard:
-    if: inputs.tag == ''
-    runs-on: ubuntu-latest
-    permissions:
-      contents: read
-    outputs:
-      skip: ${{ steps.check.outputs.skip }}
-    steps:
-      - id: check
-        env:
-          GH_TOKEN: ${{ github.token }}
-          TAG: ${{ github.ref_name }}
-        run: |
-          obj=$(gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/$TAG" --jq 'select(.object.type == "tag") | .object.sha')
-          msg=""; [ -n "$obj" ] && msg=$(gh api "repos/$GITHUB_REPOSITORY/git/tags/$obj" --jq .message)
-          case "$msg" in "bump-version pipeline"*) skip=true ;; *) skip=false ;; esac
-          echo "skip=$skip" >> "$GITHUB_OUTPUT"
-
   build-and-publish:
-    needs: guard
-    # !cancelled(): guard is skipped on workflow_call; a failed guard fails open (releases).
-    if: ${{ !cancelled() && (inputs.tag != '' || needs.guard.outputs.skip != 'true') }}
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -54,13 +34,8 @@ jobs:
         env:
           INPUT_TAG: ${{ inputs.tag }}
         run: |
-          if [ -n "$INPUT_TAG" ]; then
-            TAG="$INPUT_TAG"
-          else
-            TAG="${GITHUB_REF#refs/tags/}"
-          fi
-          echo "tag=$TAG" >> $GITHUB_OUTPUT
-          echo "version=${TAG#v}" >> $GITHUB_OUTPUT
+          echo "tag=$INPUT_TAG" >> $GITHUB_OUTPUT
+          echo "version=${INPUT_TAG#v}" >> $GITHUB_OUTPUT
 
       - name: Checkout code
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -133,28 +108,11 @@ jobs:
           printf '%s\n' "$APP_PRIVATE_KEY" > "$HOME/.nextcloud/certificates/${APP_NAME}.key"
           printf '%s\n' "$APP_PUBLIC_CRT" > "$HOME/.nextcloud/certificates/${APP_NAME}.crt"
 
-      - name: Extract changelog for this version
-        id: changelog
-        # Same reasoning as the validation step above: VERSION goes through the
-        # environment (githubactions:S7630). It also reaches awk via `-v` rather
-        # than being spliced into the program text, which removes both the
-        # regex-escaping dance and awk-program injection as a second surface.
-        env:
-          VERSION: ${{ steps.resolve.outputs.version }}
-        run: |
-          # Extract content between this version's header and the next version header
-          body=$(awk -v ver="$VERSION" 'index($0, "## v" ver " ") == 1 {found=1; next} /^## v[0-9]/{if(found) exit} found{print}' CHANGELOG.md)
-          # Use GH delimiter for multiline output
-          {
-            echo "body<<CHANGELOG_EOF"
-            echo "$body"
-            echo "CHANGELOG_EOF"
-          } >> $GITHUB_OUTPUT
-
       - name: Build app store package
         run: make appstore server_dir=${{ github.workspace }}/server
 
-      - name: Create GitHub release and attach tarball
+      # release-please has already created the release, with its notes.
+      - name: Attach tarball to the GitHub release
         uses: svenstaro/upload-release-action@29e53e917877a24fad85510ded594ab3c9ca12de # 2.11.5
         with:
           repo_token: ${{ secrets.GITHUB_TOKEN }}
