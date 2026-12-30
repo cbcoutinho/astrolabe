@@ -27,6 +27,7 @@ final class ToolResultTimes {
 	/** The flags {@see AgentLoop::shorten()} re-encodes with. */
 	public const JSON_FLAGS = JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE | JSON_INVALID_UTF8_SUBSTITUTE;
 
+	/** @psalm-api the one-step form of {@see localizeTree()}, for a result with nothing else to rewrite */
 	public static function localize(string $text, \DateTimeZone $zone): string {
 		// Cheap exit: no `Z"` means no candidate value.
 		if (!str_contains($text, 'Z"')) {

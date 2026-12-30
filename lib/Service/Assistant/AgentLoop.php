@@ -1171,8 +1171,9 @@ class AgentLoop {
 	/**
 	 * Fit a tool result into MAX_TOOL_RESULT_CHARS.
 	 *
-	 * A JSON object with a `results` or `sources` list is shortened by whole
-	 * rows: its other fields stay, the longest leading run of rows that fits is
+	 * A JSON object with a `results` or `sources` list, or else the top-level
+	 * list of objects taking the most bytes (a `cards` or `files` listing, say),
+	 * is shortened by whole rows: its other fields stay, the longest leading run of rows that fits is
 	 * kept, and a note says how many were left out, so the model still reads
 	 * valid JSON. When even the first row does not fit alone, that row is kept
 	 * and the text is byte-cut. Anything else is byte-cut.

@@ -174,6 +174,7 @@ final class CitationCollector {
 				continue;
 			}
 			// A row linked to its own `url` was handled above.
+			/** @var mixed $ref */
 			$ref = $row['link_ref'] ?? null;
 			if (is_string($ref) && isset($this->refs[$ref]) && !$this->refs[$ref]['passage']) {
 				continue;
@@ -227,6 +228,7 @@ final class CitationCollector {
 			$decoded = ToolResultTimes::localizeTree($decoded, $zone, $changed);
 		}
 		if ($links) {
+			/** @var mixed $decoded */
 			$decoded = $this->withRefs($decoded, $changed);
 		}
 		if (!$changed) {
@@ -240,6 +242,7 @@ final class CitationCollector {
 		if (is_array($value)) {
 			/** @var mixed $item */
 			foreach ($value as $i => $item) {
+				/** @psalm-var mixed */
 				$value[$i] = $this->withRefs($item, $changed);
 			}
 			return $value;
@@ -251,6 +254,7 @@ final class CitationCollector {
 		$properties = (array)$value;
 		/** @var mixed $item */
 		foreach ($properties as $key => $item) {
+			/** @psalm-var mixed */
 			$properties[$key] = $this->withRefs($item, $changed);
 		}
 		foreach (['url', 'file_url', 'app_url'] as $key) {
@@ -307,7 +311,6 @@ final class CitationCollector {
 			$key = $docType . ':' . (string)$id;
 		} else {
 			$title ??= self::TYPE_LABELS[$docType] ?? $docType;
-			$url = (string)$url;
 			$key = $docType . ':' . $url;
 		}
 		$this->known[$url] = true;
@@ -377,8 +380,8 @@ final class CitationCollector {
 			$forms[] = trim($m[1]);
 		}
 		foreach ($forms as $form) {
-			$words = preg_split('/\s+/u', $form, -1, PREG_SPLIT_NO_EMPTY) ?: [];
-			if ($words === []) {
+			$words = preg_split('/\s+/u', $form, -1, PREG_SPLIT_NO_EMPTY);
+			if ($words === false || $words === []) {
 				continue;
 			}
 			$pattern = '/(?<![\p{L}\p{N}_])(' . implode('\s+', array_map(static fn (string $w): string => preg_quote($w, '/'), $words)) . ')$/iu';
@@ -433,8 +436,10 @@ final class CitationCollector {
 		if (isset($this->known[$address])) {
 			return true;
 		}
+		// Also as JSON writes it with escaped slashes.
+		$escaped = str_replace('/', '\/', $address);
 		foreach ($this->seen as $text) {
-			if (str_contains($text, $address)) {
+			if (str_contains($text, $address) || str_contains($text, $escaped)) {
 				return true;
 			}
 		}

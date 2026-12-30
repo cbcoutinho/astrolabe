@@ -371,6 +371,31 @@ final class McpJsonRpcPactTest extends TestCase {
 		$this->assertIsInt($content['focus']['end'] ?? null);
 	}
 
+	/**
+	 * The due-date listing's rows carry `doc_type` and `url` (Deck card #895):
+	 * the Assistant links each listed card on its own line from them. The rows
+	 * are pinned in `structuredContent`, which mirrors the JSON text block the
+	 * agent reads.
+	 */
+	public function testDueDateCardsCarryADocTypeAndAUrl(): void {
+		$content = $this->launch(
+			'a deck card with a due date exists',
+			'a tools/call deck_get_cards_by_due_date request from astrolabe',
+			'deck_get_cards_by_due_date',
+			['due_before' => '2027-03-01T00:00:00+01:00'],
+			[
+				'cards' => $this->m->eachLike([
+					'id' => $this->m->integer(1),
+					'title' => $this->m->like('Pay rent'),
+					'doc_type' => 'deck_card',
+					'url' => $this->m->regex('https://cloud.example/apps/deck/card/1', '^https?://\S+$'),
+				]),
+			],
+		);
+		$this->assertSame('deck_card', $content['cards'][0]['doc_type'] ?? null);
+		$this->assertMatchesRegularExpression('#^https?://#', (string)($content['cards'][0]['url'] ?? ''));
+	}
+
 	public function testOpenRecordAnswersNullForOffsetsMatchingNoPassage(): void {
 		$content = $this->openRecord(
 			'note 77 is indexed but no passage has offsets 1..43',

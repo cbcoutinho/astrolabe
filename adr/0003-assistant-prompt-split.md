@@ -45,7 +45,7 @@ model.
 | Paragraph | Verdict | Reason |
 |---|---|---|
 | P1: the tools read the user's own content; name the documents used; say so when nothing is found | Editable guidance | The agent needs it to use the tools and to make the Sources list meaningful; an organisation may reasonably tune it, for example to allow general knowledge. |
-| P2: titles only, no links of its own, no source list | Code-owned | It describes `CitationCollector`. A model that writes its own links produces links that do not work. Reworded slightly to read on its own after the guidance. |
+| P2: titles only, no links of its own, no source list; write an item's `[[L<n>]]` marker after its name | Code-owned | It describes `CitationCollector`. A model that writes its own links produces links that do not work. Reworded slightly to read on its own after the guidance. The marker rule (Deck card #895) is part of P2 for the same reason: `CitationCollector` issues the `link_ref`s and replaces the markers, so the rule describes code, and guidance an admin saves must not be able to drop it. |
 | P3: the instance address, and substituting placeholder addresses | Code-owned | Filled in per turn from `IURLGenerator`, the same source as the citation links. |
 | P4: prefer `nc_semantic_search` | Editable guidance | Tool choice; tuning it per model is the main reason for the setting. |
 | P5: call tools with the declared types, one at a time | Editable guidance | Tool-calling skill differs between models. |
@@ -131,6 +131,8 @@ Rejected alternatives:
 - Each prompt change in a release that touches the built-in guidance changes
   its fingerprint, and admins with a saved replacement see the stale notice.
 - Changing a code-owned paragraph needs a release, by design.
-- Links the model writes in its prose to anything other than a viewer are not
-  removed by code today; P2 stays code-owned and asks the model not to write
-  them. Removing them in code is separate work.
+- Since Deck card #895, links the model writes keep their address only when the
+  model was given it this turn or in this chat (a row's address, a tool result's
+  text, the user's message, an earlier message); any other link loses its
+  address in code. P2 stays code-owned and still asks the model not to write
+  links, and its marker rule is how an item gets a working link on its own line.
