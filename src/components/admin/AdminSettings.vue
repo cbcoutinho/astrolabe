@@ -4,6 +4,9 @@
 			the server is unreachable and this form is needed. -->
 		<ConnectionSettings :config="connectionConfig" @saved="onConnectionSaved" />
 
+		<!-- About this instance's agent prompt, not the MCP server (ADR 0003). -->
+		<AgentToolGuidance />
+
 		<!-- Shown whatever the MCP server status: it is about this instance's
 			TaskProcessing providers (ADR-0001 §4). -->
 		<NcSettingsSection v-if="summaryNeedsToolCallingProvider" :name="t('astrolabe', 'AI summaries')">
@@ -361,6 +364,7 @@ import {
 } from '@nextcloud/vue'
 import { computed, onMounted, ref } from 'vue'
 import Refresh from 'vue-material-design-icons/Refresh.vue'
+import AgentToolGuidance from './AgentToolGuidance.vue'
 import ConnectionSettings from './ConnectionSettings.vue'
 import UserProvisioning from './UserProvisioning.vue'
 import { suspensionMessage } from '../../utils/suspension.js'
