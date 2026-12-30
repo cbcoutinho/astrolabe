@@ -25,6 +25,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Requires external MCP server deployment
 - See documentation for setup: https://github.com/cbcoutinho/nextcloud-mcp-server
 
+## v0.75.0 (2026-12-30)
+
+### Feat
+
+- **assistant**: link listed items inline through link_ref markers
+
+### Fix
+
+- **assistant**: keep known links next to markup and link wrapped titles
+
 ## v0.74.0 (2026-12-30)
 
 ### Feat
