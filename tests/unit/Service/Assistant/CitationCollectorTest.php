@@ -70,6 +70,7 @@ final class CitationCollectorTest extends TestCase {
 			'chunk_start_offset' => 0,
 			'chunk_end_offset' => 9,
 		]));
+		$collector->forAnswer('Report and Other both say so.');
 
 		$markdown = $collector->markdown();
 		// Focused on servers either side of offset support (ADR-0001 §3).
@@ -116,6 +117,7 @@ final class CitationCollectorTest extends TestCase {
 			['id' => 78, 'doc_type' => 'note', 'title' => 'A note'],
 			['id' => 78, 'doc_type' => 'file', 'title' => 'A file'],
 		));
+		$collector->forAnswer('See A note and A file.');
 
 		$this->assertSame(['A note', 'A file'], $collector->titles());
 	}
@@ -242,8 +244,10 @@ final class CitationCollectorTest extends TestCase {
 			$rows[] = ['id' => $i, 'doc_type' => 'note', 'title' => 'Note ' . $i];
 		}
 		$collector->collect('nc_semantic_search', $this->searchResult(...$rows));
+		// The cap applies to what is listed, here every candidate by name.
+		$collector->forAnswer(implode(', ', array_column($rows, 'title')));
 
-		$this->assertLessThanOrEqual(10, count($collector->titles()));
+		$this->assertCount(10, $collector->titles());
 	}
 
 	/**

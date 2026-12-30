@@ -5,13 +5,17 @@ declare(strict_types=1);
 namespace OCA\Astrolabe\Service\Assistant;
 
 use Mcp\Client\Client;
+use Mcp\Client\Exception\RequestException;
+use Mcp\Client\Exception\TimeoutException;
 use Mcp\Schema\Content\TextContent;
+use Mcp\Schema\Result\CallToolResult;
 use Mcp\Schema\Tool;
 use OCA\Astrolabe\AppInfo\Application;
 use OCA\Astrolabe\Service\Mcp\McpClientFactory;
 use OCA\Astrolabe\Service\Mcp\McpUnavailableException;
 use OCA\Astrolabe\Service\McpApp\RedactionProposals;
 use OCA\Astrolabe\Service\McpApp\ViewTools;
+use OCA\Astrolabe\Service\SearchCapabilities;
 use OCA\Astrolabe\Settings\Admin as AdminSettings;
 use OCP\AppFramework\Utility\ITimeFactory;
 use OCP\Config\IUserConfig;
@@ -208,8 +212,15 @@ class AgentLoop {
 		private IConfig $config,
 		private ITimeFactory $timeFactory,
 		private IUserConfig $userConfig,
+		private SearchCapabilities $searchCapabilities,
 	) {
 	}
+
+	/** The search tool whose calls Astrolabe reranks when the server can. */
+	private const SEARCH_TOOL = 'nc_semantic_search';
+
+	/** The server's rerank capability, read at most once per turn; null until read. */
+	private ?bool $rerankAvailable = null;
 
 	/**
 	 * The system prompt, bound to the instance it speaks for.
@@ -339,6 +350,7 @@ class AgentLoop {
 		$client = $this->open($userId, $gate);
 		$testClient = $this->connectTestServer($gate);
 		$this->onStep = $onStep;
+		$this->rerankAvailable = null;
 
 		try {
 			// Per turn, never shared: the collector is stateful and a worker
@@ -371,6 +383,7 @@ class AgentLoop {
 		$client = $this->open($userId, $gate);
 		$testClient = $this->connectTestServer($gate);
 		$this->onStep = $onStep;
+		$this->rerankAvailable = null;
 
 		try {
 			return $this->repeat($client, $testClient, $gate, new CitationCollector($this->urlGenerator), $userId, $pending, $history, $memories);
@@ -622,6 +635,7 @@ class AgentLoop {
 	 * @return array{output: string, sources: list<string>, turns: list<array{role: string, content: string}>, pending: null}
 	 */
 	private static function fixed(string $output, string $prompt, CitationCollector $citations, ?string $stored = null): array {
+		$citations->forAnswer($output);
 		return [
 			'output' => $output,
 			'sources' => $citations->titles(),
@@ -695,6 +709,8 @@ class AgentLoop {
 		// its sources: prose citations read the same whether the document was
 		// consulted or invented, and only these are traceable to a tool result.
 		$output = self::stripViewerLinks($output);
+		// The list names what the answer names (or, failing that, the best rows).
+		$citations->forAnswer($output);
 		$output .= $citations->markdown();
 		// MCP App viewer link first: Assistant renders only the first reference,
 		// and the model's prose often links the same file (POC).
@@ -968,7 +984,7 @@ class AgentLoop {
 			return sprintf('The tool %s is not available to the assistant.', $call['name']);
 		}
 		try {
-			$result = $client->callTool($call['name'], $call['arguments']);
+			$result = $this->callTool($client, $call);
 		} catch (\Throwable $e) {
 			$this->logger->info('Agent tool call failed', [
 				'tool' => $call['name'],
@@ -986,9 +1002,11 @@ class AgentLoop {
 		}
 		$text = trim(implode("\n", $parts));
 
-		// Harvest before truncation: the documents are named early in the payload,
-		// and a long result would otherwise lose its own citations.
-		$citations->collect($call['name'], $text);
+		// Harvest after shortening, from the rows the model is given: a row cut
+		// off here was never read, so citing it would credit a source the
+		// answer could not have used.
+		[$text, $citable] = self::shorten($text);
+		$citations->collect($call['name'], $citable);
 		$view = $this->launchViews[$call['name']] ?? null;
 		if (($call['name'] === 'open_document' || $view !== null) && !$result->isError) {
 			// The proposed strings are the sensitive text itself: keep them
@@ -1005,12 +1023,136 @@ class AgentLoop {
 		if ($text === '') {
 			return 'This tool returned no results.';
 		}
-		if (strlen($text) > self::MAX_TOOL_RESULT_CHARS) {
-			$text = substr($text, 0, self::MAX_TOOL_RESULT_CHARS)
-				. "\n…(truncated; narrow the query for more detail)";
-		}
 
 		return $text;
+	}
+
+	/**
+	 * Call a tool, reranking a semantic search when the server can.
+	 *
+	 * The model rarely asks for reranking itself, so Astrolabe sets it on every
+	 * search that can take it, overriding the model's own choice. The cached
+	 * capability can lag behind a removed reranker, and the server refuses
+	 * `rerank` without one, so a refused reranked call (a JSON-RPC error or an
+	 * `isError` result) runs once more without it. That is safe: the search
+	 * only reads. A transport failure or a timeout is not repeated.
+	 *
+	 * @param array{id: string, name: string, arguments: array<string, mixed>} $call
+	 */
+	private function callTool(Client $client, array $call): CallToolResult {
+		$arguments = $call['arguments'];
+		if (!$this->reranks($call)) {
+			return $client->callTool($call['name'], $arguments);
+		}
+
+		$arguments['rerank'] = true;
+		try {
+			$result = $client->callTool($call['name'], $arguments);
+			if (!$result->isError) {
+				return $result;
+			}
+		} catch (RequestException $e) {
+			if ($e instanceof TimeoutException || $e->getError() === null) {
+				throw $e;
+			}
+		}
+
+		$this->logger->info('Reranked agent search was refused; repeating it without reranking', [
+			'tool' => $call['name'],
+			'app' => Application::APP_ID,
+		]);
+		unset($arguments['rerank']);
+		return $client->callTool($call['name'], $arguments);
+	}
+
+	/**
+	 * Whether this call gets `rerank: true`: a semantic search on the MCP
+	 * server (not the test server), not exact, with a reranker available.
+	 *
+	 * @param array{id: string, name: string, arguments: array<string, mixed>} $call
+	 */
+	private function reranks(array $call): bool {
+		if ($call['name'] !== self::SEARCH_TOOL
+			|| isset($this->testTools[$call['name']])
+			|| ($call['arguments']['algorithm'] ?? null) === 'exact') {
+			return false;
+		}
+		if ($this->rerankAvailable === null) {
+			try {
+				$this->rerankAvailable = $this->searchCapabilities->isRerankAvailable();
+			} catch (\Throwable $e) {
+				$this->logger->info('Could not read the rerank capability; searching without reranking', [
+					'exception' => $e,
+					'app' => Application::APP_ID,
+				]);
+				$this->rerankAvailable = false;
+			}
+		}
+		return $this->rerankAvailable;
+	}
+
+	/**
+	 * Fit a tool result into MAX_TOOL_RESULT_CHARS.
+	 *
+	 * A JSON object with a `results` or `sources` list is shortened by whole
+	 * rows: its other fields stay, the longest leading run of rows that fits is
+	 * kept, and a note says how many were left out, so the model still reads
+	 * valid JSON. When even the first row does not fit alone, that row is kept
+	 * and the text is byte-cut. Anything else is byte-cut.
+	 *
+	 * @return array{0: string, 1: string} the text for the model, and the JSON
+	 *                                     whose rows it saw (for citations; '' when none)
+	 */
+	public static function shorten(string $text, int $limit = self::MAX_TOOL_RESULT_CHARS): array {
+		if (strlen($text) <= $limit) {
+			return [$text, $text];
+		}
+
+		/** @var mixed $decoded */
+		$decoded = json_decode($text, true);
+		$key = null;
+		if (is_array($decoded) && !array_is_list($decoded)) {
+			$key = is_array($decoded['results'] ?? null) ? 'results' : (is_array($decoded['sources'] ?? null) ? 'sources' : null);
+		}
+		if ($key === null || !is_array($decoded) || $decoded[$key] === []) {
+			return [self::byteCut($text, $limit), ''];
+		}
+
+		/** @var list<mixed> $rows */
+		$rows = array_values((array)$decoded[$key]);
+		$total = count($rows);
+		$encode = static function (int $kept) use ($decoded, $key, $rows, $total): string {
+			$shortened = $decoded;
+			$shortened[$key] = array_slice($rows, 0, $kept);
+			if ($kept < $total) {
+				$shortened['truncated'] = sprintf(
+					'%d of %d %s left out to fit the size limit; narrow the query to see them.',
+					$total - $kept,
+					$total,
+					$key,
+				);
+			}
+			return json_encode($shortened, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE | JSON_INVALID_UTF8_SUBSTITUTE) ?: '';
+		};
+
+		$fitting = null;
+		for ($kept = 1; $kept <= $total; $kept++) {
+			$encoded = $encode($kept);
+			if (strlen($encoded) > $limit) {
+				break;
+			}
+			$fitting = $encoded;
+		}
+		if ($fitting !== null) {
+			return [$fitting, $fitting];
+		}
+
+		$first = $encode(1);
+		return [self::byteCut($first, $limit), $first];
+	}
+
+	private static function byteCut(string $text, int $limit): string {
+		return substr($text, 0, $limit) . "\n…(truncated; narrow the query for more detail)";
 	}
 
 	/**

@@ -15,6 +15,7 @@ use OCA\Astrolabe\Service\Assistant\AgentLoop;
 use OCA\Astrolabe\Service\Mcp\McpClientFactory;
 use OCA\Astrolabe\Service\Mcp\McpUnavailableException;
 use OCA\Astrolabe\Service\McpApp\RedactionProposals;
+use OCA\Astrolabe\Service\SearchCapabilities;
 use OCA\Astrolabe\Settings\Admin as AdminSettings;
 use OCP\AppFramework\Utility\ITimeFactory;
 use OCP\Config\IUserConfig;
@@ -59,6 +60,8 @@ final class AgentLoopTest extends TestCase {
 	private int $timeout = 120;
 	/** What app config holds for agent_scopes; null means nothing is saved. */
 	private ?string $savedScopes = null;
+	/** What the MCP server's status says about reranking. */
+	private bool $rerankAvailable = false;
 
 	protected function setUp(): void {
 		parent::setUp();
@@ -117,7 +120,14 @@ final class AgentLoopTest extends TestCase {
 			$this->config,
 			$this->timeFactory(),
 			$this->userConfig(),
+			$this->searchCapabilities(),
 		);
+	}
+
+	private function searchCapabilities(): SearchCapabilities&MockObject {
+		$capabilities = $this->createMock(SearchCapabilities::class);
+		$capabilities->method('isRerankAvailable')->willReturn($this->rerankAvailable);
+		return $capabilities;
 	}
 
 	private function userConfig(): IUserConfig&MockObject {
@@ -805,6 +815,7 @@ final class AgentLoopTest extends TestCase {
 			$this->createMock(IConfig::class),
 			$this->timeFactory(),
 			$this->userConfig(),
+			$this->searchCapabilities(),
 		);
 
 		$this->expectException(AgentException::class);
@@ -833,6 +844,7 @@ final class AgentLoopTest extends TestCase {
 			$this->createMock(IConfig::class),
 			$this->timeFactory(),
 			$this->userConfig(),
+			$this->searchCapabilities(),
 		);
 
 		$this->expectException(AgentException::class);

@@ -29,8 +29,41 @@ final class CitationCollector {
 	 */
 	private const MAX_CITATIONS = 10;
 
-	/** @var array<string, array{title: string, url: string}> keyed to dedupe */
+	/**
+	 * Lowest calibrated relevance listed when the answer names no document.
+	 *
+	 * Only `cross_encoder_calibrated` scores are probabilities (ADR-034 in
+	 * nextcloud-mcp-server); fusion and uncalibrated scores only order rows,
+	 * so no cut-off applies to them.
+	 */
+	public const MIN_CALIBRATED_RELEVANCE = 0.5;
+
+	/** Short type words that tell apart listed entries sharing a title. */
+	private const TYPE_LABELS = [
+		'note' => 'note',
+		'file' => 'file',
+		'deck_card' => 'card',
+		'collective_page' => 'page',
+		'news_item' => 'news',
+		'mail_message' => 'mail',
+		'calendar' => 'event',
+		'calendar_event' => 'event',
+		'contact' => 'contact',
+	];
+
+	/**
+	 * Every citable row the model saw, in the order first seen, keyed to dedupe.
+	 * Which of them are listed is decided at the end of the turn ({@see listed()}).
+	 *
+	 * @var array<string, array{title: string, url: string, doc_type: string, calibrated: ?float, top: bool}>
+	 */
 	private array $citations = [];
+
+	/** Search calls whose rows were collected, to find each call's top row. */
+	private int $calls = 0;
+
+	/** The final answer text, once known; null lists as for an answer naming nothing. */
+	private ?string $answer = null;
 
 	/**
 	 * Tools that returned rows carrying no `doc_type`, and so could not be cited.
@@ -88,12 +121,83 @@ final class CitationCollector {
 			return;
 		}
 
+		$this->calls++;
+		$top = true;
 		/** @var mixed $row */
 		foreach ($rows as $row) {
-			if (is_array($row)) {
-				$this->add($row, $toolName);
+			if (is_array($row) && $this->add($row, $toolName, $top)) {
+				$top = false;
 			}
 		}
+	}
+
+	/**
+	 * The final answer, which decides which candidates are listed.
+	 *
+	 * Candidates the answer names by title are listed. When it names none,
+	 * calibrated candidates scoring at least {@see MIN_CALIBRATED_RELEVANCE}
+	 * are; when there are none of those either, the top citable row of each
+	 * search call is. So a turn that saw a citable row always lists one.
+	 */
+	public function forAnswer(string $answer): void {
+		$this->answer = $answer;
+	}
+
+	/**
+	 * The entries to list, each with its display title.
+	 *
+	 * @return list<array{title: string, url: string}>
+	 */
+	private function listed(): array {
+		$answer = self::normalize($this->answer ?? '');
+		$chosen = array_filter($this->citations, static fn (array $c): bool => $answer !== '' && self::names($answer, $c['title']));
+		if ($chosen === []) {
+			$chosen = array_filter($this->citations, static fn (array $c): bool => $c['calibrated'] !== null && $c['calibrated'] >= self::MIN_CALIBRATED_RELEVANCE);
+		}
+		if ($chosen === []) {
+			$chosen = array_filter($this->citations, static fn (array $c): bool => $c['top']);
+		}
+		$chosen = array_slice(array_values($chosen), 0, self::MAX_CITATIONS);
+
+		$counts = [];
+		foreach ($chosen as $c) {
+			$key = self::normalize($c['title']);
+			$counts[$key] = ($counts[$key] ?? 0) + 1;
+		}
+
+		return array_map(static fn (array $c): array => [
+			'title' => $counts[self::normalize($c['title'])] > 1
+				? sprintf('%s (%s)', $c['title'], self::TYPE_LABELS[$c['doc_type']] ?? $c['doc_type'])
+				: $c['title'],
+			'url' => $c['url'],
+		], $chosen);
+	}
+
+	/** Lower case, whitespace runs collapsed to one space, trimmed. */
+	private static function normalize(string $text): string {
+		return trim(mb_strtolower(preg_replace('/\s+/u', ' ', $text) ?? $text));
+	}
+
+	/**
+	 * Whether the normalized answer names the title as whole words, with or
+	 * without its file extension.
+	 */
+	private static function names(string $answer, string $title): bool {
+		$title = self::normalize($title);
+		$forms = [$title];
+		if (preg_match('/^(.+)\.[\p{L}\p{N}]{1,6}$/u', $title, $m) === 1) {
+			$forms[] = trim($m[1]);
+		}
+		foreach ($forms as $form) {
+			if ($form === '') {
+				continue;
+			}
+			$pattern = '/(?<![\p{L}\p{N}_])' . preg_quote($form, '/') . '(?![\p{L}\p{N}_])/u';
+			if (preg_match($pattern, $answer) === 1) {
+				return true;
+			}
+		}
+		return false;
 	}
 
 	/**
@@ -106,10 +210,10 @@ final class CitationCollector {
 	 * @return list<string>
 	 */
 	public function titles(): array {
-		return array_values(array_map(
+		return array_map(
 			static fn (array $citation): string => $citation['title'],
-			$this->citations,
-		));
+			$this->listed(),
+		);
 	}
 
 	/**
@@ -129,12 +233,13 @@ final class CitationCollector {
 	 * there would show as its own source.
 	 */
 	public function markdown(): string {
-		if ($this->citations === []) {
+		$listed = $this->listed();
+		if ($listed === []) {
 			return '';
 		}
 
 		$lines = [];
-		foreach ($this->citations as $citation) {
+		foreach ($listed as $citation) {
 			$lines[] = sprintf('- [%s](%s)', self::linkLabel($citation['title']), $citation['url']);
 		}
 
@@ -184,12 +289,10 @@ final class CitationCollector {
 
 	/**
 	 * @param array<array-key, mixed> $row
+	 * @param bool $top whether this is the first citable row of its search call
+	 * @return bool whether the row was citable
 	 */
-	private function add(array $row, string $toolName): void {
-		if (count($this->citations) >= self::MAX_CITATIONS) {
-			return;
-		}
-
+	private function add(array $row, string $toolName, bool $top): bool {
 		/** @var mixed $id */
 		$id = $row['id'] ?? null;
 		/** @var mixed $docType */
@@ -198,7 +301,7 @@ final class CitationCollector {
 			// Without both, the link would not resolve to anything. A tool that
 			// omits doc_type yields no citation rather than a guessed one.
 			$this->uncitable[$toolName] = true;
-			return;
+			return false;
 		}
 
 		/** @var mixed $rawTitle */
@@ -207,15 +310,31 @@ final class CitationCollector {
 			? trim($rawTitle)
 			: sprintf('%s %s', $docType, (string)$id);
 
+		/** @var mixed $relevance */
+		$relevance = $row['relevance'] ?? null;
+		$calibrated = ($row['relevance_source'] ?? null) === 'cross_encoder_calibrated' && (is_int($relevance) || is_float($relevance))
+			? (float)$relevance
+			: null;
+
 		$key = $docType . ':' . (string)$id;
 		if (isset($this->citations[$key])) {
-			return;
+			// Seen before: keep its first place, but remember the best evidence.
+			$known = $this->citations[$key];
+			$this->citations[$key]['top'] = $known['top'] || $top;
+			if ($calibrated !== null && ($known['calibrated'] === null || $calibrated > $known['calibrated'])) {
+				$this->citations[$key]['calibrated'] = $calibrated;
+			}
+			return true;
 		}
 
 		$this->citations[$key] = [
 			'title' => $title,
 			'url' => $this->urlGenerator->getAbsoluteURL($this->deepLink($row, $docType, (string)$id, $title)),
+			'doc_type' => $docType,
+			'calibrated' => $calibrated,
+			'top' => $top,
 		];
+		return true;
 	}
 
 	/**

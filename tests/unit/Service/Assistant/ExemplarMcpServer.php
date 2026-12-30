@@ -105,6 +105,7 @@ trait ExemplarMcpServer {
 			$config,
 			$this->createMock(ITimeFactory::class),
 			$this->createMock(IUserConfig::class),
+			$this->createMock(\OCA\Astrolabe\Service\SearchCapabilities::class),
 		);
 	}
 
