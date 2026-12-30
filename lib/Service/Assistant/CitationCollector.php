@@ -76,6 +76,25 @@ final class CitationCollector {
 	private array $uncitable = [];
 
 	/**
+	 * Refs issued this turn, across all tool calls ({@see prepare()}).
+	 *
+	 * @var array<string, array{title: string, url: string, doc_type: string, key: string, passage: bool}>
+	 */
+	private array $refs = [];
+
+	/** @var array<string, true> refs whose rows the model read */
+	private array $visibleRefs = [];
+
+	/** @var array<string, true> citation keys linked on their own line, so not listed again */
+	private array $inline = [];
+
+	/** @var array<string, true> addresses this turn's rows carried */
+	private array $known = [];
+
+	/** @var list<string> tool results as the model read them, and the conversation */
+	private array $seen = [];
+
+	/**
 	 * Constructed per agent turn, never shared.
 	 *
 	 * This is stateful, and a TaskProcessing worker is a long-running process
@@ -101,7 +120,33 @@ final class CitationCollector {
 	 * are simply not citable until they supply it — see the follow-up card
 	 * against nextcloud-mcp-server.
 	 */
-	public function collect(string $toolName, string $toolResult): void {
+	public function collect(string $toolName, string $toolResult, ?string $seen = null): void {
+		$seen ??= $toolResult;
+		$this->seen[] = $seen;
+
+		// Refs the model can link: issued this turn, and present both in the
+		// text it read and in the rows that text kept. A result byte-cut past
+		// its rows ('' here) yields none.
+		if ($toolResult !== '' && preg_match_all('/"link_ref":"(L\d+)"/', $seen, $m) > 0) {
+			foreach ($m[1] as $ref) {
+				if (!isset($this->refs[$ref]) || !str_contains($toolResult, '"link_ref":"' . $ref . '"')) {
+					continue;
+				}
+				$this->visibleRefs[$ref] = true;
+				$entry = $this->refs[$ref];
+				if (!$entry['passage'] && !isset($this->citations[$entry['key']])) {
+					// Listed under Sources only when the answer names it by title.
+					$this->citations[$entry['key']] = [
+						'title' => $entry['title'],
+						'url' => $entry['url'],
+						'doc_type' => $entry['doc_type'],
+						'calibrated' => null,
+						'top' => false,
+					];
+				}
+			}
+		}
+
 		try {
 			/** @var mixed $decoded */
 			$decoded = json_decode($toolResult, true, 512, JSON_THROW_ON_ERROR);
@@ -125,10 +170,275 @@ final class CitationCollector {
 		$top = true;
 		/** @var mixed $row */
 		foreach ($rows as $row) {
-			if (is_array($row) && $this->add($row, $toolName, $top)) {
+			if (!is_array($row)) {
+				continue;
+			}
+			// A row linked to its own `url` was handled above.
+			$ref = $row['link_ref'] ?? null;
+			if (is_string($ref) && isset($this->refs[$ref]) && !$this->refs[$ref]['passage']) {
+				continue;
+			}
+			if ($this->add($row, $toolName, $top)) {
 				$top = false;
 			}
 		}
+	}
+
+	/**
+	 * The user's message and the chat so far: addresses in them are ones the
+	 * model may repeat as links ({@see keepKnownLinks()}).
+	 *
+	 * @param list<array{role: string, content: string}> $history
+	 */
+	public function conversation(string $prompt, array $history): void {
+		$this->seen[] = $prompt;
+		foreach ($history as $turn) {
+			$this->seen[] = $turn['content'];
+		}
+	}
+
+	/**
+	 * A tool result as the model reads it: UTC times in the user's zone
+	 * ({@see ToolResultTimes}) and a `link_ref` on each linkable row, in one
+	 * decode. Text that is not JSON, or holds nothing to change, comes back
+	 * byte for byte.
+	 *
+	 * A linkable row is an object, at any depth and under any key, with a
+	 * non-empty `doc_type` and either an absolute http(s) `url` or a
+	 * `chunk_index` and `id` (a search passage, linked through Astrolabe's own
+	 * viewer). Its `link_ref` is its first key, so a byte-cut row keeps it;
+	 * rows other than passages lose their `url`, which the model never needs.
+	 */
+	public function prepare(string $text, ?\DateTimeZone $zone): string {
+		$times = $zone !== null && str_contains($text, 'Z"');
+		$links = str_contains($text, '"doc_type"');
+		if (!$times && !$links) {
+			return $text;
+		}
+		try {
+			/** @var mixed $decoded */
+			$decoded = json_decode($text, false, 512, JSON_THROW_ON_ERROR);
+		} catch (\JsonException) {
+			return $text;
+		}
+
+		$changed = false;
+		if ($zone !== null && $times) {
+			$decoded = ToolResultTimes::localizeTree($decoded, $zone, $changed);
+		}
+		if ($links) {
+			$decoded = $this->withRefs($decoded, $changed);
+		}
+		if (!$changed) {
+			return $text;
+		}
+		$encoded = json_encode($decoded, ToolResultTimes::JSON_FLAGS);
+		return $encoded === false ? $text : $encoded;
+	}
+
+	private function withRefs(mixed $value, bool &$changed): mixed {
+		if (is_array($value)) {
+			/** @var mixed $item */
+			foreach ($value as $i => $item) {
+				$value[$i] = $this->withRefs($item, $changed);
+			}
+			return $value;
+		}
+		if (!$value instanceof \stdClass) {
+			return $value;
+		}
+
+		$properties = (array)$value;
+		/** @var mixed $item */
+		foreach ($properties as $key => $item) {
+			$properties[$key] = $this->withRefs($item, $changed);
+		}
+		foreach (['url', 'file_url', 'app_url'] as $key) {
+			$address = self::absoluteUrl($properties[$key] ?? null);
+			if ($address !== null) {
+				$this->known[$address] = true;
+			}
+		}
+
+		$ref = $this->register($properties);
+		if ($ref === null) {
+			return (object)$properties;
+		}
+		$changed = true;
+		unset($properties['link_ref']);
+		if (!$this->refs[$ref]['passage']) {
+			unset($properties['url']);
+		}
+		return (object)(['link_ref' => $ref] + $properties);
+	}
+
+	/**
+	 * Issue a ref for a linkable row, or null when it is not one.
+	 *
+	 * @param array<array-key, mixed> $row
+	 */
+	private function register(array $row): ?string {
+		/** @var mixed $docType */
+		$docType = $row['doc_type'] ?? null;
+		if (!is_string($docType) || $docType === '') {
+			return null;
+		}
+		/** @var mixed $id */
+		$id = $row['id'] ?? null;
+		$passage = array_key_exists('chunk_index', $row) && is_scalar($id) && (string)$id !== '';
+		$url = self::absoluteUrl($row['url'] ?? null);
+		if (!$passage && $url === null) {
+			return null;
+		}
+
+		$title = null;
+		foreach (['title', 'name'] as $key) {
+			/** @var mixed $raw */
+			$raw = $row[$key] ?? null;
+			if (is_string($raw) && trim($raw) !== '') {
+				$title = trim($raw);
+				break;
+			}
+		}
+
+		if ($passage) {
+			$title ??= sprintf('%s %s', $docType, (string)$id);
+			$url = $this->urlGenerator->getAbsoluteURL($this->deepLink($row, $docType, (string)$id, $title));
+			$key = $docType . ':' . (string)$id;
+		} else {
+			$title ??= self::TYPE_LABELS[$docType] ?? $docType;
+			$url = (string)$url;
+			$key = $docType . ':' . $url;
+		}
+		$this->known[$url] = true;
+
+		$ref = 'L' . (string)(count($this->refs) + 1);
+		$this->refs[$ref] = ['title' => $title, 'url' => $url, 'doc_type' => $docType, 'key' => $key, 'passage' => $passage];
+		return $ref;
+	}
+
+	/**
+	 * An absolute http(s) URL, with the characters that would break a
+	 * markdown link percent-encoded; null for anything else.
+	 */
+	private static function absoluteUrl(mixed $value): ?string {
+		if (!is_string($value) || preg_match('#^https?://[^/\s?\#]+#i', trim($value)) !== 1) {
+			return null;
+		}
+		return str_replace([' ', '(', ')'], ['%20', '%28', '%29'], trim($value));
+	}
+
+	/**
+	 * Replace each `[[L<n>]]` marker with the link of the row it names.
+	 *
+	 * Only a ref issued this turn whose row the model actually read is
+	 * replaced: the item's title just before the marker becomes the link
+	 * text, or, when the text there is not the title, the marker becomes a
+	 * link labelled with the item's type. Every other marker is removed.
+	 */
+	public function renderMarkers(string $text): string {
+		if (preg_match_all('/[ \t]*\[\[(L\d+)\]\]/', $text, $matches, PREG_OFFSET_CAPTURE | PREG_SET_ORDER) === 0) {
+			return $text;
+		}
+		$out = '';
+		$pos = 0;
+		foreach ($matches as $match) {
+			[$whole, $offset] = $match[0];
+			$ref = $match[1][0];
+			$before = substr($text, $pos, $offset - $pos);
+			$pos = $offset + strlen($whole);
+			$entry = isset($this->visibleRefs[$ref]) ? ($this->refs[$ref] ?? null) : null;
+			if ($entry === null) {
+				$out .= $before;
+				continue;
+			}
+			$this->inline[$entry['key']] = true;
+			$split = self::endsWithTitle($before, $entry['title']);
+			if ($split === null) {
+				$label = self::TYPE_LABELS[$entry['doc_type']] ?? $entry['doc_type'];
+				$out .= $before . ' ' . sprintf('[%s](%s)', self::linkLabel($label), $entry['url']);
+				continue;
+			}
+			$out .= $split[0] . sprintf('[%s](%s)', self::linkLabel($split[1]), $entry['url']);
+		}
+		return $out . substr($text, $pos);
+	}
+
+	/**
+	 * Split text that ends with the title (with or without its extension,
+	 * whitespace and case as {@see names()} ignores them) into what precedes
+	 * it and the title as written; null when it does not end with it.
+	 *
+	 * @return array{0: string, 1: string}|null
+	 */
+	private static function endsWithTitle(string $text, string $title): ?array {
+		$forms = [trim($title)];
+		if (preg_match('/^(.+)\.[\p{L}\p{N}]{1,6}$/u', trim($title), $m) === 1) {
+			$forms[] = trim($m[1]);
+		}
+		foreach ($forms as $form) {
+			$words = preg_split('/\s+/u', $form, -1, PREG_SPLIT_NO_EMPTY) ?: [];
+			if ($words === []) {
+				continue;
+			}
+			$pattern = '/(?<![\p{L}\p{N}_])(' . implode('\s+', array_map(static fn (string $w): string => preg_quote($w, '/'), $words)) . ')$/iu';
+			if (preg_match($pattern, $text, $m, PREG_OFFSET_CAPTURE) === 1) {
+				return [substr($text, 0, $m[1][1]), $m[1][0]];
+			}
+		}
+		return null;
+	}
+
+	/**
+	 * Keep only links whose address the model was given this turn.
+	 *
+	 * Outside code, a markdown link, autolink or bare URL stays when its
+	 * address is one a row carried, or appears word for word in a tool result
+	 * the model read, the user's message or the chat so far. Any other
+	 * markdown link keeps only its label, and any other autolink or bare URL
+	 * becomes a code span: still readable, no longer clickable.
+	 */
+	public function keepKnownLinks(string $text): string {
+		$parts = preg_split('/(```.*?(?:```|\z)|`[^`\n]*`)/s', $text, -1, PREG_SPLIT_DELIM_CAPTURE);
+		if ($parts === false) {
+			return $text;
+		}
+		foreach ($parts as $i => $part) {
+			if ($i % 2 === 1) {
+				continue;
+			}
+			$parts[$i] = preg_replace_callback(
+				'/\[((?:[^\[\]\\\\]|\\\\.)*)\]\(([^)\s]*)\)|<(https?:\/\/[^>\s]+)>|https?:\/\/[^\s<>\[\]`()]+/i',
+				function (array $m): string {
+					if (($m[2] ?? '') !== '' || ($m[1] ?? '') !== '') {
+						return $this->isKnown($m[2]) ? $m[0] : $m[1];
+					}
+					if (($m[3] ?? '') !== '') {
+						return $this->isKnown($m[3]) ? $m[0] : '`' . $m[3] . '`';
+					}
+					$url = rtrim($m[0], '.,;:!?\'"');
+					$rest = substr($m[0], strlen($url));
+					return ($this->isKnown($url) ? $url : '`' . $url . '`') . $rest;
+				},
+				$part,
+			) ?? $part;
+		}
+		return implode('', $parts);
+	}
+
+	private function isKnown(string $address): bool {
+		if ($address === '') {
+			return false;
+		}
+		if (isset($this->known[$address])) {
+			return true;
+		}
+		foreach ($this->seen as $text) {
+			if (str_contains($text, $address)) {
+				return true;
+			}
+		}
+		return false;
 	}
 
 	/**
@@ -150,13 +460,26 @@ final class CitationCollector {
 	 */
 	private function listed(): array {
 		$answer = self::normalize($this->answer ?? '');
-		$chosen = array_filter($this->citations, static fn (array $c): bool => $answer !== '' && self::names($answer, $c['title']));
+		$named = array_filter($this->citations, static fn (array $c): bool => $answer !== '' && self::names($answer, $c['title']));
+		// An entry linked on its own line is not listed again.
+		$chosen = array_diff_key($named, $this->inline);
+		if ($named !== []) {
+			return self::labelled($chosen);
+		}
 		if ($chosen === []) {
 			$chosen = array_filter($this->citations, static fn (array $c): bool => $c['calibrated'] !== null && $c['calibrated'] >= self::MIN_CALIBRATED_RELEVANCE);
 		}
 		if ($chosen === []) {
 			$chosen = array_filter($this->citations, static fn (array $c): bool => $c['top']);
 		}
+		return self::labelled(array_diff_key($chosen, $this->inline));
+	}
+
+	/**
+	 * @param array<string, array{title: string, url: string, doc_type: string, calibrated: ?float, top: bool}> $chosen
+	 * @return list<array{title: string, url: string}>
+	 */
+	private static function labelled(array $chosen): array {
 		$chosen = array_slice(array_values($chosen), 0, self::MAX_CITATIONS);
 
 		$counts = [];
