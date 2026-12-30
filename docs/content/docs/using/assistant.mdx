@@ -265,6 +265,12 @@ Under **Administration → Astrolabe → Assistant agent**:
 | **Maximum tool rounds per message** | 8 | How many times the assistant may search before it must answer. Each round costs a model call. |
 | **Time limit per message (seconds)** | 120 | Answers with whatever it has once this elapses, and says that it stopped early. Raise it for slower models. |
 
+Under **Administration → Astrolabe**, in its own section:
+
+| Setting | Default | What it does |
+|---|---|---|
+| **Tool guidance for the model** | Empty (the built-in guidance) | Replaces only the part of Astrolabe's prompt that tells the model how to use its tools: which tool to prefer and how to call them. Applies from the next message. See [Instructions: what goes where](#instructions-what-goes-where). |
+
 <Callout title="Reading Collectives">
 
 The default above applies only while no scope list is saved. If you have saved
@@ -312,6 +318,44 @@ click does. The document viewer's chat has no Confirm card, so it is offered
 read tools only.
 
 </Callout>
+
+## Instructions: what goes where
+
+Two places shape how the assistant answers, and each has its own kind of text:
+
+- **Assistant settings** (Administration → Artificial intelligence →
+  Assistant): persona, tone, language, format, date style and house rules.
+  Astrolabe passes these on to the model, after its own instructions. They
+  apply to plain chat and to Astrolabe alike. A change reaches **new chats
+  only**: an open chat keeps the instructions it started with. Scheduled tasks
+  pick up the current instructions on each run.
+- **Tool guidance for the model** (Administration → Astrolabe): only how the
+  model should use Astrolabe's tools, for example which tool to prefer and how
+  to call them. Leave it empty to use the built-in guidance of the running
+  release. A change applies from the next message.
+
+Astrolabe always adds the rest itself, whatever either place says: the address
+of this Nextcloud, the rules on links and sources, whether a change needs your
+confirmation, and the current date and time.
+
+<Callout title="Instructions cannot switch off the safeguards">
+
+Neither the tool guidance nor the Assistant's instructions can switch off
+confirmations, permissions or the attached Sources. Those are enforced in
+code: the agent only sees tools its scopes and the user's own access rights
+allow, a change stops at the confirmation question until the user confirms
+it, and the Sources list is built from what the tools returned.
+
+</Callout>
+
+When a new release changes the built-in guidance after you saved your own,
+the admin page says so and shows the new built-in text to compare.
+
+To go back to the built-in guidance, either:
+
+- click **Reset to built-in** in the **Tool guidance for the model** section
+  (saving an empty field does the same), or
+- run `occ config:app:delete astrolabe agent_tool_guidance`.
 
 ## A test MCP server for previews
 
