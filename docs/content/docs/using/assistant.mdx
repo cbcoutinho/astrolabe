@@ -332,7 +332,10 @@ Two places shape how the assistant answers, and each has its own kind of text:
 - **Tool guidance for the model** (Administration → Astrolabe): only how the
   model should use Astrolabe's tools, for example which tool to prefer and how
   to call them. Leave it empty to use the built-in guidance of the running
-  release. A change applies from the next message.
+  release. A change applies from the next message. To adapt the built-in text
+  rather than write your own from scratch, click **Start from built-in** (shown
+  while the field is empty): it copies the built-in guidance into the field
+  without saving it, so you can edit it and then click **Save**.
 
 Astrolabe always adds the rest itself, whatever either place says: the address
 of this Nextcloud, the rules on links and sources, whether a change needs your
@@ -354,7 +357,7 @@ the admin page says so and shows the new built-in text to compare.
 To go back to the built-in guidance, either:
 
 - click **Reset to built-in** in the **Tool guidance for the model** section
-  (saving an empty field does the same), or
+  (saving an empty field, or the built-in text unchanged, does the same), or
 - run `occ config:app:delete astrolabe agent_tool_guidance`.
 
 ## A test MCP server for previews

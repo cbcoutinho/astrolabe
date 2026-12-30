@@ -10,6 +10,16 @@
 				{{ t('astrolabe', 'To reset from the command line: occ config:app:delete astrolabe agent_tool_guidance') }}
 			</p>
 
+			<NcNoteCard v-if="loadError"
+				type="error"
+				class="load-error"
+				data-testid="tool-guidance-load-error">
+				<p>{{ t('astrolabe', 'Could not load the tool guidance. The field stays locked so that a save cannot overwrite the stored value.') }}</p>
+				<NcButton :disabled="loading" @click="load">
+					{{ t('astrolabe', 'Try again') }}
+				</NcButton>
+			</NcNoteCard>
+
 			<NcNoteCard v-if="stale"
 				type="warning"
 				class="stale-notice"
@@ -22,16 +32,19 @@
 				v-model="value"
 				:label="t('astrolabe', 'Tool guidance')"
 				:placeholder="builtIn"
-				:disabled="loading || saving"
+				:disabled="locked"
 				:maxlength="maxChars"
 				resize="vertical"
 				:rows="12" />
 
 			<div class="actions">
-				<NcButton variant="primary" :disabled="loading || saving" @click="save(value)">
+				<NcButton variant="primary" :disabled="locked" @click="save(value)">
 					{{ t('astrolabe', 'Save') }}
 				</NcButton>
-				<NcButton :disabled="loading || saving" @click="save('')">
+				<NcButton v-if="value === ''" :disabled="locked" @click="startFromBuiltIn">
+					{{ t('astrolabe', 'Start from built-in') }}
+				</NcButton>
+				<NcButton :disabled="locked" @click="save('')">
 					{{ t('astrolabe', 'Reset to built-in') }}
 				</NcButton>
 			</div>
@@ -45,7 +58,7 @@ import { showError, showSuccess } from '@nextcloud/dialogs'
 import { translate as t } from '@nextcloud/l10n'
 import { generateUrl } from '@nextcloud/router'
 import { NcButton, NcNoteCard, NcSettingsSection } from '@nextcloud/vue'
-import { onMounted, ref } from 'vue'
+import { computed, onMounted, ref } from 'vue'
 import NcTextArea from '@nextcloud/vue/components/NcTextArea'
 
 /** Same limit as AgentLoop::MAX_GUIDANCE_CHARS. */
@@ -56,6 +69,11 @@ const builtIn = ref('')
 const stale = ref(false)
 const loading = ref(true)
 const saving = ref(false)
+/** True only after a GET succeeded: until then a save could erase the stored value. */
+const loaded = ref(false)
+const loadError = ref(false)
+
+const locked = computed(() => !loaded.value || loading.value || saving.value)
 
 const url = () => generateUrl('/apps/astrolabe/api/admin/agent-tool-guidance')
 
@@ -67,20 +85,29 @@ function apply(data) {
 
 async function load() {
 	loading.value = true
+	loadError.value = false
 	try {
 		apply((await axios.get(url())).data)
+		loaded.value = true
 	} catch {
+		loaded.value = false
+		loadError.value = true
 		showError(t('astrolabe', 'Could not load the tool guidance'))
 	} finally {
 		loading.value = false
 	}
 }
 
+/** Copies the built-in guidance into the field to edit it; nothing is saved until Save. */
+function startFromBuiltIn() {
+	value.value = builtIn.value
+}
+
 async function save(next) {
 	saving.value = true
 	try {
 		apply((await axios.put(url(), { value: next })).data)
-		showSuccess(next.trim() === '' ? t('astrolabe', 'Tool guidance reset to built-in') : t('astrolabe', 'Tool guidance saved'))
+		showSuccess(value.value === '' ? t('astrolabe', 'Tool guidance reset to built-in') : t('astrolabe', 'Tool guidance saved'))
 	} catch (e) {
 		showError(e?.response?.data?.error ?? t('astrolabe', 'Could not save the tool guidance'))
 	} finally {
@@ -100,6 +127,10 @@ onMounted(load)
 .built-in {
 	white-space: pre-wrap;
 	font-size: 0.9em;
+}
+
+.load-error p {
+	margin-bottom: 8px;
 }
 
 .actions {
