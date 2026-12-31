@@ -265,7 +265,7 @@ Under **Administration → Astrolabe → Assistant agent**:
 | Setting | Default | What it does |
 |---|---|---|
 | **Answer Assistant chats with Astrolabe** | Off | Registers Astrolabe as the agent provider. Off means Nextcloud's own agent (or none) keeps the chat. |
-| **Permissions requested for the agent** | `semantic.read files.read notes.read webdav.read calendar.read contacts.read deck.read collectives.read` | Space-separated scopes. The MCP server hides every tool these do not grant, so this is the real limit on what the agent can do. |
+| **Permissions requested for the agent** | `semantic.read files.read notes.read webdav.read calendar.read contacts.read deck.read collectives.read` | Space-separated scopes. The MCP server hides every tool these do not grant, so this is the real limit on what the agent can do. Read-only by default. A write scope lets the assistant offer the supported write tools, and each write first asks for confirmation on the Confirm card. |
 | **Maximum tool rounds per message** | 8 | How many times the assistant may search before it must answer. Each round costs a model call. |
 | **Time limit per message (seconds)** | 120 | Answers with whatever it has once this elapses, and says that it stopped early. Raise it for slower models. |
 
@@ -297,9 +297,15 @@ The default scopes are all `*.read`, so by default the assistant can only read.
 Write tools are offered only when an administrator adds write scopes, and even
 then Astrolabe offers just two kinds:
 
-- tools the MCP server itself guards with a confirmation (tools that change
-  existing data). These are the **only** tools the assistant can use to change
-  your Nextcloud data;
+- tools the MCP server itself guards with a confirmation: tools that change
+  existing data, and the built-in tools that create or edit notes, Deck cards
+  and Deck comments (`nc_notes_create_note`, `nc_notes_update_note`,
+  `nc_notes_append_content`, `deck_create_card`, `deck_update_card`,
+  `deck_create_card_comment`). For these the MCP server asks for confirmation
+  only because Astrolabe tells it to (other MCP clients are not asked), and it
+  refuses the write if it cannot ask. These are the **only** tools the
+  assistant can use to change your Nextcloud data. Each write asks on the
+  Confirm card first;
 - tools that write only the MCP server's own records, never your Nextcloud
   data. These run without a question.
 
