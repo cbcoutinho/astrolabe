@@ -46,7 +46,14 @@ use Psr\Log\LoggerInterface;
  *   the {@see ConfirmationGate} records the server's question and answers
  *   `cancel`, and the turn ends with that question as a pending call for the
  *   Assistant's Confirm card. Only {@see confirm()}, called when the user
- *   confirms, repeats the call and lets the gate accept;
+ *   confirms, repeats the call and lets the gate accept. Built-in writes
+ *   the server marks with `_meta["nextcloud-mcp/confirmation"] == "elicitation"`
+ *   take the same path. The server marks them only for a client that sent the
+ *   `nextcloud-mcp/confirm-writes` opt-in, which Assistant connections declare
+ *   with their gate; they are offered and called only through a client on
+ *   protocol 2026-07-28 (which sends the opt-in with every request) whose own
+ *   listing marked them, and a server that runs one without asking is logged
+ *   and named in the answer;
  * - own-records tools (`effect == "record"`), which write only the MCP
  *   server's own records and run without a question.
  *
