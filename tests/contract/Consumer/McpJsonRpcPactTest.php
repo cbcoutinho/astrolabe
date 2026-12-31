@@ -7,6 +7,9 @@ namespace OCA\Astrolabe\Tests\Contract\Consumer;
 use GuzzleHttp\Client as GuzzleClient;
 use GuzzleHttp\Psr7\HttpFactory;
 use Mcp\Client\Client;
+use OCA\Astrolabe\Service\Assistant\AgentLoop;
+use OCA\Astrolabe\Service\Assistant\ConfirmationGate;
+use OCA\Astrolabe\Service\Mcp\ConfirmWritesExtension;
 use OCA\Astrolabe\Service\Mcp\McpClientFactory;
 use OCA\Astrolabe\Service\McpApp\ViewTools;
 use OCA\Astrolabe\Service\McpTokenMinter;
@@ -70,7 +73,7 @@ final class McpJsonRpcPactTest extends TestCase {
 	 * A JSON-RPC request to /mcp. From 2026-07-28 on there is no session: every
 	 * request carries the protocol version, the client and its capabilities.
 	 */
-	private function rpc(int $id, string $method, array $params = []): ConsumerRequest {
+	private function rpc(int $id, string $method, array $params = [], ?array $capabilities = null): ConsumerRequest {
 		$request = (new ConsumerRequest())
 			->setMethod('POST')
 			->setPath('/mcp')
@@ -85,7 +88,7 @@ final class McpJsonRpcPactTest extends TestCase {
 				'params' => $params + ['_meta' => [
 					'io.modelcontextprotocol/protocolVersion' => self::PROTOCOL,
 					// The MCP Apps extension: without it the server offers no app tools.
-					'io.modelcontextprotocol/clientCapabilities' => ['extensions' => ['io.modelcontextprotocol/ui' => ['mimeTypes' => ['text/html;profile=mcp-app']]]],
+					'io.modelcontextprotocol/clientCapabilities' => $capabilities ?? ['extensions' => ['io.modelcontextprotocol/ui' => ['mimeTypes' => ['text/html;profile=mcp-app']]]],
 					'io.modelcontextprotocol/clientInfo' => $this->m->like(['name' => 'Astrolabe', 'version' => '0.0.0', 'description' => 'Nextcloud Astrolabe']),
 				]],
 			]);
@@ -103,10 +106,10 @@ final class McpJsonRpcPactTest extends TestCase {
 	 * How every connection starts: astrolabe asks which versions the server
 	 * speaks. There is no session to open, so nothing else precedes the call.
 	 */
-	private function discover(InteractionBuilder $builder): void {
+	private function discover(InteractionBuilder $builder, ?array $capabilities = null): void {
 		$builder
 			->uponReceiving('an MCP server/discover request from astrolabe')
-			->with($this->rpc(1, 'server/discover'))
+			->with($this->rpc(1, 'server/discover', [], $capabilities))
 			->willRespondWith($this->json([
 				'jsonrpc' => '2.0',
 				'id' => $this->m->integer(1),
@@ -120,7 +123,7 @@ final class McpJsonRpcPactTest extends TestCase {
 	}
 
 	/** An MCP App connection through astrolabe's own factory, pointed at the mock. */
-	private function connect(MockServerConfig $config): Client {
+	private function connect(MockServerConfig $config, ?ConfirmationGate $gate = null): Client {
 		$minter = $this->createMock(McpTokenMinter::class);
 		$minter->method('mintForUser')->willReturn('test-token');
 		$ncConfig = $this->createMock(IConfig::class);
@@ -131,7 +134,7 @@ final class McpJsonRpcPactTest extends TestCase {
 		$appManager->method('getAppVersion')->willReturn('0.0.0');
 		$http = new HttpFactory();
 		$factory = new McpClientFactory($minter, $ncConfig, $appManager, new GuzzleClient(['http_errors' => false]), $http, $http, new NullLogger());
-		return $factory->connect('alice', '', true);
+		return $gate === null ? $factory->connect('alice', '', true) : $factory->connect('alice', '', false, $gate);
 	}
 
 	/** One viewer tool as tools/list returns it: the argument names astrolabe probes, matched by presence. */
@@ -404,5 +407,128 @@ final class McpJsonRpcPactTest extends TestCase {
 			null,
 		);
 		$this->assertNull($content['focus']);
+	}
+
+	/** The provider state of the Assistant's confirmed write (cross-repo contract C5). */
+	private const NEW_NOTE_STATE = 'a new note can be created';
+	private const NEW_NOTE = ['title' => 'Weekend hike plan', 'content' => 'Pack water and a map.', 'category' => ''];
+	private const NEW_NOTE_QUESTION = 'Create the note "Weekend hike plan" in no category? Content: Pack water and a map.';
+	private const CONFIRM_FORM = ['type' => 'object', 'properties' => ['confirm' => ['type' => 'boolean']], 'required' => ['confirm']];
+
+	/**
+	 * What an Assistant connection declares on every request: form elicitation
+	 * and the confirm-writes opt-in (contract C6), and no MCP Apps extension.
+	 *
+	 * @return array<string, mixed>
+	 */
+	private static function assistantCapabilities(): array {
+		return [
+			'elicitation' => ['form' => new \stdClass()],
+			'extensions' => [ConfirmWritesExtension::EXTENSION_ID => new \stdClass()],
+		];
+	}
+
+	/**
+	 * With the opt-in, tools/list marks nc_notes_create_note as a write the
+	 * server asks about (contract C1), so the Assistant offers it as confirmable.
+	 */
+	public function testToolsListMarksTheNoteCreateToolForAnOptedInAssistant(): void {
+		$config = $this->config();
+		$builder = new InteractionBuilder($config);
+		$this->discover($builder, self::assistantCapabilities());
+		$builder
+			->given(self::NEW_NOTE_STATE)
+			->uponReceiving('a tools/list request from the astrolabe assistant with the confirm-writes opt-in')
+			->with($this->rpc(2, 'tools/list', [], self::assistantCapabilities()))
+			->willRespondWith($this->json([
+				'jsonrpc' => '2.0',
+				'id' => $this->m->integer(2),
+				'result' => [
+					'tools' => $this->m->arrayContaining([[
+						'name' => 'nc_notes_create_note',
+						'inputSchema' => [
+							'type' => 'object',
+							'properties' => array_map(fn (): mixed => $this->m->like(new \stdClass()), array_flip(array_keys(self::NEW_NOTE))),
+						],
+						'_meta' => [AgentLoop::CONFIRMATION_META => AgentLoop::CONFIRMATION_ELICITATION],
+					]]),
+				],
+			]));
+
+		$client = $this->connect($config, new ConfirmationGate());
+		try {
+			$tools = $client->listTools()->tools;
+		} finally {
+			$client->disconnect();
+		}
+
+		$this->assertTrue($builder->verify(), 'Pact consumer verification failed');
+		$create = array_values(array_filter($tools, static fn ($t): bool => $t->name === 'nc_notes_create_note'));
+		$this->assertCount(1, $create);
+		$this->assertSame(AgentLoop::KIND_CONFIRMABLE, AgentLoop::classify($create[0]));
+	}
+
+	/**
+	 * The confirmed call: tools/call first answers with the server's question
+	 * (contract C2, an input-required result), and the same call repeated with
+	 * the accept returns the created note (contract C4).
+	 */
+	public function testNoteCreateAsksAndWritesAfterTheAccept(): void {
+		$config = $this->config();
+		$builder = new InteractionBuilder($config);
+		$this->discover($builder, self::assistantCapabilities());
+		$call = ['name' => 'nc_notes_create_note', 'arguments' => $this->m->like(self::NEW_NOTE)];
+		$builder
+			->given(self::NEW_NOTE_STATE)
+			->uponReceiving('a tools/call nc_notes_create_note request from the opted-in astrolabe assistant')
+			->with($this->rpc(2, 'tools/call', $call, self::assistantCapabilities()))
+			->willRespondWith($this->json([
+				'jsonrpc' => '2.0',
+				'id' => $this->m->integer(2),
+				'result' => [
+					'resultType' => 'input_required',
+					'inputRequests' => $this->m->like([
+						'confirm' => [
+							'method' => 'elicitation/create',
+							'params' => [
+								'mode' => 'form',
+								'message' => self::NEW_NOTE_QUESTION,
+								'requestedSchema' => self::CONFIRM_FORM,
+							],
+						],
+					]),
+				],
+			]), false);
+		$builder->newInteraction();
+		$builder
+			->given(self::NEW_NOTE_STATE)
+			->uponReceiving('a tools/call nc_notes_create_note request repeated with the accepted confirmation')
+			->with($this->rpc(3, 'tools/call', $call + [
+				'inputResponses' => $this->m->like(['confirm' => ['action' => 'accept', 'content' => ['confirm' => true]]]),
+			], self::assistantCapabilities()))
+			->willRespondWith($this->json([
+				'jsonrpc' => '2.0',
+				'id' => $this->m->integer(3),
+				'result' => [
+					'content' => $this->m->eachLike(['type' => 'text', 'text' => 'Created note "Weekend hike plan".']),
+					'isError' => false,
+				],
+			]));
+
+		// The SDK repeats the call under a new JSON-RPC id.
+		// The confirm turn: the gate accepts only the question the user saw.
+		$gate = new ConfirmationGate();
+		$gate->begin(true, ConfirmationGate::digest(self::NEW_NOTE_QUESTION, self::CONFIRM_FORM));
+		$client = $this->connect($config, $gate);
+		try {
+			$result = $client->callTool('nc_notes_create_note', self::NEW_NOTE);
+		} finally {
+			$client->disconnect();
+		}
+
+		$this->assertTrue($builder->verify(), 'Pact consumer verification failed');
+		$this->assertTrue($gate->asked());
+		$this->assertNull($gate->question(), 'accepted, not recorded as a new question');
+		$this->assertFalse($result->isError);
 	}
 }
