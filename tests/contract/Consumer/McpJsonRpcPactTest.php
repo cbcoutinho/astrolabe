@@ -413,6 +413,8 @@ final class McpJsonRpcPactTest extends TestCase {
 	private const NEW_NOTE_STATE = 'a new note can be created';
 	private const NEW_NOTE = ['title' => 'Weekend hike plan', 'content' => 'Pack water and a map.', 'category' => ''];
 	private const NEW_NOTE_QUESTION = 'Create the note "Weekend hike plan" in no category? Content: Pack water and a map.';
+	/** The server's name for this question: the MCP SDK derives it from the function that asks. */
+	private const NEW_NOTE_QUESTION_KEY = 'nextcloud_mcp_server.server.notes:_ask_create_note';
 	private const CONFIRM_FORM = ['type' => 'object', 'properties' => ['confirm' => ['type' => 'boolean']], 'required' => ['confirm']];
 
 	/**
@@ -487,8 +489,10 @@ final class McpJsonRpcPactTest extends TestCase {
 				'id' => $this->m->integer(2),
 				'result' => [
 					'resultType' => 'input_required',
+					// Sealed by the server and different every time; the repeated call must send it back.
+					'requestState' => $this->m->like('v1.sealed-state'),
 					'inputRequests' => $this->m->like([
-						'confirm' => [
+						self::NEW_NOTE_QUESTION_KEY => [
 							'method' => 'elicitation/create',
 							'params' => [
 								'mode' => 'form',
@@ -504,7 +508,9 @@ final class McpJsonRpcPactTest extends TestCase {
 			->given(self::NEW_NOTE_STATE)
 			->uponReceiving('a tools/call nc_notes_create_note request repeated with the accepted confirmation')
 			->with($this->rpc(3, 'tools/call', $call + [
-				'inputResponses' => $this->m->like(['confirm' => ['action' => 'accept', 'content' => ['confirm' => true]]]),
+				'inputResponses' => [self::NEW_NOTE_QUESTION_KEY => ['action' => 'accept', 'content' => ['confirm' => true]]],
+				// The provider state asks the question first and supplies the real value.
+				'requestState' => $this->m->fromProviderState($this->m->like('v1.sealed-state'), '${newNoteRequestState}'),
 			], self::assistantCapabilities()))
 			->willRespondWith($this->json([
 				'jsonrpc' => '2.0',
