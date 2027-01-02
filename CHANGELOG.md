@@ -25,6 +25,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Requires external MCP server deployment
 - See documentation for setup: https://github.com/cbcoutinho/nextcloud-mcp-server
 
+## [0.76.0](https://github.com/cbcoutinho/astrolabe/compare/v0.75.1...v0.76.0) (2027-01-02)
+
+
+### Features
+
+* **assistant:** offer built-in writes the MCP server confirms by elicitation ([#850](https://github.com/cbcoutinho/astrolabe/issues/850)) ([69c10e7](https://github.com/cbcoutinho/astrolabe/commit/69c10e71880a571c245b97505b1c6191d6ce7dc8))
+
 ## [0.75.1](https://github.com/cbcoutinho/astrolabe/compare/v0.75.0...v0.75.1) (2026-12-30)
 
 
