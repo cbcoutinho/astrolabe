@@ -236,29 +236,9 @@ jobs:
         if: ${{ env.PACT_BROKER != '' }}
         run: .github/scripts/install-pact-cli.sh
 
-      # SHADOW MODE: run can-i-deploy for signal but never fail the workflow.
-      # It runs on PRs so that, once promoted, the gate blocks the merge rather
-      # than the release. Still non-blocking because astrolabe's pact against
-      # nextcloud-mcp-server has interactions on the authenticated /api/v1
-      # surface that the MCP provider cannot verify yet (Deck #1340). Promote
-      # by dropping the `set +e`/`exit 0` wrapper, adding
-      # `--retry-while-unknown`, and marking the check required in branch
-      # protection (Deck #1457).
-      - name: Can I deploy astrolabe? (shadow — non-blocking)
+      # Runs on PRs so that a contract break blocks the merge, not the release.
+      # A failed verification fails the job; a pact nobody has verified yet only
+      # warns until Deck #1462.
+      - name: Can I deploy astrolabe?
         if: ${{ env.PACT_BROKER != '' }}
-        run: |
-          set +e
-          pact broker can-i-deploy \
-            --broker-base-url "$PACT_BROKER" \
-            --broker-username "$PACT_USERNAME" \
-            --broker-password "$PACT_PASSWORD" \
-            --pacticipant astrolabe \
-            --version "$GITHUB_SHA" \
-            --to-environment production
-          rc=$?
-          if [ "$rc" -ne 0 ]; then
-            echo "::warning title=can-i-deploy (shadow)::can-i-deploy exited $rc — NOT gating (shadow mode). See Deck card #1457 for what blocks promotion."
-          else
-            echo "can-i-deploy passed (shadow mode — not yet gating)"
-          fi
-          exit 0
+        run: .github/scripts/can-i-deploy.sh astrolabe

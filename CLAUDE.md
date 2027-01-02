@@ -176,7 +176,8 @@ Known gaps (tracked on board 11):
   config `astrolabe.pact_state_endpoint_enabled` is set). Any other astrolabe
   route the MCP server starts calling needs a consumer pact there and a state
   handler here.
-- `can-i-deploy` runs in non-blocking **shadow mode** (`pact.yml`).
+- `can-i-deploy` (`pact.yml`) fails on a failed verification, but only warns when
+  production has not verified a changed pact yet (Deck #1462).
 - `ci.yml`'s summary gate does **not** include the e2e or pact jobs — they run as
   separate workflows (`e2e.yml`, `pact.yml`) with their own gates.
 
@@ -211,7 +212,7 @@ For the e2e stack in `tests/e2e/docker-compose.yml`:
 
 `.github/workflows/`: `ci.yml` (build + lint + psalm + phpunit unit, matrix PHP
 8.2/8.3), `e2e.yml` (Playwright against docker-compose), `pact.yml` (consumer
-publish + provider verify + shadow `can-i-deploy`),
+publish + provider verify + `can-i-deploy`),
 `pact-record-deployment.yml` (records prod deploys after a release),
 `landing-pages.yml` (website → GitHub Pages), `docs.yml` (docs typecheck/build),
 `release-please.yml` (keeps the release PR open; merging it tags and calls
