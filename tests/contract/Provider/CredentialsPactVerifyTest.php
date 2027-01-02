@@ -9,6 +9,7 @@ use PhpPact\Standalone\ProviderVerifier\Model\Config\PublishOptions;
 use PhpPact\Standalone\ProviderVerifier\Model\ConsumerVersionSelectors;
 use PhpPact\Standalone\ProviderVerifier\Model\Selector\Selector;
 use PhpPact\Standalone\ProviderVerifier\Model\Source\Broker;
+use PhpPact\Standalone\ProviderVerifier\Model\Source\Url;
 use PhpPact\Standalone\ProviderVerifier\Model\VerifierConfig;
 use PhpPact\Standalone\ProviderVerifier\Verifier;
 use PHPUnit\Framework\TestCase;
@@ -39,6 +40,7 @@ use PHPUnit\Framework\TestCase;
  *   PACT_PROVIDER_AUTH      "user:app-password" of a Nextcloud admin, sent as
  *                           Basic auth in place of the pacts' placeholder creds
  *   PACT_PROVIDER_REQUIRED  "true" to fail, not skip, without a provider (CI)
+ *   PACT_URL                verify only this pact version (broker webhook)
  *   PACT_PROVIDER_VERSION   provider version (git SHA) for published results
  *   PACT_PROVIDER_BRANCH    provider branch (default "main")
  *   PACT_PUBLISH_RESULTS    "true" to publish verification results
@@ -129,7 +131,15 @@ final class CredentialsPactVerifyTest extends TestCase {
 		}
 
 		$verifier = new Verifier($config);
-		$verifier->addBroker($broker);
+		if ($pactUrl = getenv('PACT_URL')) {
+			// One pact version, from a broker webhook (pact.yml, Deck #1462).
+			$verifier->addUrl((new Url())
+				->setUrl(new Uri($pactUrl))
+				->setUsername($brokerUser)
+				->setPassword($brokerPass));
+		} else {
+			$verifier->addBroker($broker);
+		}
 
 		// Raises / returns false (failing the test) if any interaction mismatches.
 		$this->assertTrue($verifier->verify(), 'Pact provider verification failed');

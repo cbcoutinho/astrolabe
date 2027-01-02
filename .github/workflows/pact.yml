@@ -24,6 +24,20 @@ on:
   push:
     branches:
       - main
+  # Started by a Pact Broker webhook (homelab-terraform, Deck #1462) when a
+  # consumer publishes a changed pact: verify that one pact with our latest
+  # main-branch version and with the version in production.
+  workflow_dispatch:
+    inputs:
+      pact_url:
+        description: The pact version to verify
+        required: true
+      provider_version:
+        description: Commit of this repo to verify it with
+        required: true
+      provider_branch:
+        description: Branch of that commit
+        required: true
 
 # Permissions are declared per-job (GitHub Actions least-privilege: scope the
 # token to each job rather than the whole workflow).
@@ -98,10 +112,29 @@ jobs:
     permissions:
       contents: read
     # Skip on forks / when the broker is not configured.
-    if: ${{ github.event_name == 'push' || github.event.pull_request.head.repo.full_name == github.repository }}
+    if: ${{ github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository }}
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: ${{ github.event_name == 'workflow_dispatch' && '0' || '1' }}
+
+      # Whoever can start this must not be able to run other code with our
+      # secrets: only commits on main run, and only our broker is contacted.
+      - name: Select the version and pact to verify
+        if: ${{ github.event_name == 'workflow_dispatch' }}
+        env:
+          REQUESTED_PACT: ${{ inputs.pact_url }}
+          VERSION: ${{ inputs.provider_version }}
+        run: |
+          [[ "$VERSION" =~ ^[0-9a-f]{40}$ ]] && git merge-base --is-ancestor "$VERSION" origin/main \
+            || { echo "::error::provider_version is not a commit on main"; exit 1; }
+          [[ "$REQUESTED_PACT" =~ ^https://[^/]+(/pacts/provider/[A-Za-z0-9._~%=/-]+)$ ]] \
+            || { echo "::error::pact_url is not a pact in the broker"; exit 1; }
+          echo "PACT_URL=${PACT_BROKER%/}${BASH_REMATCH[1]}" >> "$GITHUB_ENV"
+          git checkout --detach "$VERSION"
+          grep -q PACT_URL tests/contract/Provider/CredentialsPactVerifyTest.php \
+            || { echo "::error::$VERSION is too old to verify a single pact"; exit 1; }
 
       - name: Set up PHP 8.3 (with ffi)
         uses: shivammathur/setup-php@c91f2a269170e088f7ac26baf75b2ed61772ce8a # 2.41.0
@@ -126,6 +159,7 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           path: provider
+          ref: ${{ inputs.provider_version }}
 
       - name: Read package.json node and npm engines version
         if: ${{ env.PACT_BROKER != '' }}
@@ -191,8 +225,8 @@ jobs:
           PACT_PROVIDER_URL: http://localhost:8080
           PACT_PROVIDER_AUTH: ${{ steps.provider.outputs.auth }}
           PACT_PROVIDER_REQUIRED: 'true'
-          PACT_PROVIDER_VERSION: ${{ github.sha }}
-          PACT_PROVIDER_BRANCH: ${{ github.head_ref || github.ref_name }}
+          PACT_PROVIDER_VERSION: ${{ inputs.provider_version || github.sha }}
+          PACT_PROVIDER_BRANCH: ${{ inputs.provider_branch || github.head_ref || github.ref_name }}
           # Published from PRs too, tagged with the PR branch: can-i-deploy on a
           # PR needs a matrix row for the PR's SHA, and branch-scoped results
           # don't change what main's versions report. Forks never reach here.
