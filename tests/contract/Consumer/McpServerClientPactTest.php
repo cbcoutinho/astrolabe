@@ -348,7 +348,8 @@ final class McpServerClientPactTest extends TestCase {
 			->addHeader('Content-Type', 'application/json')
 			->setBody([
 				'results' => $matcher->eachLike([
-					'id' => $matcher->integer(12),
+					// The server stringifies every document id.
+					'id' => $matcher->like('12'),
 					'doc_type' => $matcher->like('note'),
 					'title' => $matcher->like('Award nominations'),
 					'score' => $matcher->number(0.0328),
@@ -460,7 +461,7 @@ final class McpServerClientPactTest extends TestCase {
 			->addHeader('Content-Type', 'application/json')
 			->setBody([
 				'results' => $matcher->eachLike([
-					'id' => $matcher->integer(12),
+					'id' => $matcher->like('12'),
 					'doc_type' => $matcher->like('note'),
 					'title' => $matcher->like('Award nominations'),
 					'score' => $matcher->number(0.0328),
@@ -521,7 +522,7 @@ final class McpServerClientPactTest extends TestCase {
 			->addHeader('Content-Type', 'application/json')
 			->setBody([
 				'results' => $matcher->eachLike([
-					'id' => $matcher->integer(12),
+					'id' => $matcher->like('12'),
 					'doc_type' => $matcher->like('note'),
 					'title' => $matcher->like('Award nominations'),
 					'score' => $matcher->number(0.0328),
