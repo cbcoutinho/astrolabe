@@ -12,6 +12,7 @@ use Mcp\Client\Handler\Request\ElicitationRequestHandler;
 use Mcp\Client\Transport\HttpTransport;
 use Mcp\Schema\ClientCapabilities;
 use OCA\Astrolabe\Service\Assistant\ConfirmationGate;
+use OCA\Astrolabe\Service\Mcp\ConfirmWritesExtension;
 use OCA\Astrolabe\Service\Mcp\McpClientFactory;
 use OCA\Astrolabe\Service\Mcp\McpUnavailableException;
 use OCA\Astrolabe\Service\McpTokenMinter;
@@ -131,6 +132,10 @@ final class McpClientFactoryTest extends TestCase {
 		$this->assertInstanceOf(ClientCapabilities::class, $capabilities);
 		$wire = json_decode((string)json_encode($capabilities), true);
 		$this->assertSame(['form' => []], $wire['elicitation'] ?? null, 'form mode only');
+		// The builder folds enabled extensions into these capabilities on build().
+		$this->assertSame([ConfirmWritesExtension::EXTENSION_ID => []], self::configured($builder, 'extensions'), 'the confirm-writes opt-in, with empty settings');
+		$wire = (string)json_encode($capabilities->withExtensions(self::configured($builder, 'extensions')));
+		$this->assertStringContainsString('"nextcloud-mcp\\/confirm-writes":{}', $wire, 'settings go out as an empty object');
 
 		$handlers = self::configured($builder, 'requestHandlers');
 		$this->assertCount(1, $handlers);
@@ -144,6 +149,7 @@ final class McpClientFactoryTest extends TestCase {
 
 			$capabilities = self::configured($builder, 'capabilities');
 			$this->assertNull($capabilities, 'nothing beyond the SDK default');
+			$this->assertArrayNotHasKey(ConfirmWritesExtension::EXTENSION_ID, self::configured($builder, 'extensions'), 'no opt-in without the handler');
 			$this->assertSame([], self::configured($builder, 'requestHandlers'));
 		}
 		$this->assertNull(McpClientFactory::capabilities(false));

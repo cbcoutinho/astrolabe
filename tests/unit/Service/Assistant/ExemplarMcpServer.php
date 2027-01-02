@@ -9,6 +9,7 @@ use Mcp\Schema\Content\TextContent;
 use Mcp\Schema\Elicitation\ElicitationSchema;
 use Mcp\Schema\Enum\ElicitAction;
 use Mcp\Schema\Enum\ElicitationMode;
+use Mcp\Schema\Enum\ProtocolVersion;
 use Mcp\Schema\Request\ElicitRequest;
 use Mcp\Schema\Result\CallToolResult;
 use Mcp\Schema\Result\ElicitResult;
@@ -58,10 +59,20 @@ trait ExemplarMcpServer {
 	protected array $tasks = [];
 	/** @var list<array{output: string, tool_calls: string}> */
 	protected array $modelTurns = [];
+	/** @var list<Tool> tools listed after the Exemplar ones, e.g. an asking create tool */
+	protected array $extraTools = [];
+	protected ?ProtocolVersion $protocol = ProtocolVersion::V2026_07_28;
+	/** Whether the asking create tool really asks (a server that does not is a bug). */
+	protected bool $createAsks = true;
+	/** @var list<array{level: string, message: string, context: array<string, mixed>}> */
+	protected array $logged = [];
+	/** @var list<array<string, mixed>> notes the fake server created */
+	protected array $created = [];
 
 	protected function loop(): AgentLoop {
 		$client = $this->createMock(Client::class);
-		$client->method('listTools')->willReturn(new ListToolsResult(self::tools()));
+		$client->method('listTools')->willReturnCallback(fn (): ListToolsResult => new ListToolsResult([...self::tools(), ...$this->extraTools]));
+		$client->method('getProtocolVersion')->willReturnCallback(fn (): ?ProtocolVersion => $this->protocol);
 		$client->method('callTool')->willReturnCallback(fn (string $name, array $arguments = []): CallToolResult => $this->serve($name, $arguments));
 
 		$factory = $this->createMock(McpClientFactory::class);
@@ -104,7 +115,7 @@ trait ExemplarMcpServer {
 			$factory,
 			$appConfig,
 			$urlGenerator,
-			$this->createMock(LoggerInterface::class),
+			$this->recordingLogger(),
 			new RedactionProposals($this->createMock(ICacheFactory::class), $this->createMock(ISecureRandom::class), $this->createMock(LoggerInterface::class)),
 			$config,
 			$this->createMock(ITimeFactory::class),
@@ -114,6 +125,22 @@ trait ExemplarMcpServer {
 	}
 
 	/** @return list<Tool> */
+	/** An invented create-note tool, marked as asking when $marked. */
+	protected static function createNoteTool(bool $marked = true): Tool {
+		$schema = ['type' => 'object', 'properties' => ['title' => ['type' => 'string'], 'content' => ['type' => 'string']]];
+		return new Tool('example_create_note', 'Create note', $schema, 'Create a note', new ToolAnnotations(readOnlyHint: false), null, $marked ? [AgentLoop::CONFIRMATION_META => AgentLoop::CONFIRMATION_ELICITATION] : null);
+	}
+
+	private function recordingLogger(): LoggerInterface {
+		$logger = $this->createMock(LoggerInterface::class);
+		foreach (['warning', 'info', 'error'] as $level) {
+			$logger->method($level)->willReturnCallback(function (string|\Stringable $message, array $context = []) use ($level): void {
+				$this->logged[] = ['level' => $level, 'message' => (string)$message, 'context' => $context];
+			});
+		}
+		return $logger;
+	}
+
 	private static function tools(): array {
 		$schema = ['type' => 'object', 'properties' => ['note_id' => ['type' => 'integer']]];
 		return [
@@ -130,6 +157,14 @@ trait ExemplarMcpServer {
 		if ($name === 'example_list_notes') {
 			$this->ask();
 			return new CallToolResult([new TextContent('Holiday packing list (id 42)')]);
+		}
+		if ($name === 'example_create_note') {
+			$answer = $this->createAsks ? $this->ask() : null;
+			if ($this->createAsks && ($answer === null || $answer->action !== ElicitAction::Accept || ($answer->content['confirm'] ?? null) !== true)) {
+				return new CallToolResult([new TextContent('Not changed: ' . ($answer?->action->value ?? 'no answer') . '.')], true);
+			}
+			$this->created[] = $arguments;
+			return new CallToolResult([new TextContent('Created note 7.')]);
 		}
 		if ($name !== 'example_archive_note') {
 			return new CallToolResult([new TextContent('ok')]);

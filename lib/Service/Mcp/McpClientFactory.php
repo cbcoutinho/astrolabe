@@ -152,6 +152,10 @@ class McpClientFactory {
 			// parameter is typed <mixed>, and Psalm's templates are invariant.
 			/** @psalm-suppress InvalidArgument */
 			$builder->addRequestHandler(new ElicitationRequestHandler(self::callback($elicitation), $logger));
+			// The confirm-writes opt-in goes with the handler, from the same
+			// argument: a client never asks the server to confirm writes it
+			// could not answer, and never answers questions it did not opt into.
+			$builder->enableExtension(new ConfirmWritesExtension());
 		}
 		if ($apps) {
 			// MCP Apps host (POC): without it the server's client_supports_apps() is false.

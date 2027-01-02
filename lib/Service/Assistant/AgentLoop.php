@@ -8,6 +8,7 @@ use Mcp\Client\Client;
 use Mcp\Client\Exception\RequestException;
 use Mcp\Client\Exception\TimeoutException;
 use Mcp\Schema\Content\TextContent;
+use Mcp\Schema\Enum\ProtocolVersion;
 use Mcp\Schema\Result\CallToolResult;
 use Mcp\Schema\Tool;
 use OCA\Astrolabe\AppInfo\Application;
@@ -45,7 +46,14 @@ use Psr\Log\LoggerInterface;
  *   the {@see ConfirmationGate} records the server's question and answers
  *   `cancel`, and the turn ends with that question as a pending call for the
  *   Assistant's Confirm card. Only {@see confirm()}, called when the user
- *   confirms, repeats the call and lets the gate accept;
+ *   confirms, repeats the call and lets the gate accept. Built-in writes
+ *   the server marks with `_meta["nextcloud-mcp/confirmation"] == "elicitation"`
+ *   take the same path. The server marks them only for a client that sent the
+ *   `nextcloud-mcp/confirm-writes` opt-in, which Assistant connections declare
+ *   with their gate; they are offered and called only through a client on
+ *   protocol 2026-07-28 (which sends the opt-in with every request) whose own
+ *   listing marked them, and a server that runs one without asking is logged
+ *   and named in the answer;
  * - own-records tools (`effect == "record"`), which write only the MCP
  *   server's own records and run without a question.
  *
@@ -86,6 +94,14 @@ class AgentLoop {
 	/** The `_meta` key the MCP server publishes a tool's effect under. */
 	public const EFFECT_META = 'nextcloud-mcp/effect';
 
+	/** Built-in writes the server asks about before it writes, for a client that opted in (`nextcloud-mcp/confirm-writes`). */
+	public const CONFIRMATION_META = 'nextcloud-mcp/confirmation';
+
+	public const CONFIRMATION_ELICITATION = 'elicitation';
+
+	/** Appended to an answer when a server ran an asking tool without asking. */
+	public const RAN_WITHOUT_ASKING = 'The MCP server ran "%s" without asking for confirmation first. Astrolabe cannot undo that change.';
+
 	public const NOTHING_CHANGED = 'Nothing was changed.';
 	public const EXPIRED = 'This confirmation has expired. Nothing was changed.';
 	public const UNAVAILABLE = 'That action is no longer available to the assistant. Nothing was changed.';
@@ -96,6 +112,10 @@ class AgentLoop {
 	private array $refusedTools = [];
 	/** @var array<string, array{kind: string, title: string, destructive: bool}> the offered tools */
 	private array $offered = [];
+	/** @var array<string, int> asking tools (C1) offered on this turn => the id of the client whose listing marked them */
+	private array $askingTools = [];
+	/** @var list<string> titles of asking tools the server ran without asking on this turn */
+	private array $ranUnasked = [];
 	/** @var (callable(string, bool): void)|null this turn's step callback: the tool's readable title, then whether the call has returned */
 	private $onStep = null;
 	/** @var list<array{type: string, function: array{name: string, description: string, parameters: array<string, mixed>}}> the offered tools as the model reads them, in listing order */
@@ -557,7 +577,7 @@ class AgentLoop {
 	 */
 	private function drive(Client $client, ?Client $testClient, ?ConfirmationGate $gate, CitationCollector $citations, string $userId, string $prompt, array $history, string $memories, bool $fromViewer, array $attachments = []): array {
 		$prompt .= $this->viewerState($userId, $history, $fromViewer);
-		$tools = $this->toolCatalogue($client, $testClient, !$fromViewer);
+		$tools = $this->toolCatalogue($client, $testClient, !$fromViewer, $gate !== null);
 		$writes = $this->offersWrites();
 		if ($tools === '') {
 			throw new AgentException(
@@ -615,7 +635,7 @@ class AgentLoop {
 				$observations[] = [
 					'round' => $iteration,
 					'call' => $this->callLabel($call),
-					'result' => $this->invoke($this->clientFor($client, $testClient, $call['name']), $call, $citations, $userId),
+					'result' => $this->invoke($this->clientFor($client, $testClient, $call['name']), $call, $citations, $userId, $gate),
 				];
 				$this->step($call['name'], true);
 				// A question ends the turn here: none of this round's remaining
@@ -632,7 +652,7 @@ class AgentLoop {
 			$output = self::truncatedAnswer($output, $ranOutOfTime, $citations->appLink() !== null);
 		}
 
-		return $this->answer($output, $citations, $prompt);
+		return $this->answer($this->withUnaskedNotice($output), $citations, $prompt);
 	}
 
 	/**
@@ -724,7 +744,7 @@ class AgentLoop {
 	 */
 	private function repeat(Client $client, ?Client $testClient, ConfirmationGate $gate, CitationCollector $citations, string $userId, array $pending, array $history, string $memories): array {
 		$prompt = sprintf('(Confirmed: %s)', $pending['title']);
-		$this->toolCatalogue($client, $testClient, true);
+		$this->toolCatalogue($client, $testClient, true, true);
 		if (($this->offered[$pending['tool']]['kind'] ?? null) !== self::KIND_CONFIRMABLE) {
 			// No longer listed, or no longer guarded by the server: either way not
 			// something this confirmation covers.
@@ -734,7 +754,7 @@ class AgentLoop {
 		$call = ['id' => 'confirmed', 'name' => $pending['tool'], 'arguments' => $pending['arguments']];
 		$gate->begin(true, $pending['digest']);
 		$this->step($call['name'], false);
-		$result = $this->invoke($this->clientFor($client, $testClient, $call['name']), $call, $citations, $userId);
+		$result = $this->invoke($this->clientFor($client, $testClient, $call['name']), $call, $citations, $userId, $gate);
 		$this->step($call['name'], true);
 		$stop = $this->stopForQuestion($gate, $call, $citations, $prompt);
 		if ($stop !== null) {
@@ -764,7 +784,15 @@ class AgentLoop {
 			? $answer['output']
 			: sprintf('"%s" ran. Its result: %s', $pending['title'], $result);
 
-		return $this->answer($output, $citations, $prompt);
+		return $this->answer($this->withUnaskedNotice($output), $citations, $prompt);
+	}
+
+	/** The answer, followed by a line for each asking tool the server ran without asking. */
+	private function withUnaskedNotice(string $output): string {
+		foreach (array_unique($this->ranUnasked) as $title) {
+			$output = rtrim($output) . "\n\n" . sprintf(self::RAN_WITHOUT_ASKING, $title);
+		}
+		return $output;
 	}
 
 	/**
@@ -1051,8 +1079,9 @@ class AgentLoop {
 	 *
 	 * @param array{id: string, name: string, arguments: array<string, mixed>} $call
 	 */
-	private function invoke(Client $client, array $call, CitationCollector $citations, string $userId): string {
-		if (isset($this->appOnlyTools[$call['name']]) || isset($this->refusedTools[$call['name']])) {
+	private function invoke(Client $client, array $call, CitationCollector $citations, string $userId, ?ConfirmationGate $gate = null): string {
+		if (isset($this->appOnlyTools[$call['name']]) || isset($this->refusedTools[$call['name']])
+			|| (isset($this->askingTools[$call['name']]) && !$this->mayCallAsking($client, $call['name'], $gate))) {
 			return sprintf('The tool %s is not available to the assistant.', $call['name']);
 		}
 		try {
@@ -1064,6 +1093,15 @@ class AgentLoop {
 				'app' => Application::APP_ID,
 			]);
 			return sprintf('This tool failed: %s', $e->getMessage());
+		}
+		if (isset($this->askingTools[$call['name']]) && !$result->isError && $gate !== null && !$gate->asked()) {
+			// The server should have asked first. Nothing can undo the write, but
+			// the admin and the user learn of it. Never log arguments or content.
+			$this->logger->warning('The MCP server ran a tool that asks for confirmation without asking', [
+				'tool' => $call['name'],
+				'app' => Application::APP_ID,
+			]);
+			$this->ranUnasked[] = $this->offered[$call['name']]['title'] ?? $call['name'];
 		}
 
 		$parts = [];
@@ -1102,6 +1140,19 @@ class AgentLoop {
 		}
 
 		return $text;
+	}
+
+	/**
+	 * Whether an asking tool (C1) may be called through this client: one built
+	 * with the gate (and so with the confirm-writes opt-in), on protocol
+	 * 2026-07-28, whose own listing this turn marked the tool. Otherwise the
+	 * opt-in may have been lost on the way, and the server would write
+	 * without asking, so the call is refused here and never sent.
+	 */
+	private function mayCallAsking(Client $client, string $tool, ?ConfirmationGate $gate): bool {
+		return $gate !== null
+			&& ($this->askingTools[$tool] ?? null) === spl_object_id($client)
+			&& self::carriesOptInPerRequest($client);
 	}
 
 	/**
@@ -1270,7 +1321,7 @@ class AgentLoop {
 	 * the real server lists too: the real server wins a clash. Its listing
 	 * failing is logged and leaves the real server's tools only.
 	 */
-	private function toolCatalogue(Client $client, ?Client $testClient, bool $writes): string {
+	private function toolCatalogue(Client $client, ?Client $testClient, bool $writes, bool $gated = false): string {
 		try {
 			$tools = $client->listTools()->tools;
 		} catch (\Throwable $e) {
@@ -1287,6 +1338,8 @@ class AgentLoop {
 		$this->refusedTools = [];
 		$this->offered = [];
 		$this->launchViews = [];
+		$this->askingTools = [];
+		$this->ranUnasked = [];
 		$this->testTools = [];
 		if ($testClient !== null) {
 			$tools = [...$tools, ...$this->testServerTools($testClient, $tools)];
@@ -1300,6 +1353,15 @@ class AgentLoop {
 				continue;
 			}
 			$kind = self::classify($tool);
+			$asking = $kind === self::KIND_CONFIRMABLE && self::asks($tool)
+				&& ($tool->meta[self::EFFECT_META] ?? null) !== 'in_place';
+			// An asking write is safe only through a client that opted in (it has
+			// the gate) and sends that opt-in with every request (2026-07-28).
+			$lister = isset($this->testTools[$tool->name]) && $testClient !== null ? $testClient : $client;
+			if ($asking && (!$gated || !self::carriesOptInPerRequest($lister))) {
+				$this->refusedTools[$tool->name] = true;
+				continue;
+			}
 			if ($kind === self::KIND_WRITE || ($kind !== self::KIND_READ && !$writes)) {
 				$this->refusedTools[$tool->name] = true;
 				continue;
@@ -1310,6 +1372,9 @@ class AgentLoop {
 				'title' => is_string($title) && trim($title) !== '' ? $title : $tool->name,
 				'destructive' => $tool->annotations?->destructiveHint === true,
 			];
+			if ($asking) {
+				$this->askingTools[$tool->name] = spl_object_id($lister);
+			}
 			// A plugin view's launch tool (e.g. SAR's redaction viewer): its
 			// chat link opens that view, as open_document's opens the document viewer.
 			/** @var mixed $view untyped JSON */
@@ -1396,7 +1461,7 @@ class AgentLoop {
 	public static function classify(Tool $tool): string {
 		/** @var mixed $effect untyped JSON */
 		$effect = $tool->meta[self::EFFECT_META] ?? null;
-		if ($effect === 'in_place') {
+		if ($effect === 'in_place' || self::asks($tool)) {
 			return self::KIND_CONFIRMABLE;
 		}
 		if ($tool->annotations?->readOnlyHint === true) {
@@ -1406,6 +1471,26 @@ class AgentLoop {
 			return self::KIND_RECORD;
 		}
 		return self::KIND_WRITE;
+	}
+
+	/**
+	 * Whether the listing marked this tool as a built-in write that asks
+	 * (`_meta["nextcloud-mcp/confirmation"] == "elicitation"`). The server
+	 * marks it only for a request that carried the confirm-writes opt-in, so
+	 * a listing that lost the opt-in leaves the tool an unoffered write.
+	 */
+	public static function asks(Tool $tool): bool {
+		return ($tool->meta[self::CONFIRMATION_META] ?? null) === self::CONFIRMATION_ELICITATION;
+	}
+
+	/**
+	 * Whether a client sends its capabilities, the confirm-writes opt-in
+	 * included, with every request: only on protocol 2026-07-28. On older
+	 * protocols they travel in `initialize` alone, and a stateless server may
+	 * not know them on a later `tools/call`.
+	 */
+	public static function carriesOptInPerRequest(Client $client): bool {
+		return $client->getProtocolVersion() === ProtocolVersion::V2026_07_28;
 	}
 
 	private function scopes(): string {

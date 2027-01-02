@@ -74,6 +74,11 @@ final class ConfirmationGate {
 		return $this->question;
 	}
 
+	/** Whether the server asked anything during the last call. */
+	public function asked(): bool {
+		return $this->asked > 0;
+	}
+
 	/** Whether the last call asked for input this gate cannot collect. */
 	public function refused(): bool {
 		return $this->refused;

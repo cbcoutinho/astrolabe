@@ -69,8 +69,8 @@ final class AstrolabeAgentSettings implements IDeclarativeSettingsForm {
 					'description' => $this->l->t(
 						'Space-separated scopes. The MCP server hides any tool these do not '
 						. 'grant, so this is the real limit on what the agent can do. Read-only '
-						. 'by default: adding a write scope would let the assistant change '
-						. 'content without asking first.'
+						. 'by default. Adding a write scope lets the assistant offer the supported '
+						. 'write tools, and each write first asks for confirmation on the Confirm card.'
 					),
 					'type' => DeclarativeSettingsTypes::TEXT,
 					'placeholder' => Admin::DEFAULT_AGENT_SCOPES,
